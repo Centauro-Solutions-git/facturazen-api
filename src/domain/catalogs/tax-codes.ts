@@ -176,12 +176,26 @@ export const TAX_CODE_CATALOG: Readonly<Record<TaxCode, TaxCodeEntry>> = Object.
     requiresCodigoTarifaIVA: false,
     requiresFactorCalculoIVA: true,
     requiresDatosImpuestoEspecifico: false,
+    // REP: El nodo Impuesto es Condición 2 en REP (pág. 37) y Codigo es Condición 1 cuando
+    // el nodo está presente. No hay prohibición explícita de código 08 en REP por Condición 4.
+    // Sin embargo, la pág. 42 define la fórmula de IVA en REP exclusivamente como
+    // SubTotal × Tarifa, sin excepción para el factor de bienes usados. Usar código 08
+    // en REP requiere una fórmula no definida en el Anexo 1 para ese contexto.
+    // Bloqueado de forma conservadora (AMB-REP-08), análogo a AMB-FEE-08.
+    // FEE: FactorCalculoIVA es Condición 2 en FEE (pág. 39) — no está prohibido por Condición 4.
+    // Sin embargo, ImpuestoNeto es Condición 4 en FEE (pág. 47) e ImpuestoAsumidoEmisorFabrica
+    // es Condición 4 en FEE (pág. 46). El monto calculado no fluiría a ningún campo de totales
+    // del comprobante FEE. Situación análoga a AMB-FEE-01: no hay prohibición explícita pero
+    // el cálculo queda incompleto. Bloqueado de forma conservadora (AMB-FEE-08).
+    // Nota: la referencia anterior a "llamada 25" era incorrecta; en v4.4 la llamada 25
+    // corresponde a arrendamiento financiero (pág. 82), no a restricción de código 08 en FEE.
     forbiddenDocumentTypes: ['FEE', 'REP'],
     calculationStatus: 'VERIFICADA',
     normativeReference: {
       document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
-      pages: [39, 42, 71],
-      sectionOrNote: 'Nota 8 llamada 25 (No usar en FEE) y pág. 42 (SubTotal * FactorCalculoIVA)',
+      pages: [37, 39, 42, 47, 70],
+      sectionOrNote:
+        'Pág. 37: fórmula factor × subtotal. Pág. 39: FactorCalculoIVA Decimal(5,4), Condición 2 en todos los comprobantes. Pág. 42: Monto = FactorCalculoIVA × SubTotal. Nota 8 pág. 70: código 08 = IVA Régimen de Bienes Usados (Factor). FEE bloqueado conservadoramente (AMB-FEE-08: ImpuestoNeto Condición 4 en FEE, pág. 47). REP bloqueado conservadoramente (AMB-REP-08: fórmula de IVA en REP definida como SubTotal × Tarifa en pág. 42, sin excepción para factor de bienes usados).',
       status: 'VERIFICADA',
     },
   },

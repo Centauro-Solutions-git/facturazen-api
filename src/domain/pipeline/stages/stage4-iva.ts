@@ -2,15 +2,15 @@ import type { DiscountCode } from '../../catalogs/discount-and-factory-codes.js'
 import type { DocumentType } from '../../catalogs/document-types.js';
 import { IVA_TARIFF_CATALOG } from '../../catalogs/iva-tariffs.js';
 import { DomainError } from '../../errors/domain.error.js';
-import { DecimalMoney, DecimalRate } from '../../value-objects/decimal-values.js';
+import { DecimalFactorIVA, DecimalMoney, DecimalRate } from '../../value-objects/decimal-values.js';
 import { FiscalDecimal } from '../../value-objects/rounding-policy.js';
 import type { TaxInput, TaxInputREP, TaxResult } from '../line-calculation.types.js';
 
 const R_IVA_REF = Object.freeze({
   document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf' as const,
-  pages: [37, 38, 41, 42, 71, 72],
+  pages: [37, 38, 39, 41, 42, 70, 71, 72],
   sectionOrNote:
-    'Sección 4.2 — Impuesto > Monto (págs. 41–42); Nota 8 (pág. 71); Nota 8.1 (pág. 72)',
+    'Sección 4.2 — Impuesto > Monto (págs. 41–42); Nota 8 (pág. 70); Nota 8.1 (pág. 71)',
   status: 'VERIFICADA' as const,
 });
 
@@ -215,6 +215,15 @@ function calcularIVAParaREP(
  *   Requiere BaseImponible editable (R-BAS-02 editable) provista por el cliente.
  *   Fundamento: Anexo 1 v4.4, págs. 37 y 42; Nota 8 pág. 71.
  *
+ * R-IVA-08 (IVA Régimen de Bienes Usados, Codigo = "08"):
+ *   Monto₀₈ = round₅(SubTotal × FactorCalculoIVA)
+ *   Requiere `factorCalculoIVA` > 0 (Decimal 5,4, pág. 39).
+ *   No requiere CodigoTarifaIVA ni Tarifa (pág. 38: solo obligatorio para códigos 01 y 07).
+ *   No integra BaseImponible (pág. 37).
+ *   Prohibido en FEE (ImpuestoNeto Condición 4) y REP (Codigo Condición 4).
+ *   Exoneración bloqueada (AMB-05 Escenario 3).
+ *   Fundamento: Anexo 1 v4.4, págs. 37, 39 y 42; Nota 8 pág. 70.
+ *
  * R-IVA-FEE-01 (IVA en FEE, Codigo = "01", tarifa = 0):
  *   Monto₀₁ = 0.00000
  *   Aplica cuando CodigoTarifaIVA ∈ {"01", "11"} (tarifa 0%) o CodigoTarifaIVA = "10" (Exenta).
@@ -277,15 +286,53 @@ export function calcularIVA(
     const imp = impuestos[i];
     if (imp === undefined) continue;
 
-    // Solo se procesan códigos IVA (01, 07) en esta etapa.
+    // Solo se procesan códigos IVA (01, 07, 08) en esta etapa.
     // Los impuestos específicos (03, 05, 06, 12) ya fueron calculados en la Etapa 3a.
     // Los códigos bloqueados (02, 04, 99) son rechazados por NormativeGuard antes de llegar aquí.
-    // El código 08 (Bienes Usados) no está implementado en este incremento.
-    if (imp.codigo !== '01' && imp.codigo !== '07') {
-      // Impuesto específico ya procesado en Etapa 3a, o código 08 pendiente — omitir silenciosamente
+    if (imp.codigo !== '01' && imp.codigo !== '07' && imp.codigo !== '08') {
+      // Impuesto específico ya procesado en Etapa 3a — omitir silenciosamente
       continue;
     }
 
+    // R-IVA-08: IVA Régimen de Bienes Usados (Codigo = "08")
+    // Fórmula: Monto = round₅(SubTotal × FactorCalculoIVA)
+    // Fundamento: pág. 37 — "Al utilizar el código 08, se debe utilizar para el cálculo de
+    // factor del IVA por el subtotal."
+    // Pág. 42 — "En caso de utilizar el factor establecido para el régimen de bienes usados,
+    // este campo se obtiene de la multiplicación del factor por el subtotal."
+    // FactorCalculoIVA: Decimal(5,4), obligatorio, > 0 (pág. 39).
+    // No requiere CodigoTarifaIVA ni Tarifa (pág. 38: solo obligatorio para códigos 01 y 07).
+    if (imp.codigo === '08') {
+      if (!imp.factorCalculoIVA) {
+        throw new DomainError(
+          'MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE',
+          `Línea ${numeroLinea}: 'factorCalculoIVA' es obligatorio cuando Codigo = "08" (R-IVA-08, pág. 39 del Anexo 1 v4.4).`,
+          [
+            {
+              numeroLinea,
+              campo: `impuestos[${i}].factorCalculoIVA`,
+              regla: 'R-IVA-08',
+              descripcion: 'FactorCalculoIVA es obligatorio para Codigo = "08" (Bienes Usados).',
+              estadoNormativo: 'VERIFICADA',
+              referenciaNormativa: R_IVA_REF,
+            },
+          ],
+        );
+      }
+      const factor = DecimalFactorIVA.of(imp.factorCalculoIVA, 'factorCalculoIVA');
+      const montoRaw = subTotal.toRawDecimal().times(factor.toRawDecimal());
+      const monto = DecimalMoney.fromCheckpoint(montoRaw, 'STAGE_5_MONTO_IVA');
+      taxResults.push({
+        codigo: '08',
+        codigoTarifaIVA: null,
+        monto,
+        esAsumidoPorEmisor: false,
+      });
+      reglas.add('R-IVA-08');
+      continue;
+    }
+
+    // A partir de aquí solo códigos 01 y 07 (requieren CodigoTarifaIVA)
     if (!imp.codigoTarifaIVA) {
       throw new DomainError(
         'MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE',

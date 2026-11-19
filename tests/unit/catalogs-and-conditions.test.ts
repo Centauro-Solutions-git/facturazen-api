@@ -44,7 +44,10 @@ describe('Catálogos oficiales v4.4 y validador de condiciones por tipoDocumento
   it('verifica la matriz de Condición 4 (Inexistente) en FEE y REP conforme a la Sección 4.2 del Anexo 1 v4.4', () => {
     expect(isLineFieldInexistent('FEE', 'ivaCobradoFabrica')).toBe(true);
     expect(isLineFieldInexistent('FEE', 'baseImponible')).toBe(true);
-    expect(isLineFieldInexistent('FEE', 'impuesto.factorCalculoIVA')).toBe(true);
+    // FactorCalculoIVA es Condición 2 en FEE (pág. 39), no Condición 4.
+    // El bloqueo de código 08 en FEE es conservador (AMB-FEE-08), no por Condición 4.
+    expect(isLineFieldInexistent('FEE', 'impuesto.factorCalculoIVA')).toBe(false);
+    expect(getLineFieldCondition('FEE', 'impuesto.factorCalculoIVA')).toBe(2);
     expect(isLineFieldInexistent('FEE', 'impuesto.exoneracion')).toBe(true);
     expect(isLineFieldInexistent('FEE', 'impuestoAsumidoEmisorFabrica')).toBe(true);
     expect(getLineFieldCondition('FEE', 'precioUnitario')).toBe(1);

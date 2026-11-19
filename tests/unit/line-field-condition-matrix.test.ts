@@ -163,18 +163,20 @@ const NORMATIVE_FIXTURES: MatrixFixture[] = [
   // en todos los comprobantes donde aplica IVA, incluido REP (pág. 38).
   ['impuesto.tarifa', 2, 2, 2, 2, 2, 2, 2, 'Anexo 1 v4.4, págs. 38–39 — Impuesto > Tarifa'],
 
-  // pág. 39 — Impuesto > FactorCalculoIVA: condicional (2) para código 08;
-  // inexistente (4) en FEE y REP.
+  // pág. 39 — Impuesto > FactorCalculoIVA: condicional (2) para código 08
+  // en todos los comprobantes, incluidos FEE y REP (Condición 2 en todos).
+  // El bloqueo de código 08 en FEE (AMB-FEE-08) y REP (Condición 4 de Codigo)
+  // se gestiona mediante forbiddenDocumentTypes en tax-codes.ts, no por Condición 4 aquí.
   [
     'impuesto.factorCalculoIVA',
     2,
-    4,
     2,
     2,
     2,
     2,
-    4,
-    'Anexo 1 v4.4, pág. 39 — Impuesto > FactorCalculoIVA',
+    2,
+    2,
+    'Anexo 1 v4.4, pág. 39 — Impuesto > FactorCalculoIVA (Condición 2 en todos los comprobantes)',
   ],
 
   // págs. 39–41 — Impuesto > DatosImpuestoEspecifico: condicional (2) para códigos
@@ -257,11 +259,10 @@ describe('LINE_FIELD_CONDITION_MATRIX — validación independiente contra Anexo
   );
 
   it('identifica correctamente todos los campos Inexistentes (condición 4) por comprobante', () => {
-    // FEE: campos inexistentes según pág. 37 y 47
+    // FEE: campos inexistentes según págs. 36, 37, 44–46 y 47
     const feeInexistentes: LineFieldKey[] = [
       'ivaCobradoFabrica',
       'baseImponible',
-      'impuesto.factorCalculoIVA',
       'impuesto.datosImpuestoEspecifico',
       'impuesto.exoneracion',
       'impuestoNeto',
@@ -270,6 +271,9 @@ describe('LINE_FIELD_CONDITION_MATRIX — validación independiente contra Anexo
     for (const field of feeInexistentes) {
       expect(isLineFieldInexistent('FEE', field)).toBe(true);
     }
+    // FactorCalculoIVA es Condición 2 en FEE (pág. 39), no Condición 4.
+    expect(isLineFieldInexistent('FEE', 'impuesto.factorCalculoIVA')).toBe(false);
+    expect(getLineFieldCondition('FEE', 'impuesto.factorCalculoIVA')).toBe(2);
 
     // FEC: campos inexistentes según págs. 36, 39–41 y 46–47
     const fecInexistentes: LineFieldKey[] = [
@@ -290,7 +294,6 @@ describe('LINE_FIELD_CONDITION_MATRIX — validación independiente contra Anexo
       'ivaCobradoFabrica',
       'baseImponible',
       'impuesto.codigoImpuestoOTRO',
-      'impuesto.factorCalculoIVA',
       'impuesto.datosImpuestoEspecifico',
       'impuesto.exoneracion',
       'impuestoAsumidoEmisorFabrica',
@@ -298,6 +301,9 @@ describe('LINE_FIELD_CONDITION_MATRIX — validación independiente contra Anexo
     for (const field of repInexistentes) {
       expect(isLineFieldInexistent('REP', field)).toBe(true);
     }
+    // FactorCalculoIVA es Condición 2 en REP (pág. 39), no Condición 4.
+    expect(isLineFieldInexistent('REP', 'impuesto.factorCalculoIVA')).toBe(false);
+    expect(getLineFieldCondition('REP', 'impuesto.factorCalculoIVA')).toBe(2);
   });
 
   it('confirma campos obligatorios (condición 1) en REP que la versión anterior tenía incorrectos', () => {

@@ -399,6 +399,8 @@ Todas las respuestas de error devuelven un objeto JSON determinista:
 | R-ESP-12 | `12` Cemento | `SubTotal × (Tarifa / 100)` | **Sí** | Pág. 44 |
 | R-IVA-01 | `01` IVA General | `BaseImponible × (Tarifa / 100)` | — | Pág. 42 |
 | R-IVA-06 | `01` en REP | `SubTotal × (Tarifa / 100)` | — | Pág. 42 |
+| R-IVA-07 | `07` IVA Cálculo Especial | `BaseImponible_editada × (Tarifa / 100)` | — | Pág. 42 |
+| R-IVA-08 | `08` Bienes Usados | `SubTotal × FactorCalculoIVA` | — | Págs. 37, 39 y 42 |
 | R-NET-01 | — | `ImpuestoNeto = Σ(Montos no asumidos por emisor)` | — | Pág. 46 |
 | R-TOT-01 | — | `MontoTotalLinea = SubTotal + ImpuestoNeto` | — | Pág. 46 |
 

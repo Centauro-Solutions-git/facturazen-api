@@ -47,6 +47,13 @@ export interface TaxInput {
     | null
     | undefined;
   /**
+   * Factor de cálculo IVA para el Régimen de Bienes Usados (`Codigo = "08"`).
+   * Decimal(5,4): 1 entero y 4 decimales, estrictamente > 0 (pág. 39).
+   * Obligatorio cuando `codigo = "08"`. Prohibido para otros códigos.
+   * Fundamento: Anexo 1 v4.4, pág. 39.
+   */
+  readonly factorCalculoIVA?: string | null | undefined;
+  /**
    * Selector de tratamiento para código 05 (pág. 43).
    * Obligatorio cuando codigo = "05" para distinguir entre:
    * - "BEBIDA_SIN_ALCOHOL": Monto = Cantidad × CantidadUnidadMedida × (ImpuestoUnidad / VolumenUnidadConsumo)

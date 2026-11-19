@@ -186,8 +186,11 @@ export const LINE_FIELD_CONDITION_MATRIX: Readonly<
   // pág. 38 — Impuesto > Tarifa: condicional (2) para códigos 01, 07 y 12
   // en todos los comprobantes donde aplica IVA, incluido REP (pág. 38).
   'impuesto.tarifa': { FE: 2, ND: 2, NC: 2, TE: 2, FEC: 2, FEE: 2, REP: 2 },
-  // pág. 39 — Impuesto > FactorCalculoIVA: condicional (2) para código 08; condición 4 en FEE y REP.
-  'impuesto.factorCalculoIVA': { FE: 2, ND: 2, NC: 2, TE: 2, FEC: 2, FEE: 4, REP: 4 },
+  // pág. 39 — Impuesto > FactorCalculoIVA: condicional (2) para código 08 en todos los comprobantes.
+  // El PDF (pág. 39) muestra Condición 2 en FE, FEE, FEC, TE, NC, ND y REP sin excepción.
+  // El bloqueo de código 08 en FEE y REP se gestiona mediante forbiddenDocumentTypes en tax-codes.ts,
+  // no mediante Condición 4 en esta matriz.
+  'impuesto.factorCalculoIVA': { FE: 2, ND: 2, NC: 2, TE: 2, FEC: 2, FEE: 2, REP: 2 },
   // págs. 39–41 — Impuesto > DatosImpuestoEspecifico: condicional (2) para códigos 03, 04, 05, 06;
   // condición 4 en FEE, FEC y REP.
   'impuesto.datosImpuestoEspecifico': { FE: 2, ND: 2, NC: 2, TE: 2, FEC: 4, FEE: 4, REP: 4 },

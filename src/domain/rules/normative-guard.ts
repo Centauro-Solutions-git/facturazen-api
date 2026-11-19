@@ -15,7 +15,7 @@ const AMB_05_EXONERATION_REF: NormativeReference = Object.freeze({
   document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
   pages: [37, 39, 45],
   sectionOrNote:
-    'Sección 4.2 — MontoExoneracion (pág. 45): Hacienda solo define SubTotal o BaseImponible * TarifaExonerada; sin respaldo oficial para Bienes Usados (08), regalías/bonificaciones (01/03) o impuestos específicos (02..06, 12)',
+    'Sección 4.2 — MontoExoneracion (pág. 45): Hacienda solo define SubTotal o BaseImponible * TarifaExonerada; sin respaldo oficial para Bienes Usados (08) — AMB-05 Escenario 3, regalías/bonificaciones (01/03) o impuestos específicos (02..06, 12)',
   status: 'CONFLICTIVA',
   ambiguityId: 'AMB-05',
 });

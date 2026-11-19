@@ -1,12 +1,142 @@
 # Estado del Proyecto — `facturazen-api` (Factura Zen 3.0)
 
-- **Fase Actual:** Cierre de Integración del Incremento 3.2C
+- **Fase Actual:** Incremento 3.2D — Cierre (Auditoría de Restricciones R-IVA-08)
 - **Última Actualización:** 2026-11-19
-- **Estado de Ejecución:** Auditoría de integración completada. Defecto de `ivaCobradoFabrica='01'` detectado y bloqueado. 451 pruebas, 100% pass. Listo para revisión.
+- **Estado de Ejecución:** Auditoría completada. Corrección normativa aplicada. 483 pruebas, 100% pass. Listo para revisión.
 
 ---
 
-## 1. Cierre de Integración del Incremento 3.2C
+## 1. Cierre del Incremento 3.2D — Auditoría de Restricciones R-IVA-08
+
+### Verificación normativa
+
+```
+PDF verificado : ANEXOS_Y_ESTRUCTURAS_V4.4.pdf
+SHA-256        : 6e093226b29b38c5c8de825f70c1b1cb8ed81e2f4a6eb0b3ff52708fc1eb2769
+Fecha vigencia : Rige a partir del 01 de setiembre del 2025
+Cambios vs anterior: ninguno
+```
+
+### Hallazgo normativo: error en `LINE_FIELD_CONDITION_MATRIX` para `FactorCalculoIVA`
+
+| Campo | Condición anterior (incorrecta) | Condición correcta | Fuente |
+| :--- | :--- | :--- | :--- |
+| `impuesto.factorCalculoIVA` en FEE | 4 (Inexistente) | **2 (Condicional)** | Pág. 39 del PDF: Condición 2 en todos los comprobantes sin excepción |
+| `impuesto.factorCalculoIVA` en REP | 4 (Inexistente) | **2 (Condicional)** | Pág. 39 del PDF: Condición 2 en todos los comprobantes sin excepción |
+
+El bloqueo de código 08 en FEE y REP se gestiona correctamente mediante `forbiddenDocumentTypes` en el catálogo de códigos de impuesto, no mediante Condición 4 en la matriz.
+
+### Clasificación normativa de FEE y REP para código 08
+
+| Comprobante | Clasificación | Razón |
+| :--- | :--- | :--- |
+| **REP** | Bloqueo conservador por fórmula incompleta (AMB-REP-08) | `Codigo` es Condición **1** en REP (pág. 37), no Condición 4. El nodo `Impuesto` es Condición 2 (condicional). Sin embargo, la pág. 42 define la fórmula de IVA en REP exclusivamente como `SubTotal × Tarifa`; no hay excepción explícita para el factor de bienes usados. Usar código 08 en REP requiere una fórmula no definida para ese contexto. |
+| **FEE** | Bloqueo conservador por cálculo incompleto (AMB-FEE-08) | `FactorCalculoIVA` es Condición 2 en FEE (pág. 39). `Monto` es Condición 1 en FEE (pág. 42). Sin embargo, `ImpuestoNeto` e `ImpuestoAsumidoEmisorFabrica` son Condición 4 en FEE (págs. 46–47). El monto calculado no fluiría a ningún campo de totales. Análogo a AMB-FEE-01. |
+
+### Estado de las combinaciones 08+01 y 08+07
+
+| Combinación | Estado | Fundamento |
+| :--- | :--- | :--- |
+| **08 + 01** | Permitida | Pág. 37: *"Se pueden utilizar para una misma línea la cantidad de códigos de impuestos que se requieran para cada producto."* Las fórmulas son independientes: código 08 usa `SubTotal × FactorCalculoIVA`; código 01 usa `BaseImponible × (Tarifa/100)`. No hay contradicción normativa. |
+| **08 + 07** | Permitida | Misma base normativa. Código 08 usa `SubTotal`; código 07 usa `BaseImponible` editable. Bases independientes, fórmulas no se contradicen. |
+
+### Validaciones de `FactorCalculoIVA`
+
+| Restricción | Tipo | Fundamento |
+| :--- | :--- | :--- |
+| Decimal(5,4): máximo 1 entero y 4 decimales | Explícita en el Anexo | Pág. 39: tipo `Decimal 5,4` |
+| Obligatorio cuando `codigo=08` | Explícita en el Anexo | Pág. 39: *"En caso de utilizar el código 08 de la nota 08, se verificará que este campo se encuentre en el comprobante, caso contrario se rechazará"* |
+| Condición 2 en todos los comprobantes | Explícita en el Anexo | Pág. 39: columnas FE=2, FEE=2, FEC=2, TE=2, NC=2, ND=2, REP=2 |
+| `> 0` | Validación de dominio conservadora | El Anexo no dice explícitamente `> 0`, pero un factor multiplicador ≤ 0 es matemáticamente inválido para calcular un impuesto. Restricción correcta. |
+
+### Archivos modificados
+
+| Archivo | Cambio |
+| :--- | :--- |
+| `src/domain/catalogs/document-types.ts` | `'impuesto.factorCalculoIVA'`: FEE y REP corregidos de Condición 4 a Condición 2. Comentario actualizado. |
+| `src/domain/catalogs/tax-codes.ts` | Comentario del código 08 actualizado: FEE bloqueado por AMB-FEE-08 (no por Condición 4 de `FactorCalculoIVA`). |
+| `src/domain/rules/normative-guard.ts` | Comentario de `AMB_05_EXONERATION_REF` actualizado para referenciar AMB-05 Escenario 3 explícitamente. |
+| `docs/normativa/ambiguedades.md` | **Nueva sección `AMB-FEE-08`** registrada con evidencia normativa completa. |
+| `docs/normativa/matriz-reglas.md` | `R-IVA-08` actualizada con clasificación correcta de FEE (AMB-FEE-08) y REP (prohibición explícita). |
+| `tests/unit/catalogs-and-conditions.test.ts` | Aserción de `FactorCalculoIVA` en FEE corregida: `isLineFieldInexistent` = `false`, condición = 2. |
+| `tests/unit/line-field-condition-matrix.test.ts` | Fixture de `FactorCalculoIVA` corregido (FEE=2, REP=2). Listas de inexistentes de FEE y REP actualizadas. |
+| `tests/unit/application/iva-bienes-usados-08.test.ts` | Comentario del test de FEE (suite 6) corregido: rechazo por `TAX_CODE_NOT_ALLOWED_FOR_DOCUMENT`, no por Condición 4. |
+
+### Escenarios todavía pendientes
+
+| Escenario | Identificador | Razón |
+| :--- | :--- | :--- |
+| Código 08 en FEE | AMB-FEE-08 | Cálculo incompleto: `ImpuestoNeto` Condición 4 en FEE |
+| Código 08 en REP | AMB-REP-08 | Fórmula incompleta: pág. 42 define IVA en REP como `SubTotal × Tarifa`; sin excepción para factor de bienes usados |
+| `ivaCobradoFabrica='01'` | R-ASU-01 / IVA-FABRICA-01-PENDIENTE | Propagación de `esAsumidoPorEmisor=true` no implementada |
+| AMB-01, AMB-02, AMB-03, AMB-05, AMB-06, AMB-07, AMB-FEE-01, R-ESP-99 | Sin cambio | Sin cambio |
+
+---
+
+## 2. Verificación de Calidad (Cierre Incremento 3.2D)
+
+- **Build (`npm run build`):** Exitoso (`0` errores).
+- **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
+- **Lint (`npm run lint`):** Exitoso (`0` errores).
+- **Formato (`npm run format:check`):** Exitoso.
+- **Pruebas y Cobertura (`npm run test:coverage`):** `22` suites, `483` pruebas (`100%` pass), **97.38% Stmts, 94.67% Branch, 100% Funcs, 98.31% Lines**.
+
+---
+
+## 3. Incremento 3.2D — IVA Régimen de Bienes Usados (R-IVA-08)
+
+### Evidencia normativa
+
+| Página | Campo | Texto literal |
+| :--- | :--- | :--- |
+| 37 | `Codigo` (Nota 8) | *"Al utilizar el código 08, se debe utilizar para el cálculo de factor del IVA por el subtotal."* |
+| 39 | `FactorCalculoIVA` | Decimal(5,4): 1 entero y 4 decimales. Condición 2 en todos los comprobantes. Obligatorio cuando `codigo=08`. |
+| 42 | `Monto` | *"En caso de utilizar el factor establecido para el régimen de bienes usados, este campo se obtiene de la multiplicación del factor por el subtotal."* |
+| 70 | Nota 8 | Código 08 = *"IVA Régimen de Bienes Usados (Factor)"*. |
+
+### Fórmula implementada
+
+`Monto₀₈ = round₅(SubTotal × FactorCalculoIVA)`
+
+### Hallazgo normativo: referencia incorrecta en catálogo
+
+El catálogo `tax-codes.ts` referenciaba "Nota 8 llamada 25" para justificar la prohibición del código 08 en FEE. En v4.4, la llamada 25 corresponde a arrendamiento financiero (pág. 82), no a restricción de código 08 en FEE. La restricción de FEE se mantiene de forma conservadora porque `ImpuestoNeto` es Condición 4 en FEE (pág. 47), análogo a AMB-FEE-01. La referencia normativa fue corregida.
+
+### Restricciones verificadas
+
+| Restricción | Fundamento |
+| :--- | :--- |
+| `FactorCalculoIVA` obligatorio cuando `codigo=08` | Pág. 39 |
+| `FactorCalculoIVA` > 0, Decimal(5,4) | Pág. 39 |
+| Código 08 NO integra `BaseImponible` | Pág. 37 (lista explícita: 02, 04, 05, 12) |
+| No requiere `CodigoTarifaIVA` ni `Tarifa` | Pág. 38 (solo obligatorio para códigos 01 y 07) |
+| FEE bloqueado conservadoramente | `ImpuestoNeto` Condición 4 en FEE (pág. 47) |
+| REP bloqueado | `Codigo` Condición 4 en REP (pág. 37) |
+| Exoneración bloqueada | AMB-05 Escenario 3 — PENDIENTE |
+
+### Archivos modificados
+
+| Archivo | Cambio |
+| :--- | :--- |
+| `src/domain/catalogs/tax-codes.ts` | Referencia normativa del código 08 corregida (eliminada "llamada 25" incorrecta). |
+| `src/domain/pipeline/line-calculation.types.ts` | `TaxInput` extendido con `factorCalculoIVA?: string`. |
+| `src/domain/pipeline/stages/stage4-iva.ts` | R-IVA-08 implementada: filtro ampliado a códigos 01/07/08; rama `codigo=08` con validación de `factorCalculoIVA` y fórmula `SubTotal × FactorCalculoIVA`. |
+| `src/application/services/line-calculation.service.ts` | Mapeo de `factorCalculoIVA` al pipeline. |
+| `tests/unit/application/iva-bienes-usados-08.test.ts` | **Nuevo** — 32 pruebas en 10 suites. |
+
+---
+
+## 2. Verificación de Calidad (Incremento 3.2D)
+
+- **Build (`npm run build`):** Exitoso (`0` errores).
+- **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
+- **Lint (`npm run lint`):** Exitoso (`0` errores).
+- **Formato (`npm run format:check`):** Exitoso.
+- **Pruebas y Cobertura (`npm run test:coverage`):** `22` suites, `483` pruebas (`100%` pass), **97.38% Stmts, 94.67% Branch, 100% Funcs, 98.31% Lines**.
+
+---
+
+## 3. Cierre de Integración del Incremento 3.2C
 
 ### Hallazgos de la auditoría
 

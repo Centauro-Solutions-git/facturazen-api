@@ -66,6 +66,82 @@ Los documentos originales se conservan en `docs/referencias/`.
 
 Mantén actualizados los documentos afectados por cada incremento.
 
+## Verificación normativa oficial (obligatoria antes de toda tarea tributaria)
+
+Antes de implementar, modificar o auditar cualquier regla tributaria, el agente debe ejecutar los siguientes pasos en orden. Ningún paso es opcional.
+
+### Paso 1 — Descarga y verificación del PDF oficial
+
+1. Descarga el PDF oficial del Ministerio de Hacienda:
+
+   ```
+   https://www.hacienda.go.cr/docs/ANEXOS_Y_ESTRUCTURAS_V4.4.pdf
+   ```
+
+2. Calcula el SHA-256 del archivo descargado y regístralo en el reporte de la tarea.
+
+3. Compara el SHA-256 obtenido con el del PDF utilizado en el incremento anterior (disponible en `docs/estado-proyecto.md` o en el historial de la conversación). Si no existe registro previo, el valor actual se convierte en la línea base.
+
+4. Verifica la versión y la fecha de vigencia indicadas en la portada y en la bitácora del documento (sección "Rige a partir de...").
+
+### Paso 2 — Detección de cambios
+
+Si el SHA-256 difiere del registro anterior o si la fecha de vigencia es posterior a la última registrada:
+
+1. **No modifiques automáticamente ninguna fórmula, catálogo ni regla existente.**
+2. Reporta el cambio con:
+   - SHA-256 anterior y nuevo.
+   - Versión y fecha de vigencia anterior y nueva.
+   - Lista de secciones o páginas que presentan diferencias (si es posible determinarlas).
+   - Impacto potencial sobre las reglas implementadas (`VERIFICADA`, `INFERIDA`, `CONFLICTIVA`, `PENDIENTE`).
+3. Detente y espera instrucción explícita del equipo antes de continuar.
+
+Si el SHA-256 coincide con el registro anterior, continúa con el Paso 3.
+
+### Paso 3 — Evidencia normativa por regla
+
+Cada regla tributaria nueva o modificada debe documentarse con:
+
+| Campo requerido | Descripción |
+| :--- | :--- |
+| **Página exacta** | Número de página del PDF donde aparece la disposición. |
+| **Campo o etiqueta XML** | Nombre exacto del campo según la tabla del Anexo 1 (ej. `FactorCalculoIVA`, `BaseImponible`). |
+| **Nota o llamada al pie** | Número de nota o llamada al pie cuando la regla se define allí (ej. Nota 8, llamada 27). |
+| **Texto literal** | Cita textual de la disposición normativa, entre comillas. |
+| **Clasificación** | `VERIFICADA`, `INFERIDA`, `CONFLICTIVA` o `PENDIENTE` conforme a `docs/normativa/matriz-reglas.md`. |
+
+No se acepta evidencia basada únicamente en el Excel de OutSystems, capturas de pantalla o fuentes secundarias.
+
+### Paso 4 — Clasificación de ambigüedades
+
+Si durante la lectura del PDF se detecta una contradicción interna, una omisión de fórmula o una remisión a normativa externa sin fórmula explícita:
+
+1. Registra la ambigüedad en `docs/normativa/ambiguedades.md` con identificador secuencial (`AMB-NN`).
+2. Clasifica el escenario como `CONFLICTIVA` o `PENDIENTE`.
+3. Agrega el bloqueo correspondiente en `NormativeGuard` antes de escribir cualquier código de cálculo.
+4. No implementes la fórmula supuesta como si fuera verificada.
+
+### Paso 5 — Bloqueo de reglas no verificadas
+
+Ninguna regla en estado `CONFLICTIVA` o `PENDIENTE` puede ejecutarse en producción. El bloqueo se implementa en `src/domain/rules/normative-guard.ts` y debe:
+
+- Lanzar `NormativePendingValidationError` con código `NORMATIVE_RULE_PENDING_VALIDATION`.
+- Incluir el identificador de ambigüedad (`ambiguityId`) y la referencia normativa exacta.
+- Estar cubierto por al menos una prueba que verifique el rechazo determinista.
+
+### Registro del SHA-256 en el reporte de entrega
+
+Cada entrega de incremento debe incluir en su reporte:
+
+```
+PDF verificado : ANEXOS_Y_ESTRUCTURAS_V4.4.pdf
+SHA-256        : <valor hexadecimal>
+Fecha vigencia : <fecha indicada en el documento>
+Cambios vs anterior: ninguno | <descripción si los hay>
+```
+
+---
+
 ## Forma de trabajo
 
 Antes de implementar, identifica requisitos, dependencias, riesgos y criterios de aceptación.

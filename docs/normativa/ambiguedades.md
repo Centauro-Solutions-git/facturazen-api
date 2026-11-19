@@ -176,8 +176,52 @@ Cada regla o decisión tributaria del proyecto se clasifica en uno de cuatro est
 
 ---
 
-### `AMB-07` — Alcance de `R-IVA-05`: ¿El descuento `"01"`/`"03"` debe cubrir el 100% de `MontoTotal`?
-- **Estado:** `PENDIENTE`.
+### `AMB-FEE-08` — Cálculo de IVA Régimen de Bienes Usados (`Codigo = "08"`) en Factura Electrónica de Exportación (`FEE`)
+- **Estado:** `PENDIENTE` (bloqueado de forma conservadora).
+- **Referencias normativas exactas:**
+  - **Anexo 1, pág. 39, `> > > FactorCalculoIVA` (`Decimal 5,4`):** Condición **2** (Condicional) en `FEE`. El campo existe en el esquema del comprobante `FEE`.
+  - **Anexo 1, pág. 42, `> > > Monto` (`Decimal 18,5`):** Condición **1** (Obligatorio) en `FEE`. La fórmula general es `Monto = factor × SubTotal` para código 08.
+  - **Anexo 1, pág. 46, `> > ImpuestoAsumidoEmisorFabrica`:** Condición **4** (Inexistente) en `FEE`.
+  - **Anexo 1, pág. 47, `> > ImpuestoNeto`:** Condición **4** (Inexistente) en `FEE`.
+  - **Anexo 1, pág. 47, `> > MontoTotalLinea`:** Condición **1** (Obligatorio) en `FEE`. Fórmula: `SubTotal + ImpuestoNeto`.
+- **Análisis del vacío normativo:**
+  - `FactorCalculoIVA` es Condición 2 en `FEE` (no Condición 4), por lo que el campo puede estar presente en el comprobante.
+  - `Monto` del impuesto es Condición 1 en `FEE` (el campo existe en el nodo `Impuesto`).
+  - Sin embargo, `ImpuestoNeto` es Condición 4 en `FEE` y `MontoTotalLinea = SubTotal + ImpuestoNeto`. El `Monto` calculado del código 08 en `FEE` no fluiría a `ImpuestoNeto` ni a `MontoTotalLinea`.
+  - Esta situación es idéntica a `AMB-FEE-01`: el campo `Monto` existe en el XML del nodo `Impuesto` de `FEE`, pero el Anexo 1 no explica explícitamente cómo se utiliza ese monto cuando `ImpuestoNeto` es Condición 4.
+  - La analogía con otros comprobantes (donde `Monto` fluye a `ImpuestoNeto`) no puede aplicarse sin confirmación oficial, ya que `FEE` tiene un tratamiento especial de exportación.
+- **Diferencia con `AMB-FEE-01`:**
+  - `AMB-FEE-01` bloquea el cálculo de IVA código 01 con tarifa positiva en `FEE` porque la base de cálculo (`BaseImponible`) es Condición 4 en `FEE` y no hay excepción explícita.
+  - `AMB-FEE-08` bloquea el cálculo de IVA código 08 en `FEE` porque el destino del monto calculado (`ImpuestoNeto`) es Condición 4 en `FEE` y el Anexo 1 no define cómo se utiliza el `Monto` del código 08 en ese contexto.
+- **Información normativa adicional requerida:**
+  - Confirmar con el Ministerio de Hacienda o mediante un comprobante `FEE` real aceptado con `Codigo = "08"` si el `Monto` calculado se incluye en el XML del nodo `Impuesto` sin fluir a `ImpuestoNeto`, o si el código 08 está implícitamente prohibido en `FEE`.
+- **Comportamiento del sistema mientras esté `PENDIENTE`:**
+  - `Codigo = "08"` en `FEE` retorna `422 TAX_CODE_NOT_ALLOWED_FOR_DOCUMENT` mediante `forbiddenDocumentTypes` en el catálogo de códigos de impuesto.
+
+---
+
+### `AMB-REP-08` — Cálculo de IVA Régimen de Bienes Usados (`Codigo = "08"`) en Recibo Electrónico de Pago (`REP`)
+- **Estado:** `PENDIENTE` (bloqueado de forma conservadora).
+- **Referencias normativas exactas:**
+  - **Anexo 1, pág. 37, `> > Impuesto {1,1000}`:** Condición **2** (Condicional) en `REP`. El nodo `Impuesto` es condicional: *"En el Recibo Electrónico de Pago se volverá obligatorio, cuando la condición de la venta sea códigos '08' y '10' de la nota '5'."*
+  - **Anexo 1, pág. 37, `> > > Codigo`:** Condición **1** (Obligatorio) en `REP` cuando el nodo `Impuesto` está presente. No es Condición 4.
+  - **Anexo 1, pág. 39, `> > > FactorCalculoIVA` (`Decimal 5,4`):** Condición **2** (Condicional) en `REP`. El campo puede estar presente.
+  - **Anexo 1, pág. 42, `> > > Monto` (`Decimal 18,5`):** *"En el Recibo Electrónico de Pago, se obtiene de la multiplicación del campo 'tarifa del impuesto' por 'Subtotal'."* Esta es la única excepción explícita para REP. No hay excepción para el factor de bienes usados.
+- **Análisis del vacío normativo:**
+  - `Codigo` es Condición 1 en REP (no Condición 4). No existe prohibición explícita de código 08 en REP por condición de campo.
+  - La fórmula de IVA en REP (pág. 42) está definida exclusivamente como `SubTotal × Tarifa`. El código 08 usa `FactorCalculoIVA` en lugar de `Tarifa`. El Anexo 1 no define cómo calcular el `Monto` del código 08 en REP.
+  - Usar código 08 en REP requiere una fórmula no definida para ese contexto: no se puede aplicar `SubTotal × Tarifa` (código 08 no tiene `Tarifa`) ni `SubTotal × FactorCalculoIVA` (no hay excepción explícita para REP en la pág. 42).
+- **Diferencia con `AMB-FEE-08`:**
+  - `AMB-FEE-08` bloquea código 08 en `FEE` porque `ImpuestoNeto` es Condición 4 en `FEE` y el monto calculado no fluiría a ningún campo de totales.
+  - `AMB-REP-08` bloquea código 08 en `REP` porque la fórmula de IVA en REP (pág. 42) solo define `SubTotal × Tarifa` y no hay excepción explícita para el factor de bienes usados. `ImpuestoNeto` sí existe en REP (Condición 1, pág. 47), pero la fórmula de cálculo no está definida.
+- **Información normativa adicional requerida:**
+  - Confirmar con el Ministerio de Hacienda o mediante un comprobante `REP` real aceptado con `Codigo = "08"` si la fórmula aplicable es `SubTotal × FactorCalculoIVA` (analogía con otros comprobantes) o si el código 08 está implícitamente excluido del `REP`.
+- **Comportamiento del sistema mientras esté `PENDIENTE`:**
+  - `Codigo = "08"` en `REP` retorna `422 TAX_CODE_NOT_ALLOWED_FOR_DOCUMENT` mediante `forbiddenDocumentTypes` en el catálogo de códigos de impuesto.
+
+---
+
+### `AMB-07` — Alcance de `R-IVA-05`: ¿El descuento `"01"`/`"03"` debe cubrir el 100% de `MontoTotal`?- **Estado:** `PENDIENTE`.
 - **Referencias normativas exactas:**
   - **Anexo 1, pág. 37, `> > BaseImponible`:** *"En el caso de que se aplique una regalía o bonificación, la base imponible será el monto total de la línea."* (texto que motiva la regla `R-IVA-05`).
   - **Anexo 1, pág. 42, `> > > Monto` (código `01`):** Establece que cuando el descuento es `"01"` o `"03"`, `Monto_01 = MontoTotal × (Tarifa / 100)`.
