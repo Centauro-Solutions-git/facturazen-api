@@ -47,7 +47,13 @@ export function calcularLinea(input: LineCalculationInput): LineCalculationResul
     especificosResults,
     sumaParaBaseImponible,
     reglas: reglasEsp,
-  } = calcularImpuestosEspecificos(tipoDocumento, numeroLinea, input.impuestos, subTotal);
+  } = calcularImpuestosEspecificos(
+    tipoDocumento,
+    numeroLinea,
+    input.cantidad,
+    input.impuestos,
+    subTotal,
+  );
 
   // Etapa 3b: BaseImponible (R-BAS-01 / R-BAS-02 / R-BAS-03)
   const { baseImponible, regla: reglaBase } = calcularBaseImponible(

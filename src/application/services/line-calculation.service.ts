@@ -67,6 +67,7 @@ export const LineCalculationService = Object.freeze({
               codigo: imp.codigo,
               codigoTarifaIVA: imp.codigoTarifaIVA,
               tarifa: imp.tarifa,
+              tipoProductoEspecifico: imp.tipoProductoEspecifico,
               datosImpuestoEspecifico: imp.datosImpuestoEspecifico
                 ? {
                     cantidadUnidadMedida: imp.datosImpuestoEspecifico.cantidadUnidadMedida,

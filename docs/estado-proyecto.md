@@ -1,8 +1,52 @@
 # Estado del Proyecto — `facturazen-api` (Factura Zen 3.0)
 
-- **Fase Actual:** Cierre de Revisión del Contrato (post-Incremento 3.1)
+- **Fase Actual:** Incremento 3.1 — Correción y Consolidación de Impuestos Específicos
 - **Última Actualización:** 2026-11-19
-- **Estado de Ejecución:** Contrato revisado y cerrado. `.strict()` confirmado. Clasificación de `codigoCABYS`, `unidadMedida` y `naturalezaDescuento` actualizada. 319 pruebas, 100% pass. Listo para autorización del Incremento 3.2.
+- **Estado de Ejecución:** Correcciones normativas aplicadas. Fórmulas verificadas contra págs. 37, 40–44. 329 pruebas, 100% pass. Listo para revisión y autorización del Incremento 3.2.
+
+---
+
+## 1. Correcciones del Incremento 3.1 (Auditoría de Fórmulas)
+
+### Discrepancias encontradas y causa raíz
+
+| # | Campo / Regla | Implementación anterior (incorrecta) | Implementación corregida | Referencia normativa |
+| :--- | :--- | :--- | :--- | :--- |
+| 1 | R-ESP-03 fórmula | `Cantidad × CantidadUnidadMedida × ImpuestoUnidad` (Incremento 3.1 anterior) | `CantidadUnidadMedida × ImpuestoUnidad` — `CantidadUnidadMedida` es el total de litros gravados en la transacción, no litros por unidad de empaque | Pág. 43; `matriz-reglas.md` R-IMP-03 |
+| 2 | R-ESP-05 fórmula | `(CantidadUnidadMedida / VolumenUnidadConsumo) × ImpuestoUnidad` (una sola fórmula) | R-ESP-05A bebidas: `Cantidad × CantidadUnidadMedida × (ImpuestoUnidad / VolumenUnidadConsumo)`. R-ESP-05B jabones: `Cantidad × VolumenUnidadConsumo × ImpuestoUnidad` | Pág. 43 (Notas 10 y 13) |
+| 3 | R-ESP-06 fórmula | `CantidadUnidadMedida × ImpuestoUnidad` | `Cantidad × CantidadUnidadMedida × ImpuestoUnidad` | Pág. 44 |
+| 4 | `addsToIvaBaseImponible` código 03 | `true` | `false` — pág. 37 lista explícitamente 02, 04, 05, 12; 03 no está | Pág. 37 |
+| 5 | `addsToIvaBaseImponible` código 06 | `true` | `false` — pág. 37 lista explícitamente 02, 04, 05, 12; 06 no está | Pág. 37 |
+| 6 | Distinción bebidas/jabones | No implementada | `tipoProductoEspecifico: 'BEBIDA_SIN_ALCOHOL' | 'JABON_TOCADOR'` obligatorio para código 05 | Pág. 43 |
+| 7 | JSDoc `stage3-base-imponible.ts` | Mencionaba "03, 05, 06 o 12" | Corregido a "05 o 12" (los que realmente integran BaseImponible) | Pág. 37 |
+| 8 | Nota `VolumenUnidadConsumo` | "Decimal 4,2 en pág. 40" | Corregido a "Decimal 7,2 en pág. 41" | Pág. 41 |
+
+### Fórmulas verificadas (Anexo 1 v4.4)
+
+| Regla | Código | Fórmula verificada | Integra BaseImponible | Referencia |
+| :--- | :--- | :--- | :--- | :--- |
+| R-ESP-03 | Código 03 Combustibles | `CantidadUnidadMedida × ImpuestoUnidad` | **No** | Pág. 43 |
+| R-ESP-05A | 05 Bebidas sin alcohol | `Cantidad × CantidadUnidadMedida × (ImpuestoUnidad / VolumenUnidadConsumo)` | **Sí** | Pág. 43 (Nota 10) |
+| R-ESP-05B | 05 Jabones de tocador | `Cantidad × VolumenUnidadConsumo × ImpuestoUnidad` | **Sí** | Pág. 43 (Nota 13) |
+| R-ESP-06 | 06 Tabaco | `Cantidad × CantidadUnidadMedida × ImpuestoUnidad` | **No** | Pág. 44 |
+| R-ESP-12 | 12 Cemento | `SubTotal × (Tarifa / 100)` | **Sí** | Pág. 44 |
+| R-BAS-01 | BaseImponible estándar | `SubTotal` (sin específicos que integren) | — | Pág. 37 |
+| R-BAS-02 | BaseImponible con específicos | `SubTotal + Σ(Monto_05, Monto_12)` | — | Pág. 37 |
+
+### Archivos modificados
+
+| Archivo | Cambio |
+| :--- | :--- |
+| `src/domain/catalogs/tax-codes.ts` | `addsToIvaBaseImponible` corregido a `false` para códigos 03 y 06. Referencias normativas actualizadas con fórmulas correctas. |
+| `src/domain/pipeline/stages/stage3-impuestos-especificos.ts` | Reescrito: fórmulas 03, 05A, 05B y 06 incluyen `Cantidad`. Separación R-ESP-05A/05B. `tipoProductoEspecifico` obligatorio para código 05. Validación de `cantidad` nula. Nota `VolumenUnidadConsumo` corregida a Decimal(7,2). |
+| `src/domain/pipeline/stages/stage3-base-imponible.ts` | JSDoc corregido: "05 o 12" en lugar de "03, 05, 06 o 12". |
+| `src/domain/pipeline/line-calculator.ts` | Pasa `input.cantidad` a `calcularImpuestosEspecificos`. |
+| `src/domain/pipeline/line-calculation.types.ts` | `TaxInput` extendido con `tipoProductoEspecifico`. |
+| `src/domain/types/calculation-context.ts` | `LineTaxInput` extendido con `tipoProductoEspecifico`. |
+| `src/application/schemas/document-context.schema.ts` | `LineTaxSchema` extendido con `tipoProductoEspecifico`. |
+| `src/application/services/line-calculation.service.ts` | Mapeo de `tipoProductoEspecifico` incluido. |
+| `tests/unit/pipeline/stage3-impuestos-especificos.test.ts` | Reescrito con fórmulas correctas, `cantidad` en todos los calls, suites R-ESP-05A y R-ESP-05B separadas, verificación de `addsToIvaBaseImponible` para 03 y 06. |
+| `tests/unit/application/specific-taxes-facade.test.ts` | Reescrito con fórmulas correctas, `tipoProductoEspecifico` en payloads, verificación de BaseImponible correcta para 03/06 vs 05/12. |
 
 ---
 
@@ -67,9 +111,27 @@
 
 2. **`codigoCABYS`, `unidadMedida` y `naturalezaDescuento` reclasificados**: Ninguno es XML_ONLY. Los tres se clasifican como `FUNCTIONAL_DEPENDENCY_POTENTIAL` — no son operandos activos de ninguna fórmula en el estado actual, pero tienen dependencias funcionales potenciales documentadas que justifican su permanencia en el contrato. Ver notas (1), (2) y (3) en la matriz de clasificación.
 
+### Escenarios todavía bloqueados (sin cambio)
+
+| Regla | Código | Razón |
+| :--- | :--- | :--- |
+| AMB-01 | 04 Bebidas Alcohólicas | Contradicción dimensional en `Proporcion` |
+| AMB-02 | 02 Selectivo de Consumo | Fórmula no definida en el Anexo 1 |
+| R-ESP-99 | 99 Otros | Sin fórmula normativa |
+
 ---
 
-## 2. Verificación de Calidad (Auditoría de Contrato)
+## 2. Verificación de Calidad (Incremento 3.1 — Correcciones)
+
+- **Build (`npm run build`):** Exitoso (`0` errores).
+- **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
+- **Lint (`npm run lint`):** Exitoso (`0` errores).
+- **Formato (`npm run format:check`):** Exitoso.
+- **Pruebas y Cobertura (`npm run test:coverage`):** `15` suites, `335` pruebas (`100%` pass), **97.75% Stmts, 94.57% Branch, 100% Funcs, 98.65% Lines**.
+
+---
+
+## 3. Cierre de Revisión del Contrato
 
 - **Build (`npm run build`):** Exitoso (`0` errores).
 - **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
