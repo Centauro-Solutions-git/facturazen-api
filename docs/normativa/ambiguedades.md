@@ -221,7 +221,8 @@ Cada regla o decisión tributaria del proyecto se clasifica en uno de cuatro est
 
 ---
 
-### `AMB-07` — Alcance de `R-IVA-05`: ¿El descuento `"01"`/`"03"` debe cubrir el 100% de `MontoTotal`?- **Estado:** `PENDIENTE`.
+### `AMB-07` — Alcance de `R-IVA-05`: ¿El descuento `"01"`/`"03"` debe cubrir el 100% de `MontoTotal`?
+- **Estado:** `PENDIENTE`.
 - **Referencias normativas exactas:**
   - **Anexo 1, pág. 37, `> > BaseImponible`:** *"En el caso de que se aplique una regalía o bonificación, la base imponible será el monto total de la línea."* (texto que motiva la regla `R-IVA-05`).
   - **Anexo 1, pág. 42, `> > > Monto` (código `01`):** Establece que cuando el descuento es `"01"` o `"03"`, `Monto_01 = MontoTotal × (Tarifa / 100)`.

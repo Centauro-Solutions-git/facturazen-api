@@ -8,7 +8,7 @@
 | **Organismo Emisor** | Ministerio de Hacienda de Costa Rica — Dirección General de Tributación (DGT) |
 | **URL Oficial** | https://www.hacienda.go.cr/docs/ANEXOS_Y_ESTRUCTURAS_V4.4.pdf |
 | **Estado de Acceso** | Accesible (`HTTP 200 OK`) |
-| **Fecha y Hora de Consulta** | `2026-11-19T09:43:29-06:00` (`Thu, 19 Nov 2026 15:43:29 GMT`) |
+| **Fecha y Hora de Consulta** | `2026-11-19T09:43:29-06:00` (`Thu, 19 Nov 2026 15:43:29 GMT`) — verificado nuevamente en auditoría integral pre-integración Incremento 3.2 |
 | **Tamaño del Archivo** | `1,243,035 bytes` (99 páginas) |
 | **Hash SHA-256** | `6e093226b29b38c5c8de825f70c1b1cb8ed81e2f4a6eb0b3ff52708fc1eb2769` |
 | **Encabezado `Last-Modified`** | `Wed, 13 May 2026 15:26:07 GMT` |

@@ -52,7 +52,8 @@ Este plan estructura la construcción de `facturazen-api` en incrementos verific
 
 **Alcance implementado:**
 - `R-ESP-03` (Combustibles): `CantidadUnidadMedida × ImpuestoUnidad` (pág. 43).
-- `R-ESP-05` (Bebidas sin alcohol / Jabones): `(CantidadUnidadMedida / VolumenUnidadConsumo) × ImpuestoUnidad` (pág. 43).
+- `R-ESP-05A` (Bebidas sin alcohol): `Cantidad × CantidadUnidadMedida × (ImpuestoUnidad / VolumenUnidadConsumo)` (pág. 43, Nota 10).
+- `R-ESP-05B` (Jabones de tocador): `Cantidad × VolumenUnidadConsumo × ImpuestoUnidad` (pág. 43, Nota 13).
 - `R-ESP-06` (Tabaco): `CantidadUnidadMedida × ImpuestoUnidad` (pág. 44).
 - `R-ESP-12` (Cemento): `SubTotal × (Tarifa / 100)` (pág. 44).
 - `R-BAS-02` (BaseImponible con específicos): `SubTotal + Σ(ImpuestosEspecíficos)` (pág. 37).
@@ -62,16 +63,27 @@ Este plan estructura la construcción de `facturazen-api` en incrementos verific
 - `04` (Bebidas Alcohólicas): CONFLICTIVA — AMB-01.
 - `99` (Otros): PENDIENTE — R-ESP-99.
 
-### Incremento 3.2: IVA Especial, Bienes Usados y Exoneraciones (Pendiente de autorización)
+### Incremento 3.2: IVA Especial, Bienes Usados y Exoneraciones ✅ (Completado)
 
-**Alcance propuesto:**
-1. **`R-IVA-07`** (IVA Cálculo Especial `"07"`): `BaseImponible × (Tarifa / 100)`. Requiere `baseImponibleEspecial` cuando `IVACobradoFabrica = "01"` (R-BAS-02 extendido).
-2. **`R-IVA-08`** (Bienes Usados `"08"`): `SubTotal × FactorCalculoIVA`. Bloqueado en FEE (Condición 4).
-3. **`R-EXO-01`** (Exoneración verificada): `MontoExoneracion = BaseImponible × (TarifaExonerada / 100)` e `ImpuestoNeto = Monto - MontoExoneracion`. Solo para IVA `"01"` estándar e IVA `"07"`. Bloqueado en FEE y REP (Condición 4) y por AMB-05 en otros escenarios.
+**Alcance implementado:**
+1. **`R-IVA-07`** (IVA Cálculo Especial `"07"`): `BaseImponible_editada × (Tarifa / 100)`. Requiere `baseImponibleEspecial` cuando `Codigo = "07"` (R-BAS-02 extendido). Bloqueado en `FEE` y `REP` (`forbiddenDocumentTypes`).
+2. **`R-IVA-08`** (Bienes Usados `"08"`): `SubTotal × FactorCalculoIVA`. `FactorCalculoIVA` es Condición 2 en todos los comprobantes (pág. 39). Bloqueado en `FEE` (AMB-FEE-08) y `REP` (AMB-REP-08).
+3. **`R-EXO-01`** (Exoneración verificada): `MontoExoneracion = BaseImponible × (TarifaExonerada / 100)`. Solo para IVA `"01"` estándar e IVA `"07"`. Bloqueado en `FEE` y `REP` (Condición 4) y por AMB-05 en otros escenarios.
+4. **AMB-FEE-08** registrada: bloqueo conservador de código `"08"` en `FEE`.
+5. **AMB-REP-08** registrada: bloqueo conservador de código `"08"` en `REP`.
+6. **Corrección normativa:** `FactorCalculoIVA` es Condición 2 en `FEE` y `REP` (no Condición 4 como se registraba incorrectamente).
 
-### Criterios de Aceptación (Incremento 3.2)
-- [ ] Pruebas unitarias que demuestran la corrección de los errores `#¡REF!` del Excel en `BaseImponible` (col. `P`) y Bebidas sin alcohol (col. `AC`).
-- [ ] Validación de rechazo en `FEE` cuando se envía `exoneracion`, `factorCalculoIVA`, `codigo = "08"`, `baseImponibleEspecial` o `ivaCobradoFabrica`.
+**Bloqueados (permanecen en NormativeGuard):**
+- `ivaCobradoFabrica = "01"`: propagación de `esAsumidoPorEmisor=true` no implementada.
+- AMB-FEE-01: IVA tarifa positiva en `FEE`.
+- AMB-05 Escenarios 3, 4 y 5: exoneración en bienes usados, regalías y específicos.
+
+### Criterios de Aceptación (Incremento 3.2) ✅ Verificados
+
+- [x] Pruebas unitarias que demuestran la corrección de los errores `#¡REF!` del Excel en `BaseImponible` (col. `P`) y Bebidas sin alcohol (col. `AC`).
+- [x] Validación de rechazo en `FEE` cuando se envía `exoneracion`, `codigo = "08"`, `baseImponibleEspecial` o `ivaCobradoFabrica`.
+- [x] Validación de rechazo en `REP` cuando se envía `codigo = "08"`.
+- [x] 483 pruebas, 100% pass. 97.38% Stmts, 94.67% Branch, 100% Funcs, 98.31% Lines.
 
 ---
 

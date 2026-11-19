@@ -19,16 +19,19 @@ Este documento especifica el contrato de comunicación HTTP (`JSON`) para los c�
 
 ---
 
-## 2. Endpoints por Fase
+## 2. Punto de entrada actual y endpoints planificados
 
-| Fase | Método y Ruta | Propósito | Estado |
+| Fase | Componente | Propósito | Estado |
 | :--- | :--- | :--- | :--- |
-| **Fase 1** | `POST /v1/calculos/lineas` | Calcula importes monetarios, descuentos, bases imponibles, impuestos específicos, IVA, exoneraciones y totales por línea de detalle, respetando las restricciones de `tipoDocumento`. | **Implementado** |
+| **Fase 1** | `LineCalculationService.calcularLineas()` | Calcula importes monetarios, descuentos, bases imponibles, impuestos específicos, IVA, exoneraciones y totales por línea de detalle, respetando las restricciones de `tipoDocumento`. | **Implementado** |
+| **Fase 1 HTTP** | `POST /v1/calculos/lineas` | Expone `LineCalculationService` mediante handler AWS Lambda + API Gateway con validación Zod y serialización de respuesta. | **Propuesto — Incremento 4** |
 | **Fase 2** | `POST /v1/calculos/comprobante` | Ejecuta Fase 1 + `OtrosCargos` + `ResumenFactura` (totales grabados, exentos, exonerados, desglose de impuestos y `TotalComprobante`). | **Propuesto — Fase 2** |
+
+> El handler HTTP no existe aún en el repositorio. No hay `src/infrastructure/`. El punto de entrada público actual es `LineCalculationService.calcularLineas()` exportado desde `src/index.ts`.
 
 ---
 
-## 3. Especificación de Request — `POST /v1/calculos/lineas`
+## 3. Especificación de Request — `LineCalculationService.calcularLineas()`
 
 ### 3.1. Cuerpo de la Petición (Ejemplo `FE` con Exoneración)
 
@@ -94,7 +97,7 @@ Este documento especifica el contrato de comunicación HTTP (`JSON`) para los c�
 | `detalle` | Obligatorio (`1`) | Condicional (`3`) | String de 3 a 200 caracteres. |
 | `precioUnitario` | Obligatorio (`1`) | **Inexistente (`4`)** | Decimal `>= 0` (string). En `REP` debe omitirse. |
 | `montoTotal` | **Inexistente (`4`)** | **Obligatorio (`1`)** | Decimal `> 0` (string). Exclusivo de `REP` (R-LIN-02, pág. 35). Representa el monto del pago recibido. En `FE/FEE/FEC/TE/NC/ND` se rechaza con `422 FIELD_NOT_ALLOWED_FOR_DOCUMENT_TYPE`; en `REP` su ausencia retorna `422 MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE`. |
-| `ivaCobradoFabrica` | Condicional (`2`) | **Inexistente (`4`)** | Valores `"01"` o `"02"` (Nota 21). Obligatorio si la línea tiene `codigo === "07"` o `codigoTarifaIVA === "09"`. |
+| `ivaCobradoFabrica` | Condicional (`2`) | **Inexistente (`4`)** | Valores `"01"` o `"02"` (Nota 21). `"01"` habilita edición de `BaseImponible > 0` y suma el IVA a `ImpuestoAsumidoEmisorFabrica`; `"02"` exige tarifa exenta (`CodigoTarifaIVA = "10"`). **Bloqueado cuando `"01"`:** la propagación de `esAsumidoPorEmisor=true` no está implementada en el pipeline (R-ASU-01 pendiente). |
 | `baseImponibleEspecial` | Condicional (`2`) | **Inexistente (`4`)** | Decimal `> 0`. Suministrado por el cliente cuando `codigo === "07"` o `ivaCobradoFabrica === "01"`. Prohibido en `FEE`. |
 | `descuentos` | Opcional (`3`, máx 5) | **Inexistente (`4`)** | Arreglo de hasta 5 descuentos. Ver tabla de descuentos. |
 | `impuestos` | Obligatorio/Condicional (`1`/`2`) | Condicional (`3`) | En `REP`, cada impuesto requiere `codigo`, `codigoTarifaIVA` y `tarifa` como parámetros internos de cálculo (R-IVA-06). Ver tabla de impuestos. |
@@ -112,11 +115,11 @@ Este documento especifica el contrato de comunicación HTTP (`JSON`) para los c�
 
 | Campo JSON | Condición | Reglas de Validación |
 | :--- | :--- | :--- |
-| `codigo` | Obligatorio (`1` en `FE..FEE`; `1` en `REP` cuando el nodo está presente) | Catálogo Nota 8: `"01"`, `"02"`, `"03"`, `"04"`, `"05"`, `"06"`, `"07"`, `"08"`, `"12"`, `"99"`. Si `tipoDocumento === "FEE"` y `codigo === "08"`, se rechaza (Nota 8, llamada 25). **Guardia `AMB-01`, `AMB-02` y `99`:** códigos `"02"`, `"04"`, `"99"` → `422 NORMATIVE_RULE_PENDING_VALIDATION`. |
+| `codigo` | Obligatorio (`1` en `FE..FEE`; `1` en `REP` cuando el nodo está presente) | Catálogo Nota 8: `"01"`, `"02"`, `"03"`, `"04"`, `"05"`, `"06"`, `"07"`, `"08"`, `"12"`, `"99"`. Si `tipoDocumento === "FEE"` y `codigo === "08"`, se rechaza (AMB-FEE-08: bloqueo conservador, `ImpuestoNeto` es Condición 4 en `FEE`). Si `tipoDocumento === "REP"` y `codigo === "08"`, se rechaza (AMB-REP-08: fórmula de IVA en REP no define excepción para factor). **Guardia `AMB-01`, `AMB-02` y `99`:** códigos `"02"`, `"04"`, `"99"` → `422 NORMATIVE_RULE_PENDING_VALIDATION`. |
 | `codigoImpuestoOTRO` | Condicional (`2`) | String (5–100 chars). Obligatorio si `codigo === "99"`. |
 | `codigoTarifaIVA` | Condicional (`2`) | Catálogo Nota 8.1 (`"01"` a `"11"`). Obligatorio si `codigo` es `"01"` o `"07"`. En `REP`: Condición `4` en el XML, pero **requerido como parámetro interno de cálculo** para R-IVA-06 (`SubTotal × Tarifa/100`). **Guardia `AMB-03`:** `codigoTarifaIVA === "07"` → `422 NORMATIVE_RULE_PENDING_VALIDATION`. `"05"` y `"06"` solo en `NC`/`ND`. |
 | `tarifa` | Condicional (`2`) | Para `codigo` `"01"` o `"07"`: la API resuelve la tarifa oficial desde `codigoTarifaIVA`; si el cliente la envía debe coincidir. Para `codigo === "12"` (Cemento): obligatorio (`5.00`). En `REP`: Condición `4` en el XML, pero **requerido como parámetro interno de cálculo**. |
-| `factorCalculoIVA` | Condicional (`2`) | Decimal con 4 decimales (`0 < factor <= 1`). Obligatorio si `codigo === "08"` (Bienes Usados). Prohibido en `FEE` y `REP`. |
+| `factorCalculoIVA` | Condicional (`2`) | Decimal con formato `Decimal(5,4)`: máximo 1 entero y 4 decimales (ej. `0.0650`, `9.9999`). Valor `> 0`. Obligatorio si `codigo === "08"` (Bienes Usados). Bloqueado en `FEE` (AMB-FEE-08: `ImpuestoNeto` es Condición 4 en `FEE`) y en `REP` (AMB-REP-08: fórmula de IVA en REP definida como `SubTotal × Tarifa` sin excepción para factor). `FactorCalculoIVA` es Condición 2 en todos los comprobantes según pág. 39; el bloqueo se gestiona mediante `forbiddenDocumentTypes` en el catálogo. |
 | `tipoProductoEspecifico` | Condicional (`2`) | `"BEBIDA_SIN_ALCOHOL"` o `"JABON_TOCADOR"`. **Obligatorio cuando `codigo === "05"`** para distinguir R-ESP-05A (bebidas) de R-ESP-05B (jabones). Pág. 43. |
 | `datosImpuestoEspecifico` | Condicional (`2`) | Obligatorio para códigos `"03"`, `"05"`, `"06"`. Ver tabla de datos específicos. |
 | `exoneracion` | Opcional (`3`) | Prohibido en `FEE` y `REP`. **Guardia `AMB-05`:** solo en `codigo === "01"` (sin descuentos `"01"`/`"03"`) o `codigo === "07"`. |
@@ -313,7 +316,7 @@ Combustibles: `Monto03 = CantidadUnidadMedida × ImpuestoUnidad`. Código `03` *
       "impuestoAsumidoEmisorFabrica": "0.00000",
       "impuestoNeto": "1130.00000",
       "montoTotalLinea": "2130.00000",
-      "reglasAplicadas": ["R-LIN-01", "R-LIN-03", "R-ESP-03", "R-BAS-01", "R-IVA-01", "R-NET-01", "R-ASU-01", "R-TOT-01"]
+      "reglasAplicadas": ["R-LIN-01", "R-LIN-03", "R-ESP-03", "R-BAS-01", "R-IVA-03", "R-NET-01", "R-ASU-01", "R-TOT-01"]
     }
   ]
 }
@@ -371,7 +374,7 @@ Todas las respuestas de error devuelven un objeto JSON determinista:
 | `400 Bad Request` | `INVALID_PAYLOAD_FORMAT` | JSON malformado, tipos de datos inválidos, strings numéricos que exceden la escala permitida, o falta de campos requeridos (error Zod). |
 | `422 Unprocessable Entity` | `FIELD_NOT_ALLOWED_FOR_DOCUMENT_TYPE` | Se envió un campo cuya condición en el Anexo 1 v4.4 es `4` (Inexistente) para el `tipoDocumento` indicado (ej. `descuentos`, `precioUnitario` o `cantidad` en `REP`; `exoneracion` o `factorCalculoIVA` en `FEE`; `montoTotal` como entrada en `FE/FEE/FEC/TE/NC/ND`). |
 | `422 Unprocessable Entity` | `MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE` | Falta un campo obligatorio para el `tipoDocumento`: `montoTotal` ausente en `REP` (R-LIN-02); nodo `Impuesto` presente en `REP` sin `codigo` (Condición 1, pág. 37); `codigoTarifaIVA` o `tarifa` ausentes en impuesto REP (requeridos para R-IVA-06). |
-| `422 Unprocessable Entity` | `TAX_CODE_NOT_ALLOWED_FOR_DOCUMENT` | Código de impuesto prohibido para el `tipoDocumento` (ej. `codigo === "08"` en `FEE`, Nota 8 llamada 25). |
+| `422 Unprocessable Entity` | `TAX_CODE_NOT_ALLOWED_FOR_DOCUMENT` | Código de impuesto bloqueado para el `tipoDocumento`: `codigo === "08"` en `FEE` (AMB-FEE-08) o en `REP` (AMB-REP-08); `codigo === "07"` en `FEE` o `REP` (`BaseImponible` Condición 4 en `FEE`; `forbiddenDocumentTypes` en catálogo). |
 | `422 Unprocessable Entity` | `OTROS_CARGOS_ONLY_DOCUMENT_NOT_SUPPORTED_IN_PHASE_1` | Se envió `lineas: []`. Omitir `DetalleServicio` solo es válido con `OtrosCargos` exclusivos (Nota 16, págs. 26 y 47), lo cual pertenece a Fase 2. |
 | `422 Unprocessable Entity` | `DISCOUNT_EXCEEDS_SUBTOTAL` | La suma de descuentos supera el `MontoTotal` o el saldo remanente de la línea (Anexo 1, pág. 35). |
 | `422 Unprocessable Entity` | `MISSING_SPECIAL_TAX_PARAMETERS` | Se solicitó calcular un impuesto específico (`"03"`, `"05"`, `"06"`, `"12"`) sin los parámetros condicionales obligatorios (`datosImpuestoEspecifico`, `tipoProductoEspecifico` para código `05`, `tarifa` para código `12`). |
@@ -397,7 +400,7 @@ Todas las respuestas de error devuelven un objeto JSON determinista:
 | R-ESP-05B | `05` Jabones de tocador | `Cantidad × VolumenUnidadConsumo × ImpuestoUnidad` | **Sí** | Pág. 43 (Nota 13) |
 | R-ESP-06 | `06` Tabaco | `Cantidad × CantidadUnidadMedida × ImpuestoUnidad` | **No** | Pág. 44 |
 | R-ESP-12 | `12` Cemento | `SubTotal × (Tarifa / 100)` | **Sí** | Pág. 44 |
-| R-IVA-01 | `01` IVA General | `BaseImponible × (Tarifa / 100)` | — | Pág. 42 |
+| R-IVA-03 | `01` IVA General | `BaseImponible × (Tarifa / 100)` | — | Pág. 42 |
 | R-IVA-06 | `01` en REP | `SubTotal × (Tarifa / 100)` | — | Pág. 42 |
 | R-IVA-07 | `07` IVA Cálculo Especial | `BaseImponible_editada × (Tarifa / 100)` | — | Pág. 42 |
 | R-IVA-08 | `08` Bienes Usados | `SubTotal × FactorCalculoIVA` | — | Págs. 37, 39 y 42 |
@@ -418,15 +421,24 @@ Todas las respuestas de error devuelven un objeto JSON determinista:
 
 ---
 
-## 7. Escenarios Futuros No Implementados (Incremento 3.2+)
+## 7. Escenarios Implementados y Pendientes (Incremento 3.2)
 
-Los siguientes escenarios están planificados pero **no implementados** en el estado actual:
+### Implementados en el Incremento 3.2
 
-| Escenario | Incremento | Estado |
+| Regla | Código | Estado |
 | :--- | :--- | :--- |
-| R-IVA-07: IVA Especial (código `"07"`) | 3.2 | Pendiente de autorización |
-| R-IVA-08: Bienes Usados (código `"08"`) | 3.2 | Pendiente de autorización |
-| R-EXO-01: Exoneración verificada IVA `"01"` estándar | 3.2B | **Implementado** |
+| R-IVA-07: IVA Cálculo Especial | `"07"` | **Implementado** (Incremento 3.2C) |
+| R-IVA-08: Bienes Usados | `"08"` | **Implementado** (Incremento 3.2D) |
+| R-EXO-01: Exoneración verificada IVA `"01"` estándar e IVA `"07"` | `"01"`, `"07"` | **Implementado** (Incremento 3.2B) |
+
+### Pendientes o bloqueados
+
+| Escenario | Identificador | Razón |
+| :--- | :--- | :--- |
+| Código `"08"` en `FEE` | AMB-FEE-08 | Cálculo incompleto: `ImpuestoNeto` Condición 4 en `FEE` |
+| Código `"08"` en `REP` | AMB-REP-08 | Fórmula de IVA en REP definida como `SubTotal × Tarifa`; sin excepción para factor |
+| `ivaCobradoFabrica = "01"` | R-ASU-01 | Propagación de `esAsumidoPorEmisor=true` no implementada en el pipeline |
 | R-IVA-02: Resolución de tarifa por `codigoCABYS` (fallback) | Futuro | `INFERIDA` — aprobada, no activa |
+| `POST /v1/calculos/lineas` (handler HTTP) | Incremento 4 | Handler Lambda no implementado |
 | `POST /v1/calculos/comprobante` (Fase 2) | Fase 2 | Propuesto |
 

@@ -1,8 +1,8 @@
 # Estado del Proyecto — `facturazen-api` (Factura Zen 3.0)
 
-- **Fase Actual:** Incremento 3.2D — Cierre (Auditoría de Restricciones R-IVA-08)
+- **Fase Actual:** Auditoría integral pre-integración Incremento 3.2 a `develop`
 - **Última Actualización:** 2026-11-19
-- **Estado de Ejecución:** Auditoría completada. Corrección normativa aplicada. 483 pruebas, 100% pass. Listo para revisión.
+- **Estado de Ejecución:** Auditoría documental completada. 483 pruebas, 100% pass. Documentación sincronizada con el código. Listo para revisión de integración.
 
 ---
 

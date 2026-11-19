@@ -115,55 +115,59 @@ sequenceDiagram
 
 ## 5. Estructura de Directorios del Proyecto
 
+Esta es la estructura real del repositorio al cierre del Incremento 3.2:
+
 ```text
 facturazen-api/
-├── docs/                                # Documentación normativa, arquitectónica y ADRs
+├── docs/                                # Documentación normativa, arquitectónica y ADR
+├── experiments/gorules-zen/             # Experimento de evaluación de GoRules ZEN (ADR-002)
 ├── src/
-│   ├── domain/                          # NÚCLEO PURO (Sin dependencias de AWS ni HTTP)
-│   │   ├── value-objects/
-│   │   │   └── decimal-money.ts         # Wrapper inmutable sobre decimal.js (ROUND_HALF_UP)
-│   │   ├── catalogs/                    # Tablas de decisión inmutables (Anexo 1 v4.4)
-│   │   │   ├── document-types.ts        # FE, FEE, FEC, TE, NC, ND, REP y matriz de Condición 1/2/3/4
-│   │   │   ├── condicion-venta.ts       # Nota 5 (restricción estricta de 09 y 11 en REP)
-│   │   │   ├── tax-codes.ts             # Nota 8 (Códigos de Impuesto 01..12, 99 y su estado normativo)
-│   │   │   ├── iva-tariffs.ts           # Nota 8.1 (Códigos de Tarifa IVA 01..11, 05/06 en NC/ND, 07 bloqueado)
-│   │   │   ├── discount-codes.ts        # Nota 20 (Códigos de Descuento 01..09, 99; 02 bloqueado)
-│   │   │   └── factory-iva-codes.ts     # Nota 21 (IVACobradoFabrica 01, 02)
-│   │   ├── rules/                       # Estrategias puras de cada etapa del pipeline
-│   │   │   ├── normative-guard.ts       # Guardia que bloquea reglas CONFLICTIVA / PENDIENTE (AMB-01..06)
-│   │   │   ├── stage1-monto-total.ts
-│   │   │   ├── stage2-descuentos.ts
-│   │   │   ├── stage3-impuestos-especificos.ts
-│   │   │   ├── stage4-base-imponible.ts
-│   │   │   ├── stage5-iva.ts
-│   │   │   ├── stage6-exoneracion-neto.ts
-│   │   │   ├── stage7-asumido-y-total-linea.ts
-│   │   │   └── rep-line-strategy.ts
-│   │   ├── pipelines/
-│   │   │   ├── calculate-line.pipeline.ts
-│   │   │   └── calculate-summary.pipeline.ts  # Fase 2
-│   │   └── errors/
-│   │       └── domain-validation.error.ts
-│   ├── application/                     # Casos de uso, esquemas Zod y serializadores
+│   ├── domain/                          # Núcleo puro (sin dependencias de AWS ni HTTP)
+│   │   ├── catalogs/                    # Tablas de decisión inmutables (Notas 5, 8, 8.1, 9, 10, 20, 21)
+│   │   │   ├── condicion-venta.ts
+│   │   │   ├── discount-and-factory-codes.ts
+│   │   │   ├── document-types.ts        # 7 comprobantes y matriz de condiciones 1/2/3/4
+│   │   │   ├── iva-tariffs.ts
+│   │   │   ├── reference-info.ts
+│   │   │   └── tax-codes.ts             # Nota 8: códigos de impuesto con estado normativo
+│   │   ├── errors/
+│   │   │   └── domain.error.ts          # DomainError y NormativePendingValidationError
+│   │   ├── pipeline/
+│   │   │   ├── stages/
+│   │   │   │   ├── stage1-monto-total.ts
+│   │   │   │   ├── stage2-descuentos.ts
+│   │   │   │   ├── stage3-base-imponible.ts
+│   │   │   │   ├── stage3-impuestos-especificos.ts
+│   │   │   │   ├── stage4-iva.ts
+│   │   │   │   ├── stage5-totales.ts
+│   │   │   │   └── stage6-exoneracion.ts
+│   │   │   ├── line-calculation.types.ts
+│   │   │   └── line-calculator.ts       # Orquestador DAG
+│   │   ├── rules/
+│   │   │   ├── document-condition-validator.ts
+│   │   │   └── normative-guard.ts       # Guardia Normativa
+│   │   ├── types/
+│   │   │   ├── calculation-context.ts
+│   │   │   └── normative-status.ts
+│   │   └── value-objects/
+│   │       ├── decimal-values.ts        # DecimalMoney, DecimalRate, DecimalFactorIVA, etc.
+│   │       └── rounding-policy.ts
+│   ├── application/
 │   │   ├── schemas/
-│   │   │   ├── calculate-lines.schema.ts
-│   │   │   └── document-type-rules.schema.ts
-│   │   ├── serializers/
-│   │   │   └── line-response.serializer.ts    # Omisión estricta de campos Condición 4
-│   │   └── use-cases/
-│   │       └── calculate-lines.use-case.ts
-│   └── infrastructure/                  # Adaptadores AWS Lambda
-│       └── http/
-│           ├── handlers/
-│           │   └── calculate-lines.handler.ts
-│           └── middleware/
-│               └── error-mapper.ts
-└── tests/
-    ├── unit/                            # Pruebas unitarias exhaustivas por regla (R-LIN, R-BAS, R-ESP, R-IVA, R-EXO)
-    ├── normative-guards/                # Pruebas que verifican el bloqueo 422 de AMB-01 a AMB-06
-    ├── golden-files/                    # Casos de prueba verificados contra Anexo 1 v4.4 y casos corregidos del Excel
-    └── contract/                        # Pruebas de validación Zod, omisión de Condición 4 y códigos HTTP
+│   │   │   └── document-context.schema.ts
+│   │   └── services/
+│   │       └── line-calculation.service.ts  # Punto de entrada público (Fase 1)
+│   └── index.ts                         # Exportaciones públicas del paquete
+└── tests/unit/
+    ├── application/                     # Pruebas de integración por escenario tributario
+    ├── pipeline/                        # Pruebas unitarias por etapa del pipeline
+    ├── catalogs-and-conditions.test.ts
+    ├── decimal-and-rounding.test.ts
+    ├── line-field-condition-matrix.test.ts
+    └── normative-guard.test.ts
 ```
+
+> `src/infrastructure/` no existe aún. El handler AWS Lambda se implementará en el Incremento 4.
 
 ---
 
