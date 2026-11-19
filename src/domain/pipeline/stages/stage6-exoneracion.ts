@@ -87,7 +87,14 @@ export function calcularExoneraciones(
     const impInput = impuestosInput[i];
 
     // Solo procesar exoneracion si el impuesto de entrada la tiene
+    // Aplica a IVA General (01) e IVA Especial (07) — AMB-05 Escenarios 1 y 2
     if (impInput?.exoneracion == null || taxResult.esAsumidoPorEmisor) {
+      updatedResults.push(taxResult);
+      continue;
+    }
+
+    // Solo códigos 01 y 07 admiten exoneración (AMB-05 Escenarios 1 y 2 VERIFICADOS)
+    if (taxResult.codigo !== '01' && taxResult.codigo !== '07') {
       updatedResults.push(taxResult);
       continue;
     }

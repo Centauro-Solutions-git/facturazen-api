@@ -210,6 +210,11 @@ function calcularIVAParaREP(
  *   TaxInputREP los requiere para ejecutar la fórmula.
  *   Fundamento: Anexo 1 v4.4, pág. 37 y 42.
  *
+ * R-IVA-07 (IVA Cálculo Especial, Codigo = "07"):
+ *   Monto₀₇ = round₅(BaseImponible_editada × (Tarifa / 100))
+ *   Requiere BaseImponible editable (R-BAS-02 editable) provista por el cliente.
+ *   Fundamento: Anexo 1 v4.4, págs. 37 y 42; Nota 8 pág. 71.
+ *
  * R-IVA-FEE-01 (IVA en FEE, Codigo = "01", tarifa = 0):
  *   Monto₀₁ = 0.00000
  *   Aplica cuando CodigoTarifaIVA ∈ {"01", "11"} (tarifa 0%) o CodigoTarifaIVA = "10" (Exenta).
@@ -272,11 +277,12 @@ export function calcularIVA(
     const imp = impuestos[i];
     if (imp === undefined) continue;
 
-    // Solo se procesan códigos IVA (01, 07, 08) en esta etapa.
+    // Solo se procesan códigos IVA (01, 07) en esta etapa.
     // Los impuestos específicos (03, 05, 06, 12) ya fueron calculados en la Etapa 3a.
     // Los códigos bloqueados (02, 04, 99) son rechazados por NormativeGuard antes de llegar aquí.
-    if (imp.codigo !== '01') {
-      // Impuesto específico ya procesado en Etapa 3a — omitir silenciosamente
+    // El código 08 (Bienes Usados) no está implementado en este incremento.
+    if (imp.codigo !== '01' && imp.codigo !== '07') {
+      // Impuesto específico ya procesado en Etapa 3a, o código 08 pendiente — omitir silenciosamente
       continue;
     }
 
@@ -347,7 +353,7 @@ export function calcularIVA(
     // R-IVA-04: Tarifa Exenta (CodigoTarifaIVA = "10") → Monto = 0
     if (imp.codigoTarifaIVA === '10') {
       taxResults.push({
-        codigo: '01',
+        codigo: imp.codigo,
         codigoTarifaIVA: '10',
         monto: DecimalMoney.ZERO,
         esAsumidoPorEmisor: false,
@@ -358,6 +364,41 @@ export function calcularIVA(
 
     // Usar siempre la tarifa oficial del catálogo (R-IVA-TARIFA-01 ya validó consistencia)
     const tarifa = DecimalRate.of(tariffEntry.percentageRate, 'tarifa', { allowZero: true });
+
+    // R-IVA-07: IVA Cálculo Especial (Codigo = "07")
+    // Fórmula: Monto = round₅(BaseImponible_editada × (Tarifa / 100))
+    // Fundamento: pág. 42 — "En caso de requerir editarse el campo 'Base Imponible', este campo
+    // se obtiene de la multiplicación 'Base Imponible' por la tarifa, utilizando el código de
+    // impuesto 07 de la nota 8."
+    // BaseImponible editable ya fue validada y materializada en Etapa 3b (R-BAS-02 editable).
+    if (imp.codigo === '07') {
+      if (baseImponible === undefined) {
+        throw new DomainError(
+          'MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE',
+          `Línea ${numeroLinea}: BaseImponible editable es requerida para calcular IVA con Codigo='07' (R-IVA-07, pág. 42 del Anexo 1 v4.4).`,
+          [
+            {
+              numeroLinea,
+              campo: 'baseImponibleEspecial',
+              regla: 'R-IVA-07',
+              descripcion: 'BaseImponible no disponible para calcular IVA código 07.',
+              estadoNormativo: 'VERIFICADA',
+              referenciaNormativa: R_IVA_REF,
+            },
+          ],
+        );
+      }
+      const montoIVARaw = baseImponible.toRawDecimal().times(tarifa.asUnitFraction());
+      const montoIVA = DecimalMoney.fromCheckpoint(montoIVARaw, 'STAGE_5_MONTO_IVA');
+      taxResults.push({
+        codigo: '07',
+        codigoTarifaIVA: imp.codigoTarifaIVA,
+        monto: montoIVA,
+        esAsumidoPorEmisor: false,
+      });
+      reglas.add('R-IVA-07');
+      continue;
+    }
 
     // R-IVA-05: Regalía/bonificación al 100% → base interna = MontoTotal
     if (esRegalia) {

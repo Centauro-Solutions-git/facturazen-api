@@ -20,6 +20,24 @@ const AMB_05_EXONERATION_REF: NormativeReference = Object.freeze({
   ambiguityId: 'AMB-05',
 });
 
+/**
+ * Referencia normativa para el bloqueo de IVACobradoFabrica='01'.
+ *
+ * El Anexo 1 v4.4 (pág. 46) establece que cuando IVACobradoFabrica='01', el IVA
+ * calculado debe trasladarse a ImpuestoAsumidoEmisorFabrica. El pipeline actual
+ * calcula correctamente el Monto sobre BaseImponible editable (R-BAS-02 + R-IVA-03),
+ * pero no marca esAsumidoPorEmisor=true porque stage4-iva.ts no recibe ivaCobradoFabrica.
+ * Bloqueado hasta implementar la propagación completa.
+ * Fundamento: Anexo 1 v4.4, págs. 37, 46 y 82 (Nota 21).
+ */
+const IVA_COBRADO_FABRICA_01_PENDIENTE_REF: NormativeReference = Object.freeze({
+  document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
+  pages: [37, 46, 82],
+  sectionOrNote:
+    'Pág. 46 — ImpuestoAsumidoEmisorFabrica: cuando IVACobradoFabrica=01, el IVA calculado debe ir a ImpuestoAsumidoEmisorFabrica (no a ImpuestoNeto). Pág. 82 — Nota 21: Código 01 = ventas con IVA cobrado en fábrica.',
+  status: 'PENDIENTE',
+});
+
 const AMB_06_MIXED_ROYALTY_DISCOUNTS_REF: NormativeReference = Object.freeze({
   document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
   pages: [35, 37, 42, 46, 81],
@@ -78,6 +96,22 @@ export const NormativeGuard = Object.freeze({
           "La combinación de descuentos de regalía/bonificación ('01' o '03') con descuentos adicionales en una misma línea está bloqueada porque el Anexo 1 v4.4 (pág. 37) no define si la BaseImponible debe tomar el MontoTotal bruto o el saldo tras descuentos comerciales (AMB-06).",
         estadoNormativo: 'CONFLICTIVA',
         referenciaNormativa: AMB_06_MIXED_ROYALTY_DISCOUNTS_REF,
+      });
+    }
+
+    // 1d) IVACobradoFabrica='01': bloqueado porque el pipeline no propaga esAsumidoPorEmisor=true
+    // desde stage4-iva.ts. El IVA se calcularía sobre BaseImponible editable (correcto) pero
+    // iría a ImpuestoNeto en lugar de ImpuestoAsumidoEmisorFabrica (incorrecto, pág. 46).
+    // IVACobradoFabrica='02' sí está implementado (R-IVA-04: CodigoTarifaIVA='10', Monto=0).
+    if (linea.ivaCobradoFabrica === '01') {
+      violations.push({
+        numeroLinea,
+        campo: 'ivaCobradoFabrica',
+        regla: 'R-ASU-01 / IVA-FABRICA-01-PENDIENTE',
+        descripcion:
+          "IVACobradoFabrica='01' está bloqueado porque el pipeline no implementa aún la propagación de esAsumidoPorEmisor=true para este escenario. El IVA calculado iría incorrectamente a ImpuestoNeto en lugar de ImpuestoAsumidoEmisorFabrica (Anexo 1 v4.4, pág. 46).",
+        estadoNormativo: 'PENDIENTE',
+        referenciaNormativa: IVA_COBRADO_FABRICA_01_PENDIENTE_REF,
       });
     }
 

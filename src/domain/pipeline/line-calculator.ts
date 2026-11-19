@@ -56,12 +56,19 @@ export function calcularLinea(input: LineCalculationInput): LineCalculationResul
     subTotal,
   );
 
-  // Etapa 3b: BaseImponible (R-BAS-01 / R-BAS-02 / R-BAS-03)
+  // Etapa 3b: BaseImponible (R-BAS-01 / R-BAS-02 / R-BAS-02-editable / R-BAS-03)
+  // Detectar si la línea tiene un impuesto con codigo='07' para activar BaseImponible editable
+  const tieneImpuesto07 = input.impuestos?.some((imp) => imp.codigo === '07') ?? false;
+
   const { baseImponible, regla: reglaBase } = calcularBaseImponible(
     tipoDocumento,
     subTotal,
     codigosDescuento,
     sumaParaBaseImponible,
+    input.baseImponibleEspecial,
+    input.ivaCobradoFabrica,
+    tieneImpuesto07,
+    numeroLinea,
   );
 
   // Etapa 4: IVA (código 01)

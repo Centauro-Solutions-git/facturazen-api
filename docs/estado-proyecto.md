@@ -1,12 +1,116 @@
 # Estado del Proyecto — `facturazen-api` (Factura Zen 3.0)
 
-- **Fase Actual:** Incremento 3.2B — Exoneraciones de IVA General (R-EXO-01)
+- **Fase Actual:** Cierre de Integración del Incremento 3.2C
 - **Última Actualización:** 2026-11-19
-- **Estado de Ejecución:** R-EXO-01 implementada para IVA General (código 01) estándar en FE, FEC, TE, NC, ND. 398 pruebas, 100% pass. Listo para revisión.
+- **Estado de Ejecución:** Auditoría de integración completada. Defecto de `ivaCobradoFabrica='01'` detectado y bloqueado. 451 pruebas, 100% pass. Listo para revisión.
 
 ---
 
-## 1. Incremento 3.2B — Exoneraciones de IVA General (R-EXO-01)
+## 1. Cierre de Integración del Incremento 3.2C
+
+### Hallazgos de la auditoría
+
+| # | Aspecto | Hallazgo | Acción |
+| :--- | :--- | :--- | :--- |
+| 1 | Combinación 07+01 — base compartida | El Anexo 1 v4.4 define un único campo `BaseImponible` por línea. Cuando está en modo editable (por código 07), ese valor aplica a todos los impuestos IVA de la línea. El pipeline es correcto. `SubTotal` y `BaseImponibleEspecial` son independientes entre sí. | Sin cambio en código de producción. Pruebas agregadas con `SubTotal ≠ BaseImponibleEspecial`. |
+| 2 | `ivaCobradoFabrica='01'` — ruta incompleta | El pipeline calcula `Monto` sobre `BaseImponible` editable (correcto), pero `stage4-iva.ts` no recibe `ivaCobradoFabrica` y no puede marcar `esAsumidoPorEmisor=true`. El IVA iría a `ImpuestoNeto` en lugar de `ImpuestoAsumidoEmisorFabrica` (incorrecto, pág. 46). | **Defecto bloqueado** en `NormativeGuard` con `PENDIENTE`. |
+| 3 | `ivaCobradoFabrica='02'` | R-IVA-04 implementada: `CodigoTarifaIVA='10'`, `Monto=0`. Ruta completa y correcta. | Sin cambio. |
+| 4 | Restricción `BaseImponible > 0` | Aplica exclusivamente cuando `ivaCobradoFabrica='01'` o `Codigo='07'` (pág. 37). No aplica al código 01 estándar. | Sin cambio. |
+
+### Defecto corregido: bloqueo de `ivaCobradoFabrica='01'`
+
+**Archivo:** `src/domain/rules/normative-guard.ts`
+
+**Problema:** Una solicitud con `ivaCobradoFabrica='01'` pasaba todas las validaciones y producía un resultado financiero incorrecto: el IVA calculado sobre `BaseImponible` editable iba a `ImpuestoNeto` en lugar de `ImpuestoAsumidoEmisorFabrica` (pág. 46, R-ASU-01).
+
+**Causa raíz:** `stage4-iva.ts` no recibe `ivaCobradoFabrica` como parámetro. No puede marcar `esAsumidoPorEmisor=true` para ese escenario. La propagación completa requiere un incremento dedicado.
+
+**Corrección:** Agregado bloqueo en `NormativeGuard.inspectLine()` para `linea.ivaCobradoFabrica === '01'` con estado `PENDIENTE` y referencia normativa a págs. 37, 46 y 82 (Nota 21).
+
+### Archivos modificados
+
+| Archivo | Cambio |
+| :--- | :--- |
+| `src/domain/rules/normative-guard.ts` | Bloqueo de `ivaCobradoFabrica='01'` con `PENDIENTE` (ruta incompleta en pipeline). |
+| `tests/unit/application/integracion-codigo07-fabrica.test.ts` | **Nuevo** — 15 pruebas en 5 suites: aislamiento de bases, combinación 07+01, preservación código 01, bloqueo `ivaCobradoFabrica='01'`, regresión FEE/REP. |
+
+### Escenarios bloqueados (actualizados)
+
+| Escenario | Razón |
+| :--- | :--- |
+| `ivaCobradoFabrica='01'` | `NormativeGuard` — ruta incompleta: `esAsumidoPorEmisor` no se propaga desde `stage4-iva.ts` |
+| Código 07 en FEE | `forbiddenDocumentTypes` en catálogo |
+| Código 07 en REP | `forbiddenDocumentTypes` en catálogo |
+| AMB-FEE-01, AMB-01, AMB-02, AMB-03, AMB-05, AMB-06, AMB-07, R-ESP-99 | Sin cambio |
+
+---
+
+## 2. Verificación de Calidad (Cierre Integración 3.2C)
+
+- **Build (`npm run build`):** Exitoso (`0` errores).
+- **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
+- **Lint (`npm run lint`):** Exitoso (`0` errores).
+- **Formato (`npm run format:check`):** Exitoso.
+- **Pruebas y Cobertura (`npm run test:coverage`):** `21` suites, `451` pruebas (`100%` pass), **97.34% Stmts, 94.60% Branch, 100% Funcs, 98.28% Lines**.
+
+---
+
+## 3. Incremento 3.2C — IVA de Cálculo Especial (R-IVA-07)
+
+### Evidencia normativa
+
+| Página | Campo | Texto literal |
+| :--- | :--- | :--- |
+| 37 | `Codigo` (Nota 8) | *"Al utilizar el código 07 se debe de utilizar para el cálculo del impuesto el campo denominado 'base imponible' editado y la tarifa."* |
+| 37 | `BaseImponible` | *"Este campo se podrá editar cuando se seleccione en el campo 'IVA cobrado a nivel de fábrica' el Código 01 o en el campo de 'Código del impuesto' el código 07."* |
+| 38 | `CodigoTarifaIVA` | *"Se convierte en obligatorio para los Códigos 01, 07 de la nota 8."* |
+| 42 | `Monto` | *"En caso de requerir editarse el campo 'Base Imponible', este campo se obtiene de la multiplicación 'Base Imponible' por la tarifa, utilizando el código de impuesto 07 de la nota 8."* |
+| 71 | Nota 8, llamada 28 | Código 07 = *"IVA (cálculo especial)"* |
+
+### Fórmulas implementadas
+
+| Regla | Fórmula | Referencia |
+| :--- | :--- | :--- |
+| R-IVA-07 | `Monto = round₅(BaseImponible_editada × (Tarifa / 100))` | Pág. 42 |
+| R-BAS-02 (editable) | `BaseImponible = baseImponibleEspecial` (provista por cliente, > 0) | Pág. 37 |
+| R-EXO-01 (código 07) | `MontoExoneracion = round₅(BaseImponible × (TarifaExonerada / 100))` | Pág. 46 (AMB-05 Escenario 2) |
+
+### Archivos modificados
+
+| Archivo | Cambio |
+| :--- | :--- |
+| `src/domain/pipeline/line-calculation.types.ts` | `LineCalculationInput` extendido con `baseImponibleEspecial` e `ivaCobradoFabrica`. |
+| `src/domain/pipeline/stages/stage3-base-imponible.ts` | R-BAS-02 editable: nuevos parámetros `baseImponibleEspecial`, `ivaCobradoFabrica`, `tieneImpuesto07`, `numeroLinea`. Validación de presencia y valor > 0. |
+| `src/domain/pipeline/stages/stage4-iva.ts` | R-IVA-07 implementada: rama `imp.codigo === '07'` con fórmula `BaseImponible × (Tarifa/100)`. JSDoc actualizado. |
+| `src/domain/pipeline/stages/stage6-exoneracion.ts` | Exoneración extendida a código 07 (AMB-05 Escenario 2 VERIFICADO). |
+| `src/domain/pipeline/line-calculator.ts` | Detección de `tieneImpuesto07`; nuevos parámetros pasados a `calcularBaseImponible`. |
+| `src/application/services/line-calculation.service.ts` | Mapeo de `baseImponibleEspecial` e `ivaCobradoFabrica` al pipeline. |
+| `tests/unit/application/iva-especial-07.test.ts` | **Nuevo** — 25 pruebas de integración en 10 suites. |
+
+### Escenarios bloqueados (sin cambio)
+
+| Escenario | Razón |
+| :--- | :--- |
+| Código 07 en FEE | `forbiddenDocumentTypes` en catálogo; `BaseImponible` es Condición 4 en FEE |
+| Código 07 en REP | `forbiddenDocumentTypes` en catálogo |
+| Exoneración en regalías/bonificaciones (AMB-05 Escenario 4) | `NormativeGuard` bloquea antes del pipeline |
+| Exoneración en bienes usados código 08 (AMB-05 Escenario 3) | `NormativeGuard` bloquea antes del pipeline |
+| Bienes usados código 08 (R-IVA-08) | Fuera del alcance del Incremento 3.2C |
+| AMB-FEE-01, AMB-01, AMB-02, AMB-03, AMB-05, AMB-06, AMB-07, R-ESP-99 | Sin cambio |
+
+---
+
+## 2. Verificación de Calidad (Incremento 3.2C)
+
+- **Build (`npm run build`):** Exitoso (`0` errores).
+- **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
+- **Lint (`npm run lint`):** Exitoso (`0` errores).
+- **Formato (`npm run format:check`):** Exitoso.
+- **Pruebas y Cobertura (`npm run test:coverage`):** `20` suites, `436` pruebas (`100%` pass), **97.33% Stmts, 94.57% Branch, 100% Funcs, 98.27% Lines**.
+
+---
+
+## 3. Incremento 3.2B — Exoneraciones de IVA General (R-EXO-01)
 
 ### Evidencia normativa
 

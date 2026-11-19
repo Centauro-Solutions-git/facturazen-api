@@ -130,6 +130,21 @@ export interface LineCalculationInput {
    * El monto se calcula internamente: SubTotal × (Tarifa / 100) (R-IVA-06).
    */
   readonly impuestosREP?: readonly TaxInputREP[] | null | undefined;
+  /**
+   * BaseImponible editada por el cliente (R-BAS-02).
+   * Requerida cuando `ivaCobradoFabrica = '01'` o cuando algún impuesto tiene `codigo = '07'`.
+   * Condición 4 en FEE y REP (pág. 37).
+   * Fundamento: Anexo 1 v4.4, pág. 37.
+   */
+  readonly baseImponibleEspecial?: string | null | undefined;
+  /**
+   * IVA cobrado a nivel de fábrica (Nota 21, pág. 82).
+   * '01' = IVA cobrado en fábrica (activa BaseImponible editable).
+   * '02' = IVA exento cobrado en fábrica (exige CodigoTarifaIVA = '10').
+   * Condición 4 en FEE y REP.
+   * Fundamento: Anexo 1 v4.4, pág. 37; Nota 21 pág. 82.
+   */
+  readonly ivaCobradoFabrica?: '01' | '02' | null | undefined;
 }
 
 /**

@@ -82,6 +82,10 @@ export const LineCalculationService = Object.freeze({
                 : undefined,
             })),
         impuestosREP: esREP ? mapearImpuestosREP(linea.impuestos, linea.numeroLinea) : undefined,
+        // R-BAS-02 editable: BaseImponible provista por el cliente cuando
+        // IVACobradoFabrica='01' o Codigo='07' (pág. 37 del Anexo 1 v4.4).
+        baseImponibleEspecial: esREP ? undefined : (linea.baseImponibleEspecial ?? undefined),
+        ivaCobradoFabrica: esREP ? undefined : (linea.ivaCobradoFabrica ?? undefined),
       };
       return base;
     });
