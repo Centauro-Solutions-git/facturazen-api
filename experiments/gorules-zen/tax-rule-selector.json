@@ -1,0 +1,127 @@
+{
+  "nodes": [
+    {
+      "id": "input-node",
+      "name": "Contexto de Línea",
+      "type": "inputNode",
+      "position": { "x": 50, "y": 200 }
+    },
+    {
+      "id": "tax-rule-selector",
+      "name": "Selector de Regla Tributaria",
+      "type": "decisionTableNode",
+      "position": { "x": 350, "y": 200 },
+      "content": {
+        "hitPolicy": "first",
+        "inputs": [
+          { "id": "col-doc",  "field": "tipoDocumento",  "name": "tipoDocumento"  },
+          { "id": "col-imp",  "field": "codigoImpuesto", "name": "codigoImpuesto" },
+          { "id": "col-desc", "field": "codigoDescuento","name": "codigoDescuento"}
+        ],
+        "outputs": [
+          { "id": "out-regla",   "field": "reglaId",         "name": "reglaId"         },
+          { "id": "out-estado",  "field": "estadoNormativo",  "name": "estadoNormativo" },
+          { "id": "out-base",    "field": "baseCalculo",      "name": "baseCalculo"     },
+          { "id": "out-asumido", "field": "ivaAsumidoEmisor", "name": "ivaAsumidoEmisor"},
+          { "id": "out-bloqueo", "field": "bloqueado",        "name": "bloqueado"       }
+        ],
+        "rules": [
+          {
+            "id": "r-amb01",
+            "col-doc": "", "col-imp": "\"04\"", "col-desc": "",
+            "out-regla": "\"R-IMP-04/AMB-01\"", "out-estado": "\"CONFLICTIVA\"",
+            "out-base": "\"BLOQUEADA\"", "out-asumido": "false", "out-bloqueo": "true"
+          },
+          {
+            "id": "r-amb02",
+            "col-doc": "", "col-imp": "\"02\"", "col-desc": "",
+            "out-regla": "\"R-IMP-02/AMB-02\"", "out-estado": "\"PENDIENTE\"",
+            "out-base": "\"BLOQUEADA\"", "out-asumido": "false", "out-bloqueo": "true"
+          },
+          {
+            "id": "r-amb06-cod02",
+            "col-doc": "", "col-imp": "", "col-desc": "\"02\"",
+            "out-regla": "\"AMB-06/NOTA-20-CODIGO-02\"", "out-estado": "\"CONFLICTIVA\"",
+            "out-base": "\"BLOQUEADA\"", "out-asumido": "false", "out-bloqueo": "true"
+          },
+          {
+            "id": "r-iva-rep",
+            "col-doc": "\"REP\"", "col-imp": "\"01\"", "col-desc": "",
+            "out-regla": "\"R-IVA-06\"", "out-estado": "\"VERIFICADA\"",
+            "out-base": "\"SUBTOTAL\"", "out-asumido": "false", "out-bloqueo": "false"
+          },
+          {
+            "id": "r-rep-inexistente",
+            "col-doc": "\"REP\"", "col-imp": "", "col-desc": "",
+            "out-regla": "\"R-BAS-03\"", "out-estado": "\"VERIFICADA\"",
+            "out-base": "\"INEXISTENTE\"", "out-asumido": "false", "out-bloqueo": "false"
+          },
+          {
+            "id": "r-fee-inexistente",
+            "col-doc": "\"FEE\"", "col-imp": "", "col-desc": "",
+            "out-regla": "\"R-BAS-03\"", "out-estado": "\"VERIFICADA\"",
+            "out-base": "\"INEXISTENTE\"", "out-asumido": "false", "out-bloqueo": "false"
+          },
+          {
+            "id": "r-regalia",
+            "col-doc": "", "col-imp": "\"01\"", "col-desc": "\"01\"",
+            "out-regla": "\"R-IVA-05\"", "out-estado": "\"VERIFICADA\"",
+            "out-base": "\"MONTO_TOTAL\"", "out-asumido": "true", "out-bloqueo": "false"
+          },
+          {
+            "id": "r-bonificacion",
+            "col-doc": "", "col-imp": "\"01\"", "col-desc": "\"03\"",
+            "out-regla": "\"R-IVA-05\"", "out-estado": "\"VERIFICADA\"",
+            "out-base": "\"MONTO_TOTAL\"", "out-asumido": "true", "out-bloqueo": "false"
+          },
+          {
+            "id": "r-iva-estandar",
+            "col-doc": "", "col-imp": "\"01\"", "col-desc": "",
+            "out-regla": "\"R-IVA-03\"", "out-estado": "\"VERIFICADA\"",
+            "out-base": "\"BASE_IMPONIBLE\"", "out-asumido": "false", "out-bloqueo": "false"
+          },
+          {
+            "id": "r-iva-especial",
+            "col-doc": "", "col-imp": "\"07\"", "col-desc": "",
+            "out-regla": "\"R-IVA-07\"", "out-estado": "\"VERIFICADA\"",
+            "out-base": "\"BASE_IMPONIBLE_EDITADA\"", "out-asumido": "false", "out-bloqueo": "false"
+          },
+          {
+            "id": "r-bienes-usados",
+            "col-doc": "", "col-imp": "\"08\"", "col-desc": "",
+            "out-regla": "\"R-IVA-08\"", "out-estado": "\"VERIFICADA\"",
+            "out-base": "\"SUBTOTAL_X_FACTOR\"", "out-asumido": "false", "out-bloqueo": "false"
+          },
+          {
+            "id": "r-cemento",
+            "col-doc": "", "col-imp": "\"12\"", "col-desc": "",
+            "out-regla": "\"R-IMP-12\"", "out-estado": "\"VERIFICADA\"",
+            "out-base": "\"SUBTOTAL\"", "out-asumido": "false", "out-bloqueo": "false"
+          },
+          {
+            "id": "r-combustibles",
+            "col-doc": "", "col-imp": "\"03\"", "col-desc": "",
+            "out-regla": "\"R-IMP-03\"", "out-estado": "\"VERIFICADA\"",
+            "out-base": "\"UNIDADES\"", "out-asumido": "false", "out-bloqueo": "false"
+          },
+          {
+            "id": "r-otros-99",
+            "col-doc": "", "col-imp": "\"99\"", "col-desc": "",
+            "out-regla": "\"R-ESP-99\"", "out-estado": "\"PENDIENTE\"",
+            "out-base": "\"BLOQUEADA\"", "out-asumido": "false", "out-bloqueo": "true"
+          }
+        ]
+      }
+    },
+    {
+      "id": "output-node",
+      "name": "Resultado de Selección",
+      "type": "outputNode",
+      "position": { "x": 650, "y": 200 }
+    }
+  ],
+  "edges": [
+    { "id": "e1", "sourceId": "input-node",       "targetId": "tax-rule-selector" },
+    { "id": "e2", "sourceId": "tax-rule-selector", "targetId": "output-node"       }
+  ]
+}

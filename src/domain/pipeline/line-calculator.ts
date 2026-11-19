@@ -1,0 +1,105 @@
+import type { DiscountCode } from '../catalogs/discount-and-factory-codes.js';
+import type { LineCalculationInput, LineCalculationResult } from './line-calculation.types.js';
+import { calcularMontoTotal } from './stages/stage1-monto-total.js';
+import { calcularDescuentosYSubTotal } from './stages/stage2-descuentos.js';
+import { calcularBaseImponible } from './stages/stage3-base-imponible.js';
+import { calcularImpuestosEspecificos } from './stages/stage3-impuestos-especificos.js';
+import { calcularIVA } from './stages/stage4-iva.js';
+import { calcularTotalesLinea } from './stages/stage5-totales.js';
+
+/**
+ * Función interna de cálculo de una línea de detalle.
+ *
+ * NO debe invocarse directamente desde fuera del módulo de pipeline.
+ * El punto de entrada público es `LineCalculationService.calcularLineas` en la capa
+ * de aplicación, que garantiza la ejecución previa de Zod, `validateDocumentConditions`
+ * y `NormativeGuard.assertAllRulesVerified` antes de llegar aquí.
+ *
+ * Garantías:
+ *   - Sin mutación de la entrada.
+ *   - Sin estado mutable compartido entre llamadas.
+ *   - Determinista: misma entrada → mismo resultado.
+ *   - Toda aritmética usa FiscalDecimal (decimal.js, 40 dígitos de precisión).
+ *   - Redondeo ROUND_HALF_UP a 5 decimales únicamente en los checkpoints oficiales.
+ *
+ * @throws DomainError si alguna etapa detecta una violación normativa o de dominio.
+ */
+export function calcularLinea(input: LineCalculationInput): LineCalculationResult {
+  const { tipoDocumento, numeroLinea } = input;
+
+  // Etapa 1: MontoTotal
+  const { montoTotal, regla: reglaMontoTotal } = calcularMontoTotal(input);
+
+  // Etapa 2: Descuentos en cascada + SubTotal
+  const {
+    descuentosCalculados,
+    subTotal,
+    reglas: reglasDes,
+  } = calcularDescuentosYSubTotal(tipoDocumento, numeroLinea, montoTotal, input.descuentos);
+
+  // Códigos de descuento para las etapas siguientes
+  const codigosDescuento: readonly DiscountCode[] = descuentosCalculados.map(
+    (d) => d.codigoDescuento,
+  );
+
+  // Etapa 3a: Impuestos específicos (03, 05, 06, 12)
+  const {
+    especificosResults,
+    sumaParaBaseImponible,
+    reglas: reglasEsp,
+  } = calcularImpuestosEspecificos(tipoDocumento, numeroLinea, input.impuestos, subTotal);
+
+  // Etapa 3b: BaseImponible (R-BAS-01 / R-BAS-02 / R-BAS-03)
+  const { baseImponible, regla: reglaBase } = calcularBaseImponible(
+    tipoDocumento,
+    subTotal,
+    codigosDescuento,
+    sumaParaBaseImponible,
+  );
+
+  // Etapa 4: IVA (código 01)
+  const { taxResults: ivaResults, reglas: reglasIVA } = calcularIVA(
+    tipoDocumento,
+    numeroLinea,
+    input.impuestos,
+    input.impuestosREP,
+    baseImponible,
+    subTotal,
+    montoTotal,
+    codigosDescuento,
+  );
+
+  // Combinar impuestos específicos + IVA en orden: específicos primero, luego IVA
+  const taxResults = [...especificosResults, ...ivaResults];
+
+  // Etapa 5: Totales finales
+  const {
+    impuestoAsumidoEmisorFabrica,
+    impuestoNeto,
+    montoTotalLinea,
+    reglas: reglasTot,
+  } = calcularTotalesLinea(tipoDocumento, subTotal, taxResults);
+
+  const reglasAplicadas: string[] = [
+    reglaMontoTotal,
+    ...reglasDes,
+    ...reglasEsp,
+    reglaBase,
+    ...reglasIVA,
+    ...reglasTot,
+  ];
+
+  return Object.freeze({
+    numeroLinea,
+    tipoDocumento,
+    montoTotal,
+    descuentos: Object.freeze([...descuentosCalculados]),
+    subTotal,
+    baseImponible,
+    impuestos: Object.freeze([...taxResults]),
+    impuestoAsumidoEmisorFabrica,
+    impuestoNeto,
+    montoTotalLinea,
+    reglasAplicadas: Object.freeze(reglasAplicadas),
+  });
+}

@@ -1,0 +1,342 @@
+# Estado del Proyecto — `facturazen-api` (Factura Zen 3.0)
+
+- **Fase Actual:** Cierre de Revisión del Contrato (post-Incremento 3.1)
+- **Última Actualización:** 2026-11-19
+- **Estado de Ejecución:** Contrato revisado y cerrado. `.strict()` confirmado. Clasificación de `codigoCABYS`, `unidadMedida` y `naturalezaDescuento` actualizada. 319 pruebas, 100% pass. Listo para autorización del Incremento 3.2.
+
+---
+
+## 1. Cierre de Revisión del Contrato
+
+### Decisión arquitectónica
+
+`facturazen-api` es una **calculadora tributaria**, no una API de emisión. Su responsabilidad es reemplazar la lógica matemática de OutSystems. Los datos de construcción del comprobante ante Hacienda son responsabilidad de la API interna de facturación existente.
+
+`DocumentCalculationRequestSchema` mantiene `.strict()`. La API interna proyectará exclusivamente los campos del contrato de la calculadora antes de invocarla.
+
+### Matriz de clasificación de campos
+
+| Campo | Clasificación | Acción |
+| :--- | :--- | :--- |
+| `tipoDocumento` | CALCULATION_REQUIRED | Conservado — determina qué fórmulas y etapas aplican |
+| `condicionVenta` | XML_ONLY | **Eliminado** del contrato de la calculadora |
+| `informacionReferencia` | XML_ONLY | **Eliminado** del contrato de la calculadora |
+| `cantidad`, `precioUnitario`, `montoTotal` | CALCULATION_REQUIRED | Conservados |
+| `descuentos[].montoDescuento` | CALCULATION_REQUIRED | Conservado |
+| `descuentos[].codigoDescuento` | CALCULATION_CONDITIONAL | Conservado |
+| `descuentos[].naturalezaDescuento` | FUNCTIONAL_DEPENDENCY_POTENTIAL | Conservado — ver nota (1) |
+| `impuestos[].codigo` | CALCULATION_CONDITIONAL | Conservado |
+| `impuestos[].tarifa`, `factorCalculoIVA` | CALCULATION_REQUIRED | Conservados |
+| `impuestos[].datosImpuestoEspecifico.*` | CALCULATION_REQUIRED | Conservados |
+| `impuestos[].exoneracion.tarifaExonerada` | CALCULATION_REQUIRED | Conservado |
+| `codigoCABYS` | FUNCTIONAL_DEPENDENCY_POTENTIAL | Conservado — ver nota (2) |
+| `unidadMedida` | FUNCTIONAL_DEPENDENCY_POTENTIAL | Conservado — ver nota (3) |
+| `detalle` | XML_ONLY | Sin cambio (`nullable().optional()`, ignorado) |
+| `impuestos[].exoneracion.*` (excepto `tarifaExonerada`) | XML_ONLY | Sin cambio (`nullable().optional()`, ignorados) |
+
+**Notas de clasificación FUNCTIONAL_DEPENDENCY_POTENTIAL:**
+
+1. **`naturalezaDescuento`**: Actualmente solo es operando de validación estructural (obligatorio cuando `codigoDescuento === "99"`). No interviene en ninguna fórmula de cálculo. Sin embargo, si en el futuro se implementa lógica de selección de reglas basada en la naturaleza del descuento (ej. distinguir descuentos comerciales de financieros para tratamiento tributario diferenciado), podría convertirse en selector de tratamiento. Se conserva en el contrato; su clasificación definitiva se revisará en el Incremento que requiera esa lógica.
+
+2. **`codigoCABYS`**: Actualmente no es operando de ninguna fórmula activa. Sin embargo, `R-IVA-02` (`INFERIDA`, aprobada) lo define como fallback para resolver `codigoTarifaIVA`/`tarifa` cuando el cliente los omite, consultando `CabysRepositoryPort`. Esta regla no está implementada en Fase 1 (el cliente siempre envía `codigoTarifaIVA`), pero el campo ya está en el contrato y en la `LINE_FIELD_CONDITION_MATRIX` con sus condiciones por `tipoDocumento`. Se conserva; su activación como operando depende de la implementación de `R-IVA-02`.
+
+3. **`unidadMedida`**: Actualmente no es operando de ninguna fórmula. En el futuro podría ser necesario para validar la coherencia entre la unidad de medida de la línea y las unidades de los impuestos específicos (ej. confirmar que `CantidadUnidadMedida` en combustibles corresponde a litros, o que `VolumenUnidadConsumo` en bebidas corresponde a mL). Esta validación no está implementada ni es requerida por el Anexo 1 v4.4 de forma explícita, pero es una dependencia funcional potencial si se implementa validación semántica de unidades. Se conserva en el contrato.
+
+### Cambios implementados (Auditoría de Contrato)
+
+| Archivo | Cambio |
+| :--- | :--- |
+| `src/domain/types/calculation-context.ts` | Eliminados `condicionVenta` e `informacionReferencia` de `DocumentCalculationContextInput`. Eliminado `ReferenceInfoInput` del tipo exportado. |
+| `src/application/schemas/document-context.schema.ts` | Eliminados `condicionVenta`, `informacionReferencia` y `ReferenceInfoSchema` del esquema Zod. Eliminados imports de `CONDICION_VENTA_CODES` y `REFERENCE_CODES`. |
+| `src/domain/rules/document-condition-validator.ts` | Eliminadas validaciones de `condicionVenta` (R-REP-01, Nota 5) e `informacionReferencia` (Nota 9, Nota 10). Eliminados imports de `condicion-venta.ts` y `reference-info.ts`. |
+| `src/index.ts` | Eliminados `ReferenceInfoInput` y `ReferenceInfoSchema` de los exports públicos. |
+| `tests/unit/application/contract-regression.test.ts` | **Nueva** — 9 pruebas de regresión que demuestran FE, NC, ND y REP calculando correctamente sin datos administrativos. |
+| `tests/unit/application/line-calculation-service.test.ts` | Actualizados payloads y pruebas para eliminar `condicionVenta` e `informacionReferencia`. |
+| `tests/unit/application/rep-monto-total-facade.test.ts` | Eliminados `condicionVenta`, `informacionReferencia` y `REP_REF_VALIDA`. Reemplazadas 2 pruebas de rechazo obsoletas por pruebas de comportamiento correcto. |
+| `tests/unit/application/specific-taxes-facade.test.ts` | Eliminados `condicionVenta` e `informacionReferencia` de todos los payloads. |
+| `tests/unit/catalogs-and-conditions.test.ts` | Actualizadas pruebas de `validateDocumentConditions` para reflejar el contrato simplificado. |
+| `tests/unit/normative-guard.test.ts` | Eliminado `condicionVenta` del payload de prueba. |
+
+### Catálogos conservados
+
+`condicion-venta.ts` y `reference-info.ts` **permanecen en el código** como catálogos normativos verificados. Sus funciones (`assertCondicionVentaAllowedForDocument`, `isReferenceCode`, etc.) siguen exportadas desde `src/index.ts` para uso de la API interna de facturación. Solo se retiraron del contrato de entrada de la calculadora.
+
+### Decisiones de cierre de revisión
+
+1. **`.strict()` confirmado**: `DocumentCalculationRequestSchema` mantiene `.strict()`. La API interna proyectará exclusivamente los campos del contrato de la calculadora.
+
+2. **`codigoCABYS`, `unidadMedida` y `naturalezaDescuento` reclasificados**: Ninguno es XML_ONLY. Los tres se clasifican como `FUNCTIONAL_DEPENDENCY_POTENTIAL` — no son operandos activos de ninguna fórmula en el estado actual, pero tienen dependencias funcionales potenciales documentadas que justifican su permanencia en el contrato. Ver notas (1), (2) y (3) en la matriz de clasificación.
+
+---
+
+## 2. Verificación de Calidad (Auditoría de Contrato)
+
+- **Build (`npm run build`):** Exitoso (`0` errores).
+- **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
+- **Lint (`npm run lint`):** Exitoso (`0` errores).
+- **Formato (`npm run format:check`):** Exitoso.
+- **Pruebas y Cobertura (`npm run test:coverage`):** `15` suites, `319` pruebas (`100%` pass), **97.80% Stmts, 94.19% Branch, 100% Funcs, 98.76% Lines**.
+
+---
+
+## 3. Resumen del Incremento 3.1
+
+### Objetivo
+
+Implementar los impuestos específicos con fórmula 100% **VERIFICADA** en el Anexo 1 v4.4 (págs. 43–44) e integrarlos en el pipeline mediante la nueva Etapa 3a y la regla R-BAS-02.
+
+### Reglas implementadas
+
+| Regla | Código | Fórmula | Referencia normativa | Estado |
+| :--- | :--- | :--- | :--- | :--- |
+| `R-ESP-03` | `03` Combustibles | `CantidadUnidadMedida × ImpuestoUnidad` | Pág. 43 | **VERIFICADA** |
+| `R-ESP-05` | `05` Bebidas sin alcohol / Jabones | `(CantidadUnidadMedida / VolumenUnidadConsumo) × ImpuestoUnidad` | Pág. 43 | **VERIFICADA** |
+| `R-ESP-06` | `06` Tabaco | `CantidadUnidadMedida × ImpuestoUnidad` | Pág. 44 | **VERIFICADA** |
+| `R-ESP-12` | `12` Cemento | `SubTotal × (Tarifa / 100)` | Pág. 44 | **VERIFICADA** |
+| `R-BAS-02` | BaseImponible con específicos | `SubTotal + Σ(ImpuestosEspecíficos)` | Pág. 37 | **VERIFICADA** |
+
+### Reglas bloqueadas (sin cambio)
+
+| Regla | Código | Razón |
+| :--- | :--- | :--- |
+| `AMB-01` | `04` Bebidas Alcohólicas | Contradicción dimensional en `Proporcion` |
+| `AMB-02` | `02` Selectivo de Consumo | Fórmula no definida en el Anexo 1 |
+| `R-ESP-99` | `99` Otros | Sin fórmula normativa |
+
+### Cambios implementados
+
+| Archivo | Cambio |
+| :--- | :--- |
+| `src/domain/pipeline/stages/stage3-impuestos-especificos.ts` | **Nuevo** — Etapa 3a: cálculo de impuestos específicos 03, 05, 06, 12. |
+| `src/domain/pipeline/stages/stage3-base-imponible.ts` | Agregada R-BAS-02: `BaseImponible = SubTotal + sumaImpuestosEspecificos`. Nuevo parámetro `sumaImpuestosEspecificos`. |
+| `src/domain/pipeline/line-calculator.ts` | Integrada Etapa 3a antes de Etapa 3b; resultados específicos combinados con IVA. |
+| `src/domain/pipeline/line-calculation.types.ts` | `TaxInput` extendido con `datosImpuestoEspecifico` (campos `cantidadUnidadMedida`, `volumenUnidadConsumo`, `impuestoUnidad`). |
+| `src/domain/pipeline/stages/stage4-iva.ts` | Eliminado bloqueo de códigos distintos de `'01'`; los específicos se omiten silenciosamente (ya procesados en Etapa 3a). |
+| `src/application/services/line-calculation.service.ts` | Mapeo de `datosImpuestoEspecifico` incluido en el mapeo de impuestos. |
+| `tests/unit/pipeline/stage3-impuestos-especificos.test.ts` | **Nueva** — 40 pruebas unitarias de la Etapa 3a. |
+| `tests/unit/pipeline/stage3-base-imponible.test.ts` | Actualizado — Agregadas pruebas de R-BAS-02; renombrado describe a "Etapa 3b". |
+| `tests/unit/application/specific-taxes-facade.test.ts` | **Nueva** — 18 pruebas de integración de fachada. |
+| `tests/unit/pipeline/stage4-iva.test.ts` | Actualizada prueba obsoleta del Incremento 2 (código 03 ya no lanza error en stage4-iva). |
+
+### Decisiones de arquitectura
+
+1. **Etapa 3a separada de Etapa 3b**: Los impuestos específicos se calculan en un módulo independiente (`stage3-impuestos-especificos.ts`) antes de la BaseImponible. Esto mantiene la cohesión y permite que R-BAS-02 reciba la suma ya calculada.
+
+2. **`stage4-iva.ts` omite silenciosamente los específicos**: En lugar de lanzar error, los códigos 03/05/06/12 se saltan con `continue`. El NormativeGuard sigue bloqueando los códigos CONFLICTIVOS/PENDIENTES (02, 04, 99) antes de llegar al pipeline.
+
+3. **`TaxResult` unificado**: Los impuestos específicos y el IVA comparten el mismo tipo `TaxResult`. Los específicos tienen `codigoTarifaIVA: null` y `esAsumidoPorEmisor: false`. El orden en el array es: específicos primero, IVA después.
+
+4. **`sumaParaBaseImponible` usa `STAGE_4_BASE_IMPONIBLE`**: La suma intermedia de impuestos específicos se redondea en el mismo checkpoint que BaseImponible para mantener consistencia con la política de redondeo.
+
+---
+
+## 2. Verificación de Calidad (Incremento 3.1)
+
+- **Build (`npm run build`):** Exitoso (`0` errores).
+- **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
+- **Lint (`npm run lint`):** Exitoso (`0` errores).
+- **Formato (`npm run format:check`):** Exitoso.
+- **Pruebas y Cobertura (`npm run test:coverage`):** `14` suites, `313` pruebas (`100%` pass), **97.88% Stmts, 94.61% Branch, 100% Funcs, 98.80% Lines**.
+
+---
+
+## 3. Resumen de la Corrección Final del Contrato REP (post-Incremento 2)
+
+### Problema resuelto
+
+El Incremento 2 documentaba una limitación: `LineCalculationService` usaba `linea.precioUnitario` como proxy para `montoTotalREP`, pero `precioUnitario` es Condición 4 en REP y el validador lo rechazaba. El flujo REP no era funcional de extremo a extremo a través de la fachada pública.
+
+### Cambios implementados
+
+| Archivo | Cambio |
+| :--- | :--- |
+| `src/domain/types/calculation-context.ts` | Agregado `montoTotal?: string` a `LineDetailInput` — campo de entrada explícito para REP (R-LIN-02). |
+| `src/application/schemas/document-context.schema.ts` | Agregado `montoTotal` a `LineDetailSchema` (opcional en Zod; la obligatoriedad en REP se valida en la capa de condiciones). |
+| `src/domain/rules/document-condition-validator.ts` | Agregada `validateMontoTotalInput()`: obliga `montoTotal` en REP y lo rechaza en FE/FEE/FEC/TE/NC/ND. Excluye `codigoTarifaIVA` y `tarifa` de la verificación de Condición 4 en REP (son parámetros del contrato interno de cálculo, no campos XML). Excluye REP de la validación de `allowedDocumentTypes` para `codigoTarifaIVA`. |
+| `src/application/services/line-calculation.service.ts` | Mapea `linea.montoTotal` → `montoTotalREP` (reemplaza el incorrecto `linea.precioUnitario`). |
+| `src/domain/catalogs/tax-codes.ts` | Corregido `forbiddenDocumentTypes` para código `'01'`: IVA no está prohibido en REP (el nodo Impuesto es Condición 2 y `Codigo` es Condición 1 cuando el nodo está presente, pág. 37). |
+| `tests/unit/application/rep-monto-total-facade.test.ts` | Nueva suite de 32 pruebas de integración de la fachada para REP. |
+| `tests/unit/application/line-calculation-service.test.ts` | Actualizados 3 tests que esperaban rechazo de `codigoTarifaIVA`/`tarifa` en REP. |
+| `tests/unit/catalogs-and-conditions.test.ts` | Agregado `montoTotal` al payload REP válido del test. |
+
+### Decisión de diseño: parámetros de cálculo vs. campos XML
+
+`codigoTarifaIVA` y `tarifa` son Condición 4 en el **XML del REP** (pág. 37), pero son **parámetros del contrato interno de cálculo** requeridos por la fórmula R-IVA-06 (`SubTotal × Tarifa/100`, pág. 42). El validador de Condición 4 aplica exclusivamente a campos que representan nodos XML del comprobante; los parámetros de cálculo internos se validan en la capa de servicio (`mapearImpuestosREP`).
+
+---
+
+## 2. Verificación de Calidad (Corrección Final REP)
+
+- **Build (`npm run build`):** Exitoso (`0` errores).
+- **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
+- **Lint (`npm run lint`):** Exitoso (`0` errores).
+- **Formato (`npm run format:check`):** Exitoso.
+- **Pruebas y Cobertura (`npm run test:coverage`):** `12` suites, `248` pruebas (`100%` pass), **98.03% Stmts, 94.13% Branch, 100% Funcs, 98.66% Lines**.
+
+---
+
+## 3. Resumen del Incremento 2 (Cerrado)
+
+| Componente | Archivo Principal | Estado | Cobertura v8 |
+| :--- | :--- | :--- | :--- |
+| **Tipos del Pipeline** | [`src/domain/pipeline/line-calculation.types.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/pipeline/line-calculation.types.ts) | **Cerrado** | N/A (solo tipos) |
+| **Etapa 1 — MontoTotal** | [`src/domain/pipeline/stages/stage1-monto-total.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/pipeline/stages/stage1-monto-total.ts) | **Cerrado** | 95.65% |
+| **Etapa 2 — Descuentos + SubTotal** | [`src/domain/pipeline/stages/stage2-descuentos.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/pipeline/stages/stage2-descuentos.ts) | **Cerrado** | 93.75% |
+| **Etapa 3 — BaseImponible** | [`src/domain/pipeline/stages/stage3-base-imponible.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/pipeline/stages/stage3-base-imponible.ts) | **Cerrado** | 100% |
+| **Etapa 4 — IVA General** | [`src/domain/pipeline/stages/stage4-iva.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/pipeline/stages/stage4-iva.ts) | **Cerrado** | 93.15% |
+| **Etapa 5 — Totales** | [`src/domain/pipeline/stages/stage5-totales.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/pipeline/stages/stage5-totales.ts) | **Cerrado** | 100% |
+| **Orquestador DAG** | [`src/domain/pipeline/line-calculator.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/pipeline/line-calculator.ts) | **Cerrado** | 100% |
+| **Fachada de Aplicación** | [`src/application/services/line-calculation.service.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/application/services/line-calculation.service.ts) | **Cerrado** | 84.21% |
+| **Índice del Paquete** | [`src/index.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/index.ts) | **Actualizado** | N/A |
+
+---
+
+## 2. Verificación de Calidad (Cierre Definitivo)
+
+- **Build (`npm run build`):** Exitoso (`0` errores).
+- **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
+- **Lint (`npm run lint`):** Exitoso (`0` errores).
+- **Formato (`npm run format:check`):** Exitoso.
+- **Pruebas y Cobertura (`npm run test:coverage`):** `11` suites, `216` pruebas (`100%` pass), **97.33% Stmts, 92.52% Branch, 100% Funcs, 97.94% Lines**.
+
+---
+
+## 3. Correcciones del Cierre Definitivo
+
+### Correción normativa: `Impuesto.Codigo` en REP
+
+- **Error:** `LINE_FIELD_CONDITION_MATRIX` tenía `'impuesto.codigo': { ..., REP: 4 }` (Condición 4).
+- **Correcto:** Pág. 37 del Anexo 1 v4.4 establece Condición 1 en REP cuando el nodo Impuesto está presente.
+- **Archivos corregidos:** `document-types.ts`, `line-calculation.types.ts` (`TaxInputREP` con `codigo: TaxCode` obligatorio; `TaxResult.codigo: TaxCode` no nullable), `stage4-iva.ts` (propaga `imp.codigo` en lugar de `null`), `line-calculation.service.ts` (mapeo incluye `codigo`).
+
+### Tarea A: Rechazo explícito de nodo Impuesto sin `Codigo` en REP
+
+- **Problema:** El `flatMap` en `line-calculation.service.ts` descartaba silenciosamente impuestos REP sin `codigo`.
+- **Corrección:** Reemplazado por `mapearImpuestosREP()` que lanza `DomainError(MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE)` cuando el nodo Impuesto está presente sin `codigo`.
+
+### Tarea B: `LineCalculationService` exportado como API pública
+
+- **Problema:** `LineCalculationService` no estaba exportado desde `src/index.ts`.
+- **Corrección:** Agregado al índice del paquete. `calcularLinea` (función interna) sigue sin exportarse.
+
+### Corrección normativa: `CodigoTarifaIVA` y `Tarifa` en REP
+
+- **Error anterior:** `LINE_FIELD_CONDITION_MATRIX` tenía `'impuesto.codigoTarifaIVA': { ..., REP: 4 }` y `'impuesto.tarifa': { ..., REP: 4 }` (Condición 4).
+- **Correcto:** Pág. 38 del Anexo 1 v4.4 establece Condición 2 (condicional) en REP para ambos campos, igual que en los demás comprobantes.
+- **Archivos corregidos:**
+  - `document-types.ts`: `LINE_FIELD_CONDITION_MATRIX` — `REP: 2` para `impuesto.codigoTarifaIVA` e `impuesto.tarifa`.
+  - `iva-tariffs.ts`: `ALL_IVA_DOCS` y `DOMESTIC_IVA_DOCS` incluyen `'REP'`.
+  - `document-condition-validator.ts`: eliminados los workarounds `if (tipoDocumento !== 'REP')` — ya no son necesarios con la matriz correcta.
+  - `line-field-condition-matrix.test.ts`: fixtures corregidos a `REP: 2`; `repInexistentes` actualizado.
+  - Comentarios desactualizados en suites de prueba actualizados.
+
+- **Antes:** El servicio mapeaba `linea.precioUnitario` a `montoTotalREP`, pero `precioUnitario` es Condición 4 en REP y el validador lo rechazaba. El flujo REP no era funcional de extremo a extremo.
+- **Ahora:** `LineDetailInput` tiene `montoTotal` como campo de entrada explícito. El validador lo exige en REP y lo rechaza en otros tipos. El servicio lo mapea correctamente a `montoTotalREP`. **Limitación resuelta.**
+
+---
+
+## 4. Resumen del Incremento 1 (Cerrado)
+
+| Componente | Archivo Principal | Estado | Cobertura v8 |
+| :--- | :--- | :--- | :--- |
+| **Matriz de Condiciones `LINE_FIELD_CONDITION_MATRIX`** | [`src/domain/catalogs/document-types.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/catalogs/document-types.ts) | **Cerrado** | 100% |
+| **Trazabilidad y Estado Normativo** | [`src/domain/types/normative-status.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/types/normative-status.ts) | **Cerrado** | 100% |
+| **Jerarquía de Errores de Dominio** | [`src/domain/errors/domain.error.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/errors/domain.error.ts) | **Cerrado** | 100% |
+| **Política Centralizada de Redondeo** | [`src/domain/value-objects/rounding-policy.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/value-objects/rounding-policy.ts) | **Cerrado** | 100% |
+| **Value Objects Decimales** | [`src/domain/value-objects/decimal-values.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/value-objects/decimal-values.ts) | **Cerrado** | 98.63% |
+| **Catálogos Oficiales v4.4** | `src/domain/catalogs/` | **Cerrado** | 100% |
+| **Validador de Condiciones Normativas** | [`src/domain/rules/document-condition-validator.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/rules/document-condition-validator.ts) | **Cerrado** | 100% |
+| **Guardia Normativa Independiente** | [`src/domain/rules/normative-guard.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/rules/normative-guard.ts) | **Cerrado** | 100% |
+| **Esquemas Estructurales Zod** | [`src/application/schemas/document-context.schema.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/application/schemas/document-context.schema.ts) | **Cerrado** | 100% |
+
+---
+
+## 5. Reglas Bloqueadas de Forma Segura por `NormativeGuard`
+
+Ninguna de las siguientes reglas se ejecuta en producción; todas disparan `NormativePendingValidationError` (`NORMATIVE_RULE_PENDING_VALIDATION`):
+
+1. **`AMB-01` (`CONFLICTIVA`):** Impuesto Específico de Bebidas Alcohólicas (`Codigo = "04"`).
+2. **`AMB-02` (`PENDIENTE`):** Impuesto Selectivo de Consumo (`Codigo = "02"`).
+3. **`AMB-03` (`CONFLICTIVA` en tarifa `"07"`):** `CodigoTarifaIVA = "07"` (Transitorio 8%) en `NC`/`ND`.
+4. **`AMB-05` (`CONFLICTIVA` / `PENDIENTE`):** Exoneración sobre Bienes Usados, regalías/bonificaciones o impuestos específicos.
+5. **`AMB-06` (`CONFLICTIVA`):** Descuento código `"02"` y combinación de descuentos `"01"`/`"03"` con otros descuentos.
+6. **`AMB-07` (`PENDIENTE`):** Regalía/bonificación parcial — descuento único `"01"`/`"03"` que no cubre el 100% de `MontoTotal`. Bloqueado en el pipeline (Etapa 4, `stage4-iva.ts`).
+7. **`R-ESP-99` (`PENDIENTE`):** Impuesto código `"99"` (*Otros*).
+8. **Incremento 2 — Scope:** Códigos de impuesto distintos de `"01"` (IVA General) rechazan con `NORMATIVE_RULE_PENDING_VALIDATION` hasta el Incremento 3.
+
+---
+
+## 6. Próximo Paso Recomendado (Incremento 3)
+
+Una vez revisado y aprobado el Incremento 2, iniciar el **Incremento 3: Impuestos Específicos Verificados (`03, 05, 06, 12`), IVA Especial (`07`), Bienes Usados (`08`) y Exoneraciones Verificadas (`R-EXO-01`)**, implementando exclusivamente las reglas **`VERIFICADA`**:
+- `R-IMP-03` (Combustibles), `R-IMP-05A/B` (Bebidas sin alcohol / Jabones), `R-IMP-06` (Tabaco), `R-IMP-12` (Cemento).
+- `R-BAS-02` (BaseImponible editable para `IVACobradoFabrica = "01"` o `Codigo = "07"`).
+- `R-IVA-07` (IVA Cálculo Especial `"07"`), `R-IVA-08` (Bienes Usados `"08"`).
+- `R-EXO-01` (Exoneración verificada para IVA `"01"` estándar e IVA `"07"`).
+
+
+---
+
+## 1. Resumen del Incremento 2 con Correcciones Bloqueantes
+
+| Componente | Archivo Principal | Estado | Cobertura v8 |
+| :--- | :--- | :--- | :--- |
+| **Tipos del Pipeline** | [`src/domain/pipeline/line-calculation.types.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/pipeline/line-calculation.types.ts) | **Corregido** | N/A (solo tipos) |
+| **Etapa 1 — MontoTotal** | [`src/domain/pipeline/stages/stage1-monto-total.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/pipeline/stages/stage1-monto-total.ts) | **Sin cambios** | 95.65% |
+| **Etapa 2 — Descuentos + SubTotal** | [`src/domain/pipeline/stages/stage2-descuentos.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/pipeline/stages/stage2-descuentos.ts) | **Sin cambios** | 93.75% |
+| **Etapa 3 — BaseImponible** | [`src/domain/pipeline/stages/stage3-base-imponible.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/pipeline/stages/stage3-base-imponible.ts) | **Sin cambios** | 100% |
+| **Etapa 4 — IVA General** | [`src/domain/pipeline/stages/stage4-iva.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/pipeline/stages/stage4-iva.ts) | **Corregido (T1, T3, T4, T5)** | 90.41% |
+| **Etapa 5 — Totales** | [`src/domain/pipeline/stages/stage5-totales.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/pipeline/stages/stage5-totales.ts) | **Sin cambios** | 100% |
+| **Orquestador DAG** | [`src/domain/pipeline/line-calculator.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/pipeline/line-calculator.ts) | **Corregido (T2)** | 100% |
+| **Fachada de Aplicación** | [`src/application/services/line-calculation.service.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/application/services/line-calculation.service.ts) | **Nuevo (T2)** | 71.42% |
+
+---
+
+## 2. Verificación de Calidad (Post-Correcciones)
+
+- **Build (`npm run build`):** Exitoso (`0` errores).
+- **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
+- **Lint (`npm run lint`):** Exitoso (`0` errores).
+- **Formato (`npm run format:check`):** Exitoso.
+- **Pruebas y Cobertura (`npm run test:coverage`):** `10` suites, `173` pruebas (`100%` pass), **96.4% Stmts, 88.72% Branch, 97.64% Funcs, 97.23% Lines**.
+
+---
+
+## 3. Resumen del Incremento 1 (Cerrado)
+
+| Componente | Archivo Principal | Estado | Cobertura v8 |
+| :--- | :--- | :--- | :--- |
+| **Matriz de Condiciones `LINE_FIELD_CONDITION_MATRIX`** | [`src/domain/catalogs/document-types.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/catalogs/document-types.ts) | **Cerrado** | 100% |
+| **Trazabilidad y Estado Normativo** | [`src/domain/types/normative-status.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/types/normative-status.ts) | **Cerrado** | 100% |
+| **Jerarquía de Errores de Dominio** | [`src/domain/errors/domain.error.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/errors/domain.error.ts) | **Cerrado** | 100% |
+| **Política Centralizada de Redondeo** | [`src/domain/value-objects/rounding-policy.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/value-objects/rounding-policy.ts) | **Cerrado** | 100% |
+| **Value Objects Decimales** | [`src/domain/value-objects/decimal-values.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/value-objects/decimal-values.ts) | **Cerrado** | 98.63% |
+| **Catálogos Oficiales v4.4** | `src/domain/catalogs/` | **Cerrado** | 100% |
+| **Validador de Condiciones Normativas** | [`src/domain/rules/document-condition-validator.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/rules/document-condition-validator.ts) | **Cerrado** | 98.46% |
+| **Guardia Normativa Independiente** | [`src/domain/rules/normative-guard.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/rules/normative-guard.ts) | **Cerrado** | 100% |
+| **Esquemas Estructurales Zod** | [`src/application/schemas/document-context.schema.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/application/schemas/document-context.schema.ts) | **Cerrado** | 100% |
+
+---
+
+## 4. Reglas Bloqueadas de Forma Segura por `NormativeGuard` (Pendientes de Definición Externa)
+
+Ninguna de las siguientes reglas se ejecuta en producción; todas disparan `NormativePendingValidationError` (`NORMATIVE_RULE_PENDING_VALIDATION`):
+
+1. **`AMB-01` (`CONFLICTIVA`):** Impuesto Específico de Bebidas Alcohólicas (`Codigo = "04"`).
+2. **`AMB-02` (`PENDIENTE`):** Impuesto Selectivo de Consumo (`Codigo = "02"`).
+3. **`AMB-03` (`CONFLICTIVA` en tarifa `"07"`):** `CodigoTarifaIVA = "07"` (Transitorio 8%) en `NC`/`ND`.
+4. **`AMB-05` (`CONFLICTIVA` / `PENDIENTE`):** Exoneración sobre Bienes Usados, regalías/bonificaciones o impuestos específicos.
+5. **`AMB-06` (`CONFLICTIVA`):** Descuento código `"02"` y combinación de descuentos `"01"`/`"03"` con otros descuentos.
+6. **`AMB-07` (`PENDIENTE`):** Regalía/bonificación parcial — descuento único `"01"`/`"03"` que no cubre el 100% de `MontoTotal`. Bloqueado en el pipeline (Etapa 4, `stage4-iva.ts`).
+7. **`R-ESP-99` (`PENDIENTE`):** Impuesto código `"99"` (*Otros*).
+8. **Incremento 2 — Scope:** Códigos de impuesto distintos de `"01"` (IVA General) rechazan con `NORMATIVE_RULE_PENDING_VALIDATION` hasta el Incremento 3.
+
+---
+
+## 5. Próximo Paso Recomendado (Incremento 3)
+
+Una vez revisado y aprobado el Incremento 2, iniciar el **Incremento 3: Impuestos Específicos Verificados (`03, 05, 06, 12`), IVA Especial (`07`), Bienes Usados (`08`) y Exoneraciones Verificadas (`R-EXO-01`)**, implementando exclusivamente las reglas **`VERIFICADA`**:
+- `R-IMP-03` (Combustibles), `R-IMP-05A/B` (Bebidas sin alcohol / Jabones), `R-IMP-06` (Tabaco), `R-IMP-12` (Cemento).
+- `R-BAS-02` (BaseImponible editable para `IVACobradoFabrica = "01"` o `Codigo = "07"`).
+- `R-IVA-07` (IVA Cálculo Especial `"07"`), `R-IVA-08` (Bienes Usados `"08"`).
+- `R-EXO-01` (Exoneración verificada para IVA `"01"` estándar e IVA `"07"`).
