@@ -109,13 +109,13 @@ sequenceDiagram
     E7-->>UC: LineaDetalleCalculada (omitiendo campos Condición 4)
 ```
 
-> **Caso especial `REP`:** Cuando `tipoDocumento === "REP"`, la guardia valida `condicionVenta` en `{"09", "11"}` y `informacionReferencia` con `codigo === "17"`, omite las etapas 1 a 7 y ejecuta `EstrategiaREP` (`R-REP-01`, **`VERIFICADA`**), emitiendo únicamente `numeroLinea`, `detalle` e `impuestos[].monto` (cuando aplica) y omitiendo todas las propiedades de Condición `4`.
+> **Caso especial `REP`:** Cuando `tipoDocumento === "REP"`, la guardia valida que el nodo `Impuesto` sea condicional (Condición 2). El pipeline sigue las mismas etapas, pero la Etapa 1 recibe `montoTotalREP` directamente (R-LIN-02) en lugar de calcular `Cantidad × PrecioUnitario`. `BaseImponible` es Condición 4 en REP y no se emite.
 
 ---
 
 ## 5. Estructura de Directorios del Proyecto
 
-Esta es la estructura real del repositorio al cierre del Incremento 3.2:
+Esta es la estructura real del repositorio al cierre del Incremento 5A:
 
 ```text
 facturazen-api/
@@ -130,6 +130,9 @@ facturazen-api/
 │   │   │   ├── iva-tariffs.ts
 │   │   │   ├── reference-info.ts
 │   │   │   └── tax-codes.ts             # Nota 8: códigos de impuesto con estado normativo
+│   │   ├── document-summary/            # Fase 2: calculador de ResumenFactura
+│   │   │   ├── document-summary-calculator.ts
+│   │   │   └── document-summary.types.ts
 │   │   ├── errors/
 │   │   │   └── domain.error.ts          # DomainError y NormativePendingValidationError
 │   │   ├── pipeline/
@@ -156,7 +159,8 @@ facturazen-api/
 │   │   ├── schemas/
 │   │   │   └── document-context.schema.ts
 │   │   └── services/
-│   │       └── line-calculation.service.ts  # Punto de entrada público (Fase 1)
+│   │       ├── line-calculation.service.ts     # Punto de entrada público (Fase 1)
+│   │       └── document-summary.service.ts     # Punto de entrada público (Fase 2)
 │   └── index.ts                         # Exportaciones públicas del paquete
 └── tests/unit/
     ├── application/                     # Pruebas de integración por escenario tributario

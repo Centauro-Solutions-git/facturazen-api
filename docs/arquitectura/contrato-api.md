@@ -96,7 +96,7 @@ Este documento especifica el contrato de comunicación HTTP (`JSON`) para los c�
 | `unidadMedida` | Obligatorio (`1`) | **Inexistente (`4`)** | Código del catálogo oficial de unidades (1–15 chars). En `REP` debe omitirse. |
 | `detalle` | Obligatorio (`1`) | Condicional (`3`) | String de 3 a 200 caracteres. |
 | `precioUnitario` | Obligatorio (`1`) | **Inexistente (`4`)** | Decimal `>= 0` (string). En `REP` debe omitirse. |
-| `montoTotal` | **Inexistente (`4`)** | **Obligatorio (`1`)** | Decimal `> 0` (string). Exclusivo de `REP` (R-LIN-02, pág. 35). Representa el monto del pago recibido. En `FE/FEE/FEC/TE/NC/ND` se rechaza con `422 FIELD_NOT_ALLOWED_FOR_DOCUMENT_TYPE`; en `REP` su ausencia retorna `422 MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE`. |
+| `montoTotal` | **Inexistente (`4`)** | **Obligatorio (`1`)** | Decimal `> 0` (string). Exclusivo de `REP` (R-LIN-02, pág. 35). Representa el monto a pagar sobre el bien o servicio originalmente facturado **sin incluir impuestos** (texto literal pág. 35). El IVA se calcula internamente como `SubTotal × Tarifa/100` (R-IVA-06) y se suma en `MontoTotalLinea`. En `FE/FEE/FEC/TE/NC/ND` se rechaza con `422 FIELD_NOT_ALLOWED_FOR_DOCUMENT_TYPE`; en `REP` su ausencia retorna `422 MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE`. |
 | `ivaCobradoFabrica` | Condicional (`2`) | **Inexistente (`4`)** | Valores `"01"` o `"02"` (Nota 21). `"01"` habilita edición de `BaseImponible > 0` y suma el IVA a `ImpuestoAsumidoEmisorFabrica`; `"02"` exige tarifa exenta (`CodigoTarifaIVA = "10"`). **Bloqueado cuando `"01"`:** la propagación de `esAsumidoPorEmisor=true` no está implementada en el pipeline (R-ASU-01 pendiente). |
 | `baseImponibleEspecial` | Condicional (`2`) | **Inexistente (`4`)** | Decimal `> 0`. Suministrado por el cliente cuando `codigo === "07"` o `ivaCobradoFabrica === "01"`. Prohibido en `FEE`. |
 | `descuentos` | Opcional (`3`, máx 5) | **Inexistente (`4`)** | Arreglo de hasta 5 descuentos. Ver tabla de descuentos. |
@@ -241,7 +241,9 @@ En `FEE`, `baseImponible`, `factorCalculoIVA`, `exoneracion` e `impuestoAsumidoE
 
 ### 4.5. Ejemplo 3: Response para `REP` (Recibo Electrónico de Pago)
 
-En `REP`, casi todos los campos de `LineaDetalle` e `Impuesto` son Condición `4`. Solo existen `numeroLinea`, `detalle` e `impuestos[].monto` (Condición `3`). `baseImponible` e `impuestoAsumidoEmisorFabrica` son Condición `4` y se omiten. El monto del impuesto se calcula internamente como `SubTotal × (Tarifa / 100)` (R-IVA-06, pág. 42); `codigoTarifaIVA` y `tarifa` son parámetros del contrato interno de cálculo, no campos XML del REP:
+En `REP`, casi todos los campos de `LineaDetalle` e `Impuesto` son Condición `4`. Solo existen `numeroLinea`, `detalle` e `impuestos[].monto` (Condición `3`). `baseImponible` e `impuestoAsumidoEmisorFabrica` son Condición `4` y se omiten.
+
+**Semántica de `montoTotal` en REP (pág. 35):** El campo de entrada `montoTotal` representa el monto a pagar **sin incluir impuestos** (texto literal: *"se debe incluir el monto a pagar sobre el bien o servicio originalmente facturado sin incluir impuestos"*). El IVA se calcula internamente como `SubTotal × (Tarifa / 100)` (R-IVA-06, pág. 42) y se suma en `MontoTotalLinea`. `codigoTarifaIVA` y `tarifa` son parámetros del contrato interno de cálculo, no campos XML del REP:
 
 ```json
 {

@@ -6,23 +6,38 @@ Motor determinista de cálculo tributario y monetario para comprobantes electró
 
 ## Qué es y qué responsabilidad tiene
 
-`facturazen-api` es una **calculadora tributaria de línea de detalle**. Su única responsabilidad es recibir los datos de una línea de comprobante electrónico y devolver todos los importes calculados con precisión decimal exacta: `MontoTotal`, descuentos, `SubTotal`, `BaseImponible`, impuestos específicos, IVA, exoneraciones, `ImpuestoNeto` y `MontoTotalLinea`.
+`facturazen-api` es una **calculadora tributaria de línea de detalle y resumen documental**. Su responsabilidad es recibir los datos de un comprobante electrónico y devolver todos los importes calculados con precisión decimal exacta: `MontoTotal`, descuentos, `SubTotal`, `BaseImponible`, impuestos específicos, IVA, exoneraciones, `ImpuestoNeto`, `MontoTotalLinea` y los totales del `ResumenFactura`.
 
-**No es** una API de emisión de comprobantes. No construye el XML, no firma digitalmente, no envía comprobantes a Hacienda ni gestiona claves criptográficas. Esas responsabilidades pertenecen a la API interna de facturación existente, que consume `facturazen-api` como servicio de cálculo.
+**No es** una API de emisión de comprobantes. No construye el XML, no firma digitalmente, no envía comprobantes a Hacienda ni gestiona claves criptográficas. Esas responsabilidades pertenecen al servicio de emisión, que es independiente de la calculadora.
 
-### Relación con la API interna de facturación
+### Contexto arquitectónico
+
+#### Arquitectura actual
+
+En la arquitectura actual, OutSystems ejecuta los procesos internos que calculan los impuestos y los importes del comprobante, y entrega esos importes ya calculados a la API interna de facturación. La API interna construye el XML, firma el comprobante y lo envía al Ministerio de Hacienda.
 
 ```
-OutSystems / Cliente
+OutSystems                   ←── calcula impuestos e importes (lógica actual)
        │
        ▼
 API interna de facturación   ←── construye XML, firma, envía a Hacienda
-       │
-       ▼
-facturazen-api               ←── calcula importes por línea (este repositorio)
 ```
 
-La API interna proyecta exclusivamente los campos del contrato de la calculadora antes de invocarla. Los campos administrativos del comprobante (`condicionVenta`, `informacionReferencia`, datos del emisor/receptor) son responsabilidad de la API interna y no forman parte del contrato de `facturazen-api`.
+#### Arquitectura objetivo (Factura Zen 3.0)
+
+`facturazen-api` desacopla, moderniza y sustituye progresivamente la lógica tributaria que actualmente reside en OutSystems. La nueva calculadora puede ser consumida desde los distintos componentes de la arquitectura futura. El servicio responsable de construir, firmar y enviar comprobantes permanece separado de la responsabilidad de cálculo; no se asume que la API interna actual sea necesariamente el servicio definitivo de emisión.
+
+```
+Cliente / Componente futuro
+       │
+       ▼
+facturazen-api               ←── calcula importes por línea y ResumenFactura (este repositorio)
+       │
+       ▼
+Servicio de emisión          ←── construye XML, firma, envía a Hacienda
+```
+
+Los campos administrativos del comprobante (`condicionVenta`, `informacionReferencia`, datos del emisor/receptor) son responsabilidad del servicio de emisión y no forman parte del contrato de `facturazen-api`.
 
 ---
 
@@ -52,7 +67,7 @@ La API interna proyecta exclusivamente los campos del contrato de la calculadora
 | **Incremento 3.2A** | IVA en `FEE`: tarifa 0% habilitada (R-IVA-FEE-01); tarifa positiva bloqueada (AMB-FEE-01). |
 | **Incremento 3.2B** | Exoneraciones verificadas (R-EXO-01) para IVA `01` estándar. |
 | **Incremento 3.2C** | IVA de cálculo especial (código `07`, R-IVA-07). Auditoría de integración. |
-| **Incremento 3.2D** | IVA régimen de bienes usados (código `08`, R-IVA-08). Corrección normativa de `FactorCalculoIVA` en `FEE` y `REP`. |
+| **Incremento 5A** | Totales documentales sin categorías: `TotalVenta` (Σ MontoTotal, INFERIDA), `TotalDescuentos`, `TotalVentaNeta`, `TotalDesgloseImpuesto`, `TotalImpuesto`, `TotalImpAsumEmisorFabrica`, `TotalComprobante`. Corrección normativa: `TotalVenta` usa Σ MontoTotal (no Σ MontoTotalLinea). |
 
 ### Pendiente de implementación
 
@@ -61,7 +76,6 @@ Estos ítems son incrementos planificados, no ambigüedades normativas:
 | Incremento | Fase | Contenido |
 | :--- | :--- | :--- |
 | **Incremento 4** | Fase 1 | Endpoint HTTP (`POST /v1/calculos/lineas`), serializador sin `null`, handler AWS Lambda. |
-| **Incremento 5A** | Fase 2 | Totales documentales sin categorías: `TotalVenta`, `TotalDescuentos`, `TotalVentaNeta`, `TotalDesgloseImpuesto`, `TotalImpuesto`, `TotalImpAsumEmisorFabrica`, `TotalComprobante`. |
 | **Incremento 5B** | Fase 2 | Categorías por servicio/mercancía — bloqueado hasta autorización para propagar `codigoCABYS`. |
 | **Incremento 5C** | Fase 2 | Campos exonerados — bloqueado hasta confirmación de fórmula con división. |
 | **Incremento 5D** | Fase 2 | `OtrosCargos` y `TotalIVADevuelto` — bloqueado hasta diseño del nodo `OtrosCargos`. |
@@ -109,6 +123,9 @@ facturazen-api/
 ├── src/
 │   ├── domain/                    # Núcleo puro — sin dependencias de AWS ni HTTP
 │   │   ├── catalogs/              # Tablas de decisión inmutables (Notas 5, 8, 8.1, 9, 10, 20, 21)
+│   │   ├── document-summary/      # Fase 2: calculador de ResumenFactura
+│   │   │   ├── document-summary-calculator.ts
+│   │   │   └── document-summary.types.ts
 │   │   ├── errors/                # Jerarquía de errores de dominio
 │   │   ├── pipeline/
 │   │   │   ├── stages/            # Etapas del pipeline (stage1 a stage6)
@@ -122,7 +139,8 @@ facturazen-api/
 │   ├── application/
 │   │   ├── schemas/               # Esquemas Zod de validación de entrada
 │   │   └── services/
-│   │       └── line-calculation.service.ts  # Punto de entrada público (Fase 1)
+│   │       ├── line-calculation.service.ts     # Punto de entrada público (Fase 1)
+│   │       └── document-summary.service.ts     # Punto de entrada público (Fase 2)
 │   └── index.ts                   # Exportaciones públicas del paquete
 ├── tests/unit/                    # Pruebas unitarias y de integración
 ├── docs/                          # Documentación normativa, arquitectónica y ADR
@@ -200,7 +218,7 @@ npm run test:coverage  # Ejecuta pruebas con reporte de cobertura v8
 npm run test:watch     # Ejecuta pruebas en modo observador
 ```
 
-> No existe un servidor HTTP ejecutable en el estado actual. El Incremento 4 implementará el handler AWS Lambda. El punto de entrada público es `LineCalculationService.calcularLineas()`.
+> No existe un servidor HTTP ejecutable en el estado actual. El Incremento 4 implementará el handler AWS Lambda. Los puntos de entrada públicos son `LineCalculationService.calcularLineas()` (Fase 1) y `DocumentSummaryService.calcularResumen()` (Fase 2).
 
 ---
 
@@ -237,7 +255,7 @@ const resultados = LineCalculationService.calcularLineas({
 
 ### Contrato de entrada
 
-El campo `tipoDocumento` es obligatorio. Los campos `condicionVenta` e `informacionReferencia` no forman parte del contrato de la calculadora (son responsabilidad de la API interna de facturación).
+El campo `tipoDocumento` es obligatorio. Los campos `condicionVenta` e `informacionReferencia` no forman parte del contrato de la calculadora (son responsabilidad del servicio de emisión).
 
 Para el detalle completo del contrato de entrada y salida, consulta [`docs/arquitectura/contrato-api.md`](docs/arquitectura/contrato-api.md).
 

@@ -1,9 +1,9 @@
 # Estado del Proyecto — `facturazen-api` (Factura Zen 3.0)
 
-- **Fase actual:** Fase 1 completada — en espera de autorización para Incremento 5A (Fase 2)
-- **Último incremento concluido:** Incremento 3.2D (IVA Régimen de Bienes Usados)
-- **Última actualización:** 2026-11-19
-- **Estado de ejecución:** Fase 1 cerrada. 483 pruebas, 100% pass. Documentación sincronizada con el código. Pendiente de autorización para iniciar Incremento 5A.
+- **Fase actual:** Fase 2 — Incremento 5A verificado (incluyendo semántica REP)
+- **Último incremento concluido:** Incremento 5A (Totales Documentales Básicos — corrección normativa + verificación REP)
+- **Última actualización:** 2026-11-20
+- **Estado de ejecución:** Incremento 5A verificado. 555 pruebas, 100% pass. Pendiente de autorización para Incremento 5B.
 
 ---
 
@@ -28,7 +28,7 @@ Este proyecto usa dos ejes de nomenclatura que son independientes:
 | Incremento 3.2C | Fase 1 | ✅ Completado | IVA de cálculo especial (código 07, R-IVA-07). Auditoría de integración. |
 | Incremento 3.2D | Fase 1 | ✅ Completado | IVA régimen de bienes usados (código 08, R-IVA-08). Corrección normativa de FactorCalculoIVA. |
 | Incremento 4 | Fase 1 | ⏳ Pendiente | Endpoint HTTP (`POST /v1/calculos/lineas`), serializador sin `null`, handler AWS Lambda. |
-| Incremento 5A | Fase 2 | ⏳ Pendiente de autorización | Totales documentales sin categorías (sin CAByS): TotalVenta, TotalDescuentos, TotalVentaNeta, TotalDesgloseImpuesto, TotalImpuesto, TotalImpAsumEmisorFabrica, TotalComprobante. |
+| Incremento 5A | Fase 2 | ✅ Completado (corregido) | Totales documentales sin categorías: TotalVenta, TotalDescuentos, TotalVentaNeta, TotalDesgloseImpuesto, TotalImpuesto, TotalImpAsumEmisorFabrica, TotalComprobante. |
 | Incremento 5B | Fase 2 | 🔒 Bloqueado | Categorías por servicio/mercancía — requiere autorización para propagar `codigoCABYS` en `LineCalculationResult`. |
 | Incremento 5C | Fase 2 | 🔒 Bloqueado | Campos exonerados — requiere confirmación de fórmula con división (escala del cociente intermedio). |
 | Incremento 5D | Fase 2 | 🔒 Bloqueado | OtrosCargos y TotalIVADevuelto — requiere diseño del nodo OtrosCargos. |
@@ -39,7 +39,99 @@ Este proyecto usa dos ejes de nomenclatura que son independientes:
 
 ---
 
-## Incremento 3.2D — Auditoría de restricciones R-IVA-08 (cierre)
+## Incremento 5A — Totales Documentales Básicos (ResumenFactura) — Corrección Normativa
+
+### Verificación normativa
+
+```
+PDF verificado : ANEXOS_Y_ESTRUCTURAS_V4.4.pdf
+SHA-256        : 6e093226b29b38c5c8de825f70c1b1cb8ed81e2f4a6eb0b3ff52708fc1eb2769
+Fecha vigencia : Rige a partir del 01 de setiembre del 2025
+Cambios vs anterior: ninguno
+```
+
+### Causa raíz del defecto corregido
+
+La implementación inicial del Incremento 5A usaba `TotalVenta = Σ MontoTotalLinea` para todos los tipos de comprobante. Esta fórmula es incorrecta para FE/FEE/FEC/TE/NC/ND porque `MontoTotalLinea = SubTotal + ImpuestoNeto`, lo que incluye impuestos en el total de venta.
+
+El Anexo 1 (pág. 52–53) define `TotalVenta` como la suma de categorías de venta (gravado + exento + exonerado + no sujeto), que son valores **sin impuestos**. La excepción explícita `Σ MontoTotalLinea` aplica **únicamente a REP**.
+
+### Fórmulas definitivas (5A)
+
+| Campo | Fórmula 5A | Estado | Fundamento |
+| :--- | :--- | :--- | :--- |
+| `TotalVenta` (FE/FEE/FEC/TE/NC/ND) | Σ MontoTotal | INFERIDA (aprobada) | Venta bruta antes de descuentos e impuestos. Fórmula oficial por categorías en 5B. |
+| `TotalVenta` (REP) | Σ MontoTotalLinea | VERIFICADA | Pág. 52–53: excepción explícita del Anexo. |
+| `TotalDescuentos` | Σ MontoDescuento | VERIFICADA | Pág. 53. Condición 4 en REP. |
+| `TotalVentaNeta` | Σ SubTotal (= TotalVenta − TotalDescuentos) | VERIFICADA | Pág. 53. Calculado como Σ SubTotal para evitar redondeo intermedio. |
+| `TotalDesgloseImpuesto` | Σ ImpuestoNeto por (Codigo, CodigoTarifaIVA) | VERIFICADA | Págs. 53–54. |
+| `TotalImpuesto` | Σ ImpuestoNeto | VERIFICADA | Pág. 54. Condición 4 en REP. |
+| `TotalImpAsumEmisorFabrica` | Σ ImpuestoAsumidoEmisorFabrica | VERIFICADA | Pág. 54. Condición 4 en FEE, FEC, REP. |
+| `TotalComprobante` | TotalVentaNeta + TotalImpuesto | VERIFICADA | Pág. 56. REP: = TotalVenta. |
+
+### Invariantes verificadas
+
+- `TotalVenta` no incluye impuestos: `TotalVenta < TotalComprobante` cuando hay impuestos.
+- `TotalVentaNeta = TotalVenta − TotalDescuentos` (algebraicamente).
+- `TotalVentaNeta + TotalImpuesto = TotalComprobante`.
+- `TotalVentaNeta ≥ 0` en regalías al 100% (no se produce venta neta negativa).
+
+### Evidencia normativa por campo implementado
+
+| Campo | Pág. | Texto literal (Anexo 1 v4.4) | Estado |
+| :--- | :--- | :--- | :--- |
+| `TotalVenta` (5A) | 52–53 | *"Se obtiene de la sumatoria de los campos 'total gravado', 'total exento', 'Total Exonerado' y 'Total No Sujeto'. En caso del 'Recibo Electrónico de Pago' se obtiene de la suma de los montos totales de las líneas de detalle."* En 5A se usa Σ MontoTotal para no-REP (INFERIDA aprobada). | `INFERIDA` (aprobada) |
+| `TotalDescuentos` | 53 | *"Se obtiene de la suma de todos los campos de 'monto de descuentos concedidos'."* | `VERIFICADA` |
+| `TotalVentaNeta` | 53 | *"Se obtiene de la resta de los campos 'total venta' menos 'total descuento'."* En 5A: Σ SubTotal. | `VERIFICADA` |
+| `TotalDesgloseImpuesto` | 53–54 | *"Se obtiene de la sumatoria del monto por código de impuesto cobrado en el comprobante electrónico [...] en los casos en que el impuesto sea asumido por el emisor o cobrado a nivel de fábrica, se indicará la tarifa y el monto igual a 0."* | `VERIFICADA` |
+| `TotalImpuesto` | 54 | *"El mismo se obtiene de la suma de todos los campos denominados 'Monto del impuesto' de las líneas que no poseen exoneración más todos los campos 'Impuesto Neto' de las líneas que si poseen exoneración o se hayan calculado 'Impuestos Asumidos por el Emisor o cobrado a Nivel de Fábrica'."* | `VERIFICADA` |
+| `TotalImpAsumEmisorFabrica` | 54 | *"el mismo se obtiene de la suma de todos los campos denominados 'Impuestos Asumidos por el Emisor o cobrado a Nivel de Fábrica'."* | `VERIFICADA` |
+| `TotalComprobante` | 56 | *"se obtiene de la suma de los campos 'total venta neta', 'monto total del impuesto' [...] En caso de Recibo Electrónico de Pago se obtiene de la suma de los campos 'Total de la venta'."* | `VERIFICADA` |
+
+### Archivos modificados
+
+| Archivo | Cambio |
+| :--- | :--- |
+| `src/domain/document-summary/document-summary-calculator.ts` | `calcularTotalVenta`: corregido a Σ MontoTotal (FE/FEE/FEC/TE/NC/ND) y Σ MontoTotalLinea (REP). |
+| `src/domain/document-summary/document-summary.types.ts` | JSDoc de `totalVenta` actualizado con la fórmula correcta. |
+| `tests/unit/application/document-summary.test.ts` | Suites 1, 2, 5, 6, 7, 8, 9, 14, 15 corregidas. Suite 16 agregada con invariantes algebraicas. |
+
+### Verificación de calidad — Incremento 5A (verificación REP)
+
+- **Build (`npm run build`):** Exitoso (`0` errores).
+- **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
+- **Lint (`npm run lint`):** Exitoso (`0` errores).
+- **Formato (`npm run format:check`):** Exitoso.
+- **Pruebas y Cobertura (`npm run test:coverage`):** `23` suites, `555` pruebas (`100%` pass), **97.29% Stmts, 94.21% Branch, 100% Funcs, 98.22% Lines**.
+
+### Verificación semántica de REP
+
+**Hallazgo:** El reporte anterior presentaba `TotalVenta = 56500` para REP con `montoTotal = 56500` e IVA 13%. Esto era una contradicción documental, no un defecto de código.
+
+**Evidencia normativa (Anexo 1 v4.4):**
+
+| Campo | Pág. | Texto literal | Valor para montoTotal=56500, IVA 13% |
+| :--- | :--- | :--- | :--- |
+| `MontoTotal` (entrada) | 35 | *"se debe incluir el monto a pagar sobre el bien o servicio originalmente facturado **sin incluir impuestos**"* | 56500.00000 (base sin IVA) |
+| `SubTotal` | 36 | *"será editable y corresponderá al monto del pago a registrar para el cálculo del IVA respectivo"* | 56500.00000 (= MontoTotal en REP sin descuentos) |
+| `Monto` IVA | 42 | *"En el Recibo Electrónico de Pago, se obtiene de la multiplicación del campo 'tarifa del impuesto' por 'Subtotal'"* | 7345.00000 (56500 × 0.13) |
+| `MontoTotalLinea` | 47 | *"Es la sumatoria de los campos 'Subtotal' e 'Impuesto Neto'"* | 63845.00000 (56500 + 7345) |
+| `TotalVenta` (REP) | 52–53 | *"se obtiene de la suma de los montos totales de las líneas de detalle"* | 63845.00000 (Σ MontoTotalLinea) |
+| `TotalComprobante` (REP) | 56 | *"se obtiene de la suma de los campos 'Total de la venta'"* | 63845.00000 (= TotalVenta) |
+
+**Conclusión:** El código es correcto. `TotalVenta = 63845` en REP es el valor normativo correcto porque `TotalVenta = Σ MontoTotalLinea` y `MontoTotalLinea = SubTotal + ImpuestoNeto = 56500 + 7345 = 63845`. El documento de diseño (Caso 4 del plan de pruebas) tenía los valores incorrectos y fue corregido.
+
+**Archivos corregidos (solo documentación):**
+
+| Archivo | Cambio |
+| :--- | :--- |
+| `docs/arquitectura/diseno-fase2-resumen-factura.md` | Caso 4 del plan de pruebas: valores corregidos (56500 → 63845) con semántica explicada. |
+| `docs/arquitectura/contrato-api.md` | Descripción de `montoTotal` en REP: aclarado que es sin impuestos (texto literal pág. 35). Ejemplo 3 actualizado. |
+| `tests/unit/application/document-summary.test.ts` | Suite 3 ampliada con invariantes de semántica REP. Suite 3B agregada (REP sin IVA). |
+
+---
+
+
 
 ### Verificación normativa
 
@@ -430,9 +522,9 @@ La pág. 42 establece la fórmula general `Monto = Tarifa × BaseImponible` y un
 
 ### Decisión arquitectónica
 
-`facturazen-api` es una **calculadora tributaria**, no una API de emisión. Su responsabilidad es reemplazar la lógica matemática de OutSystems. Los datos de construcción del comprobante ante Hacienda son responsabilidad de la API interna de facturación existente.
+`facturazen-api` es una **calculadora tributaria**, no una API de emisión. Su responsabilidad es reemplazar la lógica matemática de OutSystems. Los datos de construcción del comprobante ante Hacienda son responsabilidad del servicio de emisión.
 
-`DocumentCalculationRequestSchema` mantiene `.strict()`. La API interna proyectará exclusivamente los campos del contrato de la calculadora antes de invocarla.
+`DocumentCalculationRequestSchema` mantiene `.strict()`. El servicio de emisión proyectará exclusivamente los campos del contrato de la calculadora antes de invocarla.
 
 ### Matriz de clasificación de campos
 
@@ -479,11 +571,11 @@ La pág. 42 establece la fórmula general `Monto = Tarifa × BaseImponible` y un
 
 ### Catálogos conservados
 
-`condicion-venta.ts` y `reference-info.ts` **permanecen en el código** como catálogos normativos verificados. Sus funciones (`assertCondicionVentaAllowedForDocument`, `isReferenceCode`, etc.) siguen exportadas desde `src/index.ts` para uso de la API interna de facturación. Solo se retiraron del contrato de entrada de la calculadora.
+`condicion-venta.ts` y `reference-info.ts` **permanecen en el código** como catálogos normativos verificados. Sus funciones (`assertCondicionVentaAllowedForDocument`, `isReferenceCode`, etc.) siguen exportadas desde `src/index.ts` para uso del servicio de emisión. Solo se retiraron del contrato de entrada de la calculadora.
 
 ### Decisiones de cierre de revisión
 
-1. **`.strict()` confirmado**: `DocumentCalculationRequestSchema` mantiene `.strict()`. La API interna proyectará exclusivamente los campos del contrato de la calculadora.
+1. **`.strict()` confirmado**: `DocumentCalculationRequestSchema` mantiene `.strict()`. El servicio de emisión proyectará exclusivamente los campos del contrato de la calculadora.
 
 2. **`codigoCABYS`, `unidadMedida` y `naturalezaDescuento` reclasificados**: Ninguno es XML_ONLY. Los tres se clasifican como `FUNCTIONAL_DEPENDENCY_POTENTIAL` — no son operandos activos de ninguna fórmula en el estado actual, pero tienen dependencias funcionales potenciales documentadas que justifican su permanencia en el contrato. Ver notas (1), (2) y (3) en la matriz de clasificación.
 

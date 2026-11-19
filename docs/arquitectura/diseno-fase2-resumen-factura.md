@@ -1,8 +1,8 @@
 # Diseño de Fase 2 — Cálculo Documental (`ResumenFactura`)
 
-**Estado:** Propuesta de diseño — pendiente de autorización para implementación (Incremento 5A es el siguiente bloque implementable).
+**Estado:** Incremento 5A corregido y verificado. Incrementos 5B–5D pendientes de autorización.
 **Fase funcional:** Fase 2 (cálculo documental). Fase 1 (cálculo por línea) está completada al cierre del Incremento 3.2D.
-**Próximo incremento:** Incremento 5A — no requiere decisiones previas. Ver sección 12.
+**Próximo incremento:** Incremento 5B — requiere autorización para propagar `codigoCABYS` en `LineCalculationResult`.
 **Fecha:** 2026-11-19
 **Versión normativa:** Anexo y Estructuras v4.4 (SHA-256: `6e093226b29b38c5c8de825f70c1b1cb8ed81e2f4a6eb0b3ff52708fc1eb2769`)
 **Páginas consultadas:** 49–56 (ResumenFactura), 37, 42, 46–47 (LineaDetalle)
@@ -229,7 +229,7 @@ Sin confirmación normativa explícita sobre el manejo de valores negativos en `
 
 ### 6.7. `MedioPago` en REP
 
-`MedioPago` es Condición 1 (Obligatorio) en REP. Es un campo administrativo (tipo de pago: efectivo, tarjeta, etc.) que no afecta el cálculo de `TotalComprobante` en REP (que es simplemente `TotalVenta`). Sin embargo, el Anexo 1 exige su presencia. Decisión: `MedioPago` es `XML_ONLY` para la calculadora — no es operando de ninguna fórmula. La API interna de facturación es responsable de incluirlo en el XML.
+`MedioPago` es Condición 1 (Obligatorio) en REP. Es un campo administrativo (tipo de pago: efectivo, tarjeta, etc.) que no afecta el cálculo de `TotalComprobante` en REP (que es simplemente `TotalVenta`). Sin embargo, el Anexo 1 exige su presencia. Decisión: `MedioPago` es `XML_ONLY` para la calculadora — no es operando de ninguna fórmula. El servicio de emisión es responsable de incluirlo en el XML.
 
 ---
 
@@ -493,17 +493,29 @@ Esperado (Fase 2):
 ```
 Entrada:
   tipoDocumento: 'REP'
-  línea 1: montoTotal=56500, IVA 01 13%
+  línea 1: montoTotal=56500 (monto a pagar SIN impuestos, pág. 35), IVA 01 13%
 
-Esperado:
-  TotalVenta       = 56500.00000  (= Σ MontoTotalLinea, pág. 52–53)
-  TotalVentaNeta   = 56500.00000  (REP: TotalVentaNeta = TotalVenta, sin descuentos)
+Fase 1 calcula:
+  montoTotal  = 56500.00000  (recibido directamente, R-LIN-02)
+  subTotal    = 56500.00000  (editable en REP, pág. 36; base para IVA)
+  IVA monto   = 56500 × 0.13 = 7345.00000  (R-IVA-06: SubTotal × Tarifa)
+  impuestoNeto = 7345.00000
+  montoTotalLinea = 56500 + 7345 = 63845.00000  (SubTotal + ImpuestoNeto, pág. 47)
+
+Fase 2 espera:
+  TotalVenta       = 63845.00000  (= Σ MontoTotalLinea en REP, pág. 52–53)
+  TotalVentaNeta   = 63845.00000  (REP: TotalVentaNeta = TotalVenta, sin descuentos)
   TotalDescuentos  = ausente (Condición 4 en REP)
   TotalImpuesto    = ausente (Condición 4 en REP)
-  TotalComprobante = 56500.00000  (REP: TotalComprobante = TotalVenta, pág. 56)
+  TotalComprobante = 63845.00000  (REP: TotalComprobante = TotalVenta, pág. 56)
 ```
 
-> Nota: En REP, `MontoTotalLinea` ya incluye el IVA calculado internamente. `TotalVenta = Σ MontoTotalLinea` según pág. 52–53. `TotalComprobante = TotalVenta` según pág. 56.
+> **Semántica de campos en REP (verificada en Anexo 1 v4.4):**
+> - `montoTotal` de entrada (pág. 35): *"monto a pagar sobre el bien o servicio originalmente facturado **sin incluir impuestos**"*. Es la base de cálculo, no el total final.
+> - `subTotal` (pág. 36): editable en REP, corresponde al monto del pago para calcular el IVA. En la práctica = `montoTotal` porque no hay descuentos en REP.
+> - `montoTotalLinea` (pág. 47): `SubTotal + ImpuestoNeto` — incluye el IVA calculado.
+> - `TotalVenta` en REP (pág. 52–53): Σ `MontoTotalLinea` — incluye IVA. Esto es correcto: el REP registra el pago total efectuado, incluyendo el IVA.
+> - `TotalComprobante` en REP (pág. 56): = `TotalVenta`.
 
 **Caso 5 — FEE, una línea, IVA 0%**
 
@@ -563,25 +575,23 @@ Esperado:
 
 ## 12. Propuesta de incrementos de implementación
 
-### Incremento 5A — Totales documentales sin categorías (sin CAByS)
+### Incremento 5A — Totales documentales sin categorías (sin CAByS) ✅ Completado (corregido)
 
-**Alcance:** Implementar los campos que no requieren clasificación servicio/mercancía:
+**Alcance implementado:**
 
-- `TotalVenta` (REP: `Σ MontoTotalLinea`; otros: suma de categorías cuando estén disponibles)
-- `TotalDescuentos` = `Σ MontoDescuento`
-- `TotalVentaNeta` = `TotalVenta − TotalDescuentos`
-- `TotalDesgloseImpuesto` por código
-- `TotalImpuesto` = `Σ ImpuestoNeto`
-- `TotalImpAsumEmisorFabrica` = `Σ ImpuestoAsumidoEmisorFabrica`
-- `TotalComprobante` = `TotalVentaNeta + TotalImpuesto`
+- `TotalVenta` = Σ MontoTotal para FE/FEE/FEC/TE/NC/ND (INFERIDA aprobada; venta bruta antes de descuentos e impuestos). `TotalVenta` = Σ MontoTotalLinea para REP (excepción explícita del Anexo, pág. 52–53).
+- `TotalDescuentos` = Σ MontoDescuento (Condición 4 en REP).
+- `TotalVentaNeta` = Σ SubTotal (equivalente a TotalVenta − TotalDescuentos; calculado directamente para evitar redondeo intermedio).
+- `TotalDesgloseImpuesto` agrupado por (Codigo, CodigoTarifaIVA).
+- `TotalImpuesto` = Σ ImpuestoNeto (Condición 4 en REP).
+- `TotalImpAsumEmisorFabrica` = Σ ImpuestoAsumidoEmisorFabrica (Condición 4 en FEE, FEC, REP).
+- `TotalComprobante` = TotalVentaNeta + TotalImpuesto (REP: = TotalVenta).
 
-**Criterios de aceptación:**
-- [ ] Pruebas con valores esperados independientes para FE, FEE, FEC, TE, NC, ND, REP.
-- [ ] `TotalComprobante` coincide con `Σ MontoTotalLinea` en todos los casos sin OtrosCargos.
-- [ ] Campos Condición 4 omitidos del resultado según tipo de comprobante.
-- [ ] Regresión: 483 pruebas de Fase 1 sin cambios.
+**Corrección aplicada en esta revisión:** La implementación inicial usaba `TotalVenta = Σ MontoTotalLinea` para todos los tipos, lo que incluía impuestos en el total de venta (`MontoTotalLinea = SubTotal + ImpuestoNeto`). La fórmula correcta para FE/FEE/FEC/TE/NC/ND es `Σ MontoTotal` (venta bruta antes de descuentos e impuestos).
 
-**Decisión previa requerida:** Ninguna (no requiere CAByS).
+**Punto de entrada:** `DocumentSummaryService.calcularResumen(tipoDocumento, lineasCalculadas)`.
+
+**Cobertura:** 67 pruebas (16 suites), 100% pass. 97.29% Stmts, 94.21% Branch, 100% Funcs, 98.22% Lines.
 
 ### Incremento 5B — Categorías por servicio/mercancía (requiere CAByS)
 

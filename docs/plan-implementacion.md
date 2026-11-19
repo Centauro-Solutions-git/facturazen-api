@@ -111,7 +111,7 @@ Este plan estructura la construcción de `facturazen-api` en incrementos verific
 **Análisis de diseño:** Ver [`docs/arquitectura/diseno-fase2-resumen-factura.md`](../arquitectura/diseno-fase2-resumen-factura.md) para la matriz normativa completa, fórmulas verificadas, datos faltantes y propuesta de incrementos.
 
 **Incrementos:**
-- **5A** — Totales documentales sin categorías (sin CAByS): `TotalVenta`, `TotalDescuentos`, `TotalVentaNeta`, `TotalDesgloseImpuesto`, `TotalImpuesto`, `TotalImpAsumEmisorFabrica`, `TotalComprobante`. No requiere decisiones previas. **Siguiente bloque implementable.**
+- **5A** — Totales documentales sin categorías (sin CAByS): `TotalVenta` (Σ MontoTotal para FE/FEE/FEC/TE/NC/ND; Σ MontoTotalLinea para REP), `TotalDescuentos`, `TotalVentaNeta`, `TotalDesgloseImpuesto`, `TotalImpuesto`, `TotalImpAsumEmisorFabrica`, `TotalComprobante`. ✅ **Completado (corregido).** Ver `docs/estado-proyecto.md` para evidencia normativa y cobertura.
 - **5B** — Categorías por servicio/mercancía: requiere autorización para propagar `codigoCABYS` en `LineCalculationResult`.
 - **5C** — Campos exonerados: requiere confirmación de fórmula con división (escala del cociente intermedio).
 - **5D** — `OtrosCargos` y `TotalIVADevuelto`: requiere diseño del nodo `OtrosCargos`.
