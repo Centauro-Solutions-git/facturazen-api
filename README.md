@@ -54,7 +54,23 @@ La API interna proyecta exclusivamente los campos del contrato de la calculadora
 | **Incremento 3.2C** | IVA de cálculo especial (código `07`, R-IVA-07). Auditoría de integración. |
 | **Incremento 3.2D** | IVA régimen de bienes usados (código `08`, R-IVA-08). Corrección normativa de `FactorCalculoIVA` en `FEE` y `REP`. |
 
-### Pendiente o bloqueado
+### Pendiente de implementación
+
+Estos ítems son incrementos planificados, no ambigüedades normativas:
+
+| Incremento | Fase | Contenido |
+| :--- | :--- | :--- |
+| **Incremento 4** | Fase 1 | Endpoint HTTP (`POST /v1/calculos/lineas`), serializador sin `null`, handler AWS Lambda. |
+| **Incremento 5A** | Fase 2 | Totales documentales sin categorías: `TotalVenta`, `TotalDescuentos`, `TotalVentaNeta`, `TotalDesgloseImpuesto`, `TotalImpuesto`, `TotalImpAsumEmisorFabrica`, `TotalComprobante`. |
+| **Incremento 5B** | Fase 2 | Categorías por servicio/mercancía — bloqueado hasta autorización para propagar `codigoCABYS`. |
+| **Incremento 5C** | Fase 2 | Campos exonerados — bloqueado hasta confirmación de fórmula con división. |
+| **Incremento 5D** | Fase 2 | `OtrosCargos` y `TotalIVADevuelto` — bloqueado hasta diseño del nodo `OtrosCargos`. |
+
+> Ver [`docs/plan-implementacion.md`](docs/plan-implementacion.md) para la secuencia completa y la nota sobre la numeración de incrementos.
+
+### Escenarios normativos bloqueados
+
+Estos escenarios tienen ambigüedad o pendencia normativa y son rechazados por la Guardia Normativa:
 
 | Escenario | Identificador | Razón |
 | :--- | :--- | :--- |
@@ -69,8 +85,6 @@ La API interna proyecta exclusivamente los campos del contrato de la calculadora
 | Código `08` en `REP` | AMB-REP-08 | Fórmula de IVA en REP definida como `SubTotal × Tarifa`; sin excepción para factor |
 | `ivaCobradoFabrica = "01"` | R-ASU-01 | Propagación de `esAsumidoPorEmisor` no implementada |
 | Otros impuestos (código `99`) | R-ESP-99 | Sin fórmula normativa definida |
-| Endpoint HTTP (`POST /v1/calculos/lineas`) | Incremento 4 | Handler Lambda no implementado |
-| Totales del comprobante (`ResumenFactura`) | Fase 2 | Fuera del alcance de Fase 1 |
 
 ---
 

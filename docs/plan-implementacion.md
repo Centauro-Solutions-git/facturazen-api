@@ -102,5 +102,18 @@ Este plan estructura la construcción de `facturazen-api` en incrementos verific
 
 ---
 
-## Incremento 5 (Fase 2 - Posterior): Cálculo de `OtrosCargos` y `ResumenFactura` (`POST /v1/calculos/comprobante`)
+## Incrementos 5A–5D (Fase 2): Cálculo Documental y `ResumenFactura` (`POST /v1/calculos/comprobante`)
+
+> **Nota de nomenclatura:** El número 5 fue asignado en el plan original a toda la Fase 2. Al subdividirse en sub-incrementos independientes (5A, 5B, 5C, 5D), no existe un "Incremento 5" monolítico. El salto del Incremento 4 al 5A refleja el cambio de fase funcional: Fase 1 (cálculo por línea) → Fase 2 (cálculo documental). No hay incrementos omitidos entre el 4 y el 5A.
+
 **Objetivo:** Agregar los resultados de las líneas calculadas en Fase 1, calcular `OtrosCargos` (incluyendo el caso de documentos sin `DetalleServicio` con códigos `04, 08, 09, 10` de Nota 16) y construir todos los totales de `ResumenFactura`.
+
+**Análisis de diseño:** Ver [`docs/arquitectura/diseno-fase2-resumen-factura.md`](../arquitectura/diseno-fase2-resumen-factura.md) para la matriz normativa completa, fórmulas verificadas, datos faltantes y propuesta de incrementos.
+
+**Incrementos:**
+- **5A** — Totales documentales sin categorías (sin CAByS): `TotalVenta`, `TotalDescuentos`, `TotalVentaNeta`, `TotalDesgloseImpuesto`, `TotalImpuesto`, `TotalImpAsumEmisorFabrica`, `TotalComprobante`. No requiere decisiones previas. **Siguiente bloque implementable.**
+- **5B** — Categorías por servicio/mercancía: requiere autorización para propagar `codigoCABYS` en `LineCalculationResult`.
+- **5C** — Campos exonerados: requiere confirmación de fórmula con división (escala del cociente intermedio).
+- **5D** — `OtrosCargos` y `TotalIVADevuelto`: requiere diseño del nodo `OtrosCargos`.
+
+**Decisiones pendientes de autorización:** Ver sección 14 del documento de diseño.

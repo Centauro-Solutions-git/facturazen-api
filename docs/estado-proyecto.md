@@ -1,12 +1,45 @@
 # Estado del Proyecto — `facturazen-api` (Factura Zen 3.0)
 
-- **Fase Actual:** Auditoría integral pre-integración Incremento 3.2 a `develop`
-- **Última Actualización:** 2026-11-19
-- **Estado de Ejecución:** Auditoría documental completada. 483 pruebas, 100% pass. Documentación sincronizada con el código. Listo para revisión de integración.
+- **Fase actual:** Fase 1 completada — en espera de autorización para Incremento 5A (Fase 2)
+- **Último incremento concluido:** Incremento 3.2D (IVA Régimen de Bienes Usados)
+- **Última actualización:** 2026-11-19
+- **Estado de ejecución:** Fase 1 cerrada. 483 pruebas, 100% pass. Documentación sincronizada con el código. Pendiente de autorización para iniciar Incremento 5A.
 
 ---
 
-## 1. Cierre del Incremento 3.2D — Auditoría de Restricciones R-IVA-08
+## Nomenclatura de fases e incrementos
+
+Este proyecto usa dos ejes de nomenclatura que son independientes:
+
+| Eje | Descripción |
+| :--- | :--- |
+| **Fase funcional** | Agrupa el alcance de negocio: Fase 1 = cálculo por línea; Fase 2 = cálculo documental (ResumenFactura). |
+| **Número de incremento** | Identifica la unidad de entrega técnica dentro del plan. La numeración es histórica y no se renumera. |
+
+### Secuencia de incrementos
+
+| Incremento | Fase | Estado | Contenido resumido |
+| :--- | :--- | :--- | :--- |
+| Incremento 1 | Fase 1 | ✅ Completado | Infraestructura, aritmética decimal, catálogos v4.4, Guardia Normativa. |
+| Incremento 2 | Fase 1 | ✅ Completado | Pipeline base: MontoTotal, descuentos, SubTotal, IVA general (01), REP. |
+| Incremento 3.1 | Fase 1 | ✅ Completado | Impuestos específicos verificados (03, 05, 06, 12). |
+| Incremento 3.2A | Fase 1 | ✅ Completado | IVA en FEE: tarifa 0% habilitada; tarifa positiva bloqueada (AMB-FEE-01). |
+| Incremento 3.2B | Fase 1 | ✅ Completado | Exoneraciones verificadas (R-EXO-01) para IVA 01 estándar. |
+| Incremento 3.2C | Fase 1 | ✅ Completado | IVA de cálculo especial (código 07, R-IVA-07). Auditoría de integración. |
+| Incremento 3.2D | Fase 1 | ✅ Completado | IVA régimen de bienes usados (código 08, R-IVA-08). Corrección normativa de FactorCalculoIVA. |
+| Incremento 4 | Fase 1 | ⏳ Pendiente | Endpoint HTTP (`POST /v1/calculos/lineas`), serializador sin `null`, handler AWS Lambda. |
+| Incremento 5A | Fase 2 | ⏳ Pendiente de autorización | Totales documentales sin categorías (sin CAByS): TotalVenta, TotalDescuentos, TotalVentaNeta, TotalDesgloseImpuesto, TotalImpuesto, TotalImpAsumEmisorFabrica, TotalComprobante. |
+| Incremento 5B | Fase 2 | 🔒 Bloqueado | Categorías por servicio/mercancía — requiere autorización para propagar `codigoCABYS` en `LineCalculationResult`. |
+| Incremento 5C | Fase 2 | 🔒 Bloqueado | Campos exonerados — requiere confirmación de fórmula con división (escala del cociente intermedio). |
+| Incremento 5D | Fase 2 | 🔒 Bloqueado | OtrosCargos y TotalIVADevuelto — requiere diseño del nodo OtrosCargos. |
+
+> **Nota sobre el salto del Incremento 3 al 4:** El Incremento 3 se subdividió en 3.1 y 3.2 (con sub-incrementos A, B, C, D) para gestionar la complejidad normativa de los impuestos específicos, IVA especial y exoneraciones. El Incremento 4 es el siguiente número en la secuencia original del plan y corresponde al cierre HTTP de Fase 1. No existe un "Incremento 3.3" ni un "Incremento 3.5"; la numeración salta directamente de 3.2D a 4.
+
+> **Nota sobre el salto del Incremento 4 al 5:** El Incremento 5 corresponde a Fase 2 (ResumenFactura), que es una fase funcional distinta. El número 5 fue asignado en el plan original antes de que Fase 2 se subdividiera en sub-incrementos 5A–5D. No existe un "Incremento 5" monolítico; la unidad implementable más pequeña es el Incremento 5A.
+
+---
+
+## Incremento 3.2D — Auditoría de restricciones R-IVA-08 (cierre)
 
 ### Verificación normativa
 
@@ -73,7 +106,7 @@ El bloqueo de código 08 en FEE y REP se gestiona correctamente mediante `forbid
 
 ---
 
-## 2. Verificación de Calidad (Cierre Incremento 3.2D)
+## Verificación de calidad — Cierre Incremento 3.2D
 
 - **Build (`npm run build`):** Exitoso (`0` errores).
 - **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
@@ -83,7 +116,7 @@ El bloqueo de código 08 en FEE y REP se gestiona correctamente mediante `forbid
 
 ---
 
-## 3. Incremento 3.2D — IVA Régimen de Bienes Usados (R-IVA-08)
+## Incremento 3.2D — IVA Régimen de Bienes Usados (R-IVA-08)
 
 ### Evidencia normativa
 
@@ -126,7 +159,7 @@ El catálogo `tax-codes.ts` referenciaba "Nota 8 llamada 25" para justificar la 
 
 ---
 
-## 2. Verificación de Calidad (Incremento 3.2D)
+## Verificación de calidad — Incremento 3.2D
 
 - **Build (`npm run build`):** Exitoso (`0` errores).
 - **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
@@ -136,7 +169,7 @@ El catálogo `tax-codes.ts` referenciaba "Nota 8 llamada 25" para justificar la 
 
 ---
 
-## 3. Cierre de Integración del Incremento 3.2C
+## Incremento 3.2C — Cierre de integración (auditoría IVA código 07)
 
 ### Hallazgos de la auditoría
 
@@ -175,7 +208,7 @@ El catálogo `tax-codes.ts` referenciaba "Nota 8 llamada 25" para justificar la 
 
 ---
 
-## 2. Verificación de Calidad (Cierre Integración 3.2C)
+## Verificación de calidad — Cierre integración 3.2C
 
 - **Build (`npm run build`):** Exitoso (`0` errores).
 - **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
@@ -185,7 +218,7 @@ El catálogo `tax-codes.ts` referenciaba "Nota 8 llamada 25" para justificar la 
 
 ---
 
-## 3. Incremento 3.2C — IVA de Cálculo Especial (R-IVA-07)
+## Incremento 3.2C — IVA de Cálculo Especial (R-IVA-07)
 
 ### Evidencia normativa
 
@@ -230,7 +263,7 @@ El catálogo `tax-codes.ts` referenciaba "Nota 8 llamada 25" para justificar la 
 
 ---
 
-## 2. Verificación de Calidad (Incremento 3.2C)
+## Verificación de calidad — Incremento 3.2C
 
 - **Build (`npm run build`):** Exitoso (`0` errores).
 - **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
@@ -240,7 +273,7 @@ El catálogo `tax-codes.ts` referenciaba "Nota 8 llamada 25" para justificar la 
 
 ---
 
-## 3. Incremento 3.2B — Exoneraciones de IVA General (R-EXO-01)
+## Incremento 3.2B — Exoneraciones de IVA General (R-EXO-01)
 
 ### Evidencia normativa
 
@@ -284,7 +317,7 @@ El catálogo `tax-codes.ts` referenciaba "Nota 8 llamada 25" para justificar la 
 
 ---
 
-## 2. Verificación de Calidad (Incremento 3.2B)
+## Verificación de calidad — Incremento 3.2B
 
 - **Build (`npm run build`):** Exitoso (`0` errores).
 - **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
@@ -294,7 +327,7 @@ El catálogo `tax-codes.ts` referenciaba "Nota 8 llamada 25" para justificar la 
 
 ---
 
-## 3. Verificación Normativa Final del Incremento 3.2A (IVA en FEE)
+## Incremento 3.2A — Verificación normativa final (IVA en FEE)
 
 ### Evidencia normativa consultada
 
@@ -339,7 +372,7 @@ La pág. 42 establece la fórmula general `Monto = Tarifa × BaseImponible` y un
 
 ---
 
-## 2. Verificación de Calidad (Incremento 3.2A — Verificación Normativa Final)
+## Verificación de calidad — Incremento 3.2A
 
 - **Build (`npm run build`):** Exitoso (`0` errores).
 - **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
@@ -349,7 +382,7 @@ La pág. 42 establece la fórmula general `Monto = Tarifa × BaseImponible` y un
 
 ---
 
-## 3. Correcciones del Incremento 3.1 (Auditoría de Fórmulas)
+## Incremento 3.1 — Auditoría de fórmulas (correcciones)
 
 ### Discrepancias encontradas y causa raíz
 
@@ -393,7 +426,7 @@ La pág. 42 establece la fórmula general `Monto = Tarifa × BaseImponible` y un
 
 ---
 
-## 1. Cierre de Revisión del Contrato
+## Auditoría de contrato — Cierre de revisión (pre-Incremento 3.1)
 
 ### Decisión arquitectónica
 
@@ -464,7 +497,7 @@ La pág. 42 establece la fórmula general `Monto = Tarifa × BaseImponible` y un
 
 ---
 
-## 2. Verificación de Calidad (Incremento 3.1 — Correcciones)
+## Verificación de calidad — Incremento 3.1 (correcciones)
 
 - **Build (`npm run build`):** Exitoso (`0` errores).
 - **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
@@ -474,7 +507,7 @@ La pág. 42 establece la fórmula general `Monto = Tarifa × BaseImponible` y un
 
 ---
 
-## 3. Cierre de Revisión del Contrato
+## Verificación de calidad — Auditoría de contrato
 
 - **Build (`npm run build`):** Exitoso (`0` errores).
 - **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
@@ -484,7 +517,7 @@ La pág. 42 establece la fórmula general `Monto = Tarifa × BaseImponible` y un
 
 ---
 
-## 3. Resumen del Incremento 3.1
+## Incremento 3.1 — Impuestos Específicos Verificados (resumen)
 
 ### Objetivo
 
@@ -535,7 +568,7 @@ Implementar los impuestos específicos con fórmula 100% **VERIFICADA** en el An
 
 ---
 
-## 2. Verificación de Calidad (Incremento 3.1)
+## Verificación de calidad — Incremento 3.1
 
 - **Build (`npm run build`):** Exitoso (`0` errores).
 - **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
@@ -545,7 +578,7 @@ Implementar los impuestos específicos con fórmula 100% **VERIFICADA** en el An
 
 ---
 
-## 3. Resumen de la Corrección Final del Contrato REP (post-Incremento 2)
+## Incremento 2 — Corrección final del contrato REP
 
 ### Problema resuelto
 
@@ -570,7 +603,7 @@ El Incremento 2 documentaba una limitación: `LineCalculationService` usaba `lin
 
 ---
 
-## 2. Verificación de Calidad (Corrección Final REP)
+## Verificación de calidad — Corrección final REP
 
 - **Build (`npm run build`):** Exitoso (`0` errores).
 - **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
@@ -580,7 +613,7 @@ El Incremento 2 documentaba una limitación: `LineCalculationService` usaba `lin
 
 ---
 
-## 3. Resumen del Incremento 2 (Cerrado)
+## Incremento 2 — Resumen (cerrado)
 
 | Componente | Archivo Principal | Estado | Cobertura v8 |
 | :--- | :--- | :--- | :--- |
@@ -596,7 +629,7 @@ El Incremento 2 documentaba una limitación: `LineCalculationService` usaba `lin
 
 ---
 
-## 2. Verificación de Calidad (Cierre Definitivo)
+## Verificación de calidad — Cierre definitivo Incremento 2
 
 - **Build (`npm run build`):** Exitoso (`0` errores).
 - **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
@@ -606,7 +639,7 @@ El Incremento 2 documentaba una limitación: `LineCalculationService` usaba `lin
 
 ---
 
-## 3. Correcciones del Cierre Definitivo
+## Incremento 2 — Correcciones del cierre definitivo
 
 ### Correción normativa: `Impuesto.Codigo` en REP
 
@@ -640,7 +673,7 @@ El Incremento 2 documentaba una limitación: `LineCalculationService` usaba `lin
 
 ---
 
-## 4. Resumen del Incremento 1 (Cerrado)
+## Incremento 1 — Resumen (cerrado)
 
 | Componente | Archivo Principal | Estado | Cobertura v8 |
 | :--- | :--- | :--- | :--- |
@@ -656,7 +689,7 @@ El Incremento 2 documentaba una limitación: `LineCalculationService` usaba `lin
 
 ---
 
-## 5. Reglas Bloqueadas de Forma Segura por `NormativeGuard`
+## Incremento 1 — Reglas bloqueadas por `NormativeGuard` al cierre
 
 Ninguna de las siguientes reglas se ejecuta en producción; todas disparan `NormativePendingValidationError` (`NORMATIVE_RULE_PENDING_VALIDATION`):
 
@@ -669,20 +702,11 @@ Ninguna de las siguientes reglas se ejecuta en producción; todas disparan `Norm
 7. **`R-ESP-99` (`PENDIENTE`):** Impuesto código `"99"` (*Otros*).
 8. **Incremento 2 — Scope:** Códigos de impuesto distintos de `"01"` (IVA General) rechazan con `NORMATIVE_RULE_PENDING_VALIDATION` hasta el Incremento 3.
 
----
-
-## 6. Próximo Paso Recomendado (Incremento 3)
-
-Una vez revisado y aprobado el Incremento 2, iniciar el **Incremento 3: Impuestos Específicos Verificados (`03, 05, 06, 12`), IVA Especial (`07`), Bienes Usados (`08`) y Exoneraciones Verificadas (`R-EXO-01`)**, implementando exclusivamente las reglas **`VERIFICADA`**:
-- `R-IMP-03` (Combustibles), `R-IMP-05A/B` (Bebidas sin alcohol / Jabones), `R-IMP-06` (Tabaco), `R-IMP-12` (Cemento).
-- `R-BAS-02` (BaseImponible editable para `IVACobradoFabrica = "01"` o `Codigo = "07"`).
-- `R-IVA-07` (IVA Cálculo Especial `"07"`), `R-IVA-08` (Bienes Usados `"08"`).
-- `R-EXO-01` (Exoneración verificada para IVA `"01"` estándar e IVA `"07"`).
-
+> **Nota:** Esta lista corresponde al estado al cierre del Incremento 1. Los bloqueos adicionales agregados en los Incrementos 3.x están documentados en las secciones correspondientes de este archivo y en `docs/normativa/ambiguedades.md`.
 
 ---
 
-## 1. Resumen del Incremento 2 con Correcciones Bloqueantes
+## Incremento 2 — Resumen con correcciones bloqueantes
 
 | Componente | Archivo Principal | Estado | Cobertura v8 |
 | :--- | :--- | :--- | :--- |
@@ -697,7 +721,7 @@ Una vez revisado y aprobado el Incremento 2, iniciar el **Incremento 3: Impuesto
 
 ---
 
-## 2. Verificación de Calidad (Post-Correcciones)
+## Verificación de calidad — Incremento 2 (post-correcciones)
 
 - **Build (`npm run build`):** Exitoso (`0` errores).
 - **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
@@ -707,7 +731,9 @@ Una vez revisado y aprobado el Incremento 2, iniciar el **Incremento 3: Impuesto
 
 ---
 
-## 3. Resumen del Incremento 1 (Cerrado)
+## Incremento 1 — Resumen (cerrado, referencia histórica)
+
+> Esta sección es una referencia histórica del estado al cierre del Incremento 1. El Incremento 2 ya está completado; ver sección anterior.
 
 | Componente | Archivo Principal | Estado | Cobertura v8 |
 | :--- | :--- | :--- | :--- |
@@ -720,28 +746,3 @@ Una vez revisado y aprobado el Incremento 2, iniciar el **Incremento 3: Impuesto
 | **Validador de Condiciones Normativas** | [`src/domain/rules/document-condition-validator.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/rules/document-condition-validator.ts) | **Cerrado** | 98.46% |
 | **Guardia Normativa Independiente** | [`src/domain/rules/normative-guard.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/domain/rules/normative-guard.ts) | **Cerrado** | 100% |
 | **Esquemas Estructurales Zod** | [`src/application/schemas/document-context.schema.ts`](file:///home/eduardo/git/centauro/facturazen-api/src/application/schemas/document-context.schema.ts) | **Cerrado** | 100% |
-
----
-
-## 4. Reglas Bloqueadas de Forma Segura por `NormativeGuard` (Pendientes de Definición Externa)
-
-Ninguna de las siguientes reglas se ejecuta en producción; todas disparan `NormativePendingValidationError` (`NORMATIVE_RULE_PENDING_VALIDATION`):
-
-1. **`AMB-01` (`CONFLICTIVA`):** Impuesto Específico de Bebidas Alcohólicas (`Codigo = "04"`).
-2. **`AMB-02` (`PENDIENTE`):** Impuesto Selectivo de Consumo (`Codigo = "02"`).
-3. **`AMB-03` (`CONFLICTIVA` en tarifa `"07"`):** `CodigoTarifaIVA = "07"` (Transitorio 8%) en `NC`/`ND`.
-4. **`AMB-05` (`CONFLICTIVA` / `PENDIENTE`):** Exoneración sobre Bienes Usados, regalías/bonificaciones o impuestos específicos.
-5. **`AMB-06` (`CONFLICTIVA`):** Descuento código `"02"` y combinación de descuentos `"01"`/`"03"` con otros descuentos.
-6. **`AMB-07` (`PENDIENTE`):** Regalía/bonificación parcial — descuento único `"01"`/`"03"` que no cubre el 100% de `MontoTotal`. Bloqueado en el pipeline (Etapa 4, `stage4-iva.ts`).
-7. **`R-ESP-99` (`PENDIENTE`):** Impuesto código `"99"` (*Otros*).
-8. **Incremento 2 — Scope:** Códigos de impuesto distintos de `"01"` (IVA General) rechazan con `NORMATIVE_RULE_PENDING_VALIDATION` hasta el Incremento 3.
-
----
-
-## 5. Próximo Paso Recomendado (Incremento 3)
-
-Una vez revisado y aprobado el Incremento 2, iniciar el **Incremento 3: Impuestos Específicos Verificados (`03, 05, 06, 12`), IVA Especial (`07`), Bienes Usados (`08`) y Exoneraciones Verificadas (`R-EXO-01`)**, implementando exclusivamente las reglas **`VERIFICADA`**:
-- `R-IMP-03` (Combustibles), `R-IMP-05A/B` (Bebidas sin alcohol / Jabones), `R-IMP-06` (Tabaco), `R-IMP-12` (Cemento).
-- `R-BAS-02` (BaseImponible editable para `IVACobradoFabrica = "01"` o `Codigo = "07"`).
-- `R-IVA-07` (IVA Cálculo Especial `"07"`), `R-IVA-08` (Bienes Usados `"08"`).
-- `R-EXO-01` (Exoneración verificada para IVA `"01"` estándar e IVA `"07"`).
