@@ -16,6 +16,20 @@ function taxResult(monto: string, esAsumidoPorEmisor: boolean): TaxResult {
   };
 }
 
+function taxResultConExo(
+  monto: string,
+  esAsumidoPorEmisor: boolean,
+  montoExoneracion?: string,
+): TaxResult {
+  return {
+    codigo: '01',
+    codigoTarifaIVA: '08',
+    monto: money(monto),
+    esAsumidoPorEmisor,
+    montoExoneracion: montoExoneracion !== undefined ? money(montoExoneracion) : undefined,
+  };
+}
+
 describe('Etapa 5 — calcularTotalesLinea', () => {
   describe('R-TOT-01: MontoTotalLinea = SubTotal + ImpuestoNeto', () => {
     it('sin impuestos: MontoTotalLinea = SubTotal', () => {
@@ -127,6 +141,112 @@ describe('Etapa 5 — calcularTotalesLinea', () => {
       expect(result.impuestoNeto?.toFixedString()).toBe('0.00000');
       expect(result.impuestoAsumidoEmisorFabrica?.toFixedString()).toBe('130.00000');
       expect(result.montoTotalLinea.toFixedString()).toBe('0.00000');
+    });
+  });
+
+  // ── R-ASU-01 con MontoExoneracion — pág. 46 Anexo 1 v4.4 ─────────────────
+  // Evidencia normativa: "en caso de aplicarse una exoneración se calculará como
+  // la resta entre el Monto del Impuesto menos el Monto Exonerado" (pág. 46).
+
+  describe('R-ASU-01 con MontoExoneracion — regresiones sin exoneración', () => {
+    it('impuesto asumido sin exoneración: ImpuestoAsumidoEmisorFabrica = Monto', () => {
+      // Monto = 1300.00000; sin MontoExoneracion → resta 0
+      // ImpuestoAsumidoEmisorFabrica = 1300.00000
+      const result = calcularTotalesLinea('FE', money('0.00000'), [
+        taxResultConExo('1300.00000', true, undefined),
+      ]);
+      expect(result.impuestoAsumidoEmisorFabrica?.toFixedString()).toBe('1300.00000');
+      expect(result.impuestoNeto?.toFixedString()).toBe('0.00000');
+      expect(result.montoTotalLinea.toFixedString()).toBe('0.00000');
+    });
+
+    it('impuesto no asumido sin exoneración: ImpuestoNeto = Monto (sin cambio)', () => {
+      // Monto = 1300.00000; sin MontoExoneracion
+      // ImpuestoNeto = 1300.00000; ImpuestoAsumidoEmisorFabrica = 0
+      const result = calcularTotalesLinea('FE', money('10000.00000'), [
+        taxResultConExo('1300.00000', false, undefined),
+      ]);
+      expect(result.impuestoAsumidoEmisorFabrica?.toFixedString()).toBe('0.00000');
+      expect(result.impuestoNeto?.toFixedString()).toBe('1300.00000');
+      expect(result.montoTotalLinea.toFixedString()).toBe('11300.00000');
+    });
+  });
+
+  describe('R-ASU-01 con MontoExoneracion — exoneración parcial en impuesto asumido', () => {
+    it('Monto=1300, MontoExoneracion=500: ImpuestoAsumidoEmisorFabrica = 800', () => {
+      // Pág. 46: ImpuestoAsumidoEmisorFabrica = Monto − MontoExoneracion = 1300 − 500 = 800
+      // ImpuestoNeto = 0 (impuesto asumido no va a ImpuestoNeto)
+      // MontoTotalLinea = SubTotal(0) + ImpuestoNeto(0) = 0
+      const result = calcularTotalesLinea('FE', money('0.00000'), [
+        taxResultConExo('1300.00000', true, '500.00000'),
+      ]);
+      expect(result.impuestoAsumidoEmisorFabrica?.toFixedString()).toBe('800.00000');
+      expect(result.impuestoNeto?.toFixedString()).toBe('0.00000');
+      expect(result.montoTotalLinea.toFixedString()).toBe('0.00000');
+      expect(result.reglas).toContain('R-ASU-01');
+    });
+
+    it('Monto=400, MontoExoneracion=200: ImpuestoAsumidoEmisorFabrica = 200', () => {
+      // ImpuestoAsumidoEmisorFabrica = 400 − 200 = 200.00000
+      const result = calcularTotalesLinea('FE', money('0.00000'), [
+        taxResultConExo('400.00000', true, '200.00000'),
+      ]);
+      expect(result.impuestoAsumidoEmisorFabrica?.toFixedString()).toBe('200.00000');
+    });
+  });
+
+  describe('R-ASU-01 con MontoExoneracion — exoneración total en impuesto asumido', () => {
+    it('Monto=1300, MontoExoneracion=1300: ImpuestoAsumidoEmisorFabrica = 0', () => {
+      // Exoneración total: ImpuestoAsumidoEmisorFabrica = 1300 − 1300 = 0.00000
+      const result = calcularTotalesLinea('FE', money('0.00000'), [
+        taxResultConExo('1300.00000', true, '1300.00000'),
+      ]);
+      expect(result.impuestoAsumidoEmisorFabrica?.toFixedString()).toBe('0.00000');
+      expect(result.impuestoNeto?.toFixedString()).toBe('0.00000');
+    });
+  });
+
+  describe('R-ASU-01 — sin doble resta: impuestos asumidos e ImpuestoNeto son disjuntos', () => {
+    it('asumido con exo + no asumido sin exo: cada campo resta solo su propia exoneración', () => {
+      // Imp[0]: Monto=1300, Exo=500, asumido → ImpuestoAsumidoEmisorFabrica += 800
+      // Imp[1]: Monto=400, sin exo, no asumido → ImpuestoNeto += 400
+      // MontoTotalLinea = SubTotal(10000) + ImpuestoNeto(400) = 10400
+      const result = calcularTotalesLinea('FE', money('10000.00000'), [
+        taxResultConExo('1300.00000', true, '500.00000'),
+        taxResultConExo('400.00000', false, undefined),
+      ]);
+      expect(result.impuestoAsumidoEmisorFabrica?.toFixedString()).toBe('800.00000');
+      expect(result.impuestoNeto?.toFixedString()).toBe('400.00000');
+      expect(result.montoTotalLinea.toFixedString()).toBe('10400.00000');
+    });
+
+    it('asumido con exo + no asumido con exo: cada campo resta solo su propia exoneración', () => {
+      // Imp[0]: Monto=1300, Exo=500, asumido → ImpuestoAsumidoEmisorFabrica += 800
+      // Imp[1]: Monto=400, Exo=200, no asumido → ImpuestoNeto += 200
+      // MontoTotalLinea = SubTotal(10000) + ImpuestoNeto(200) = 10200
+      const result = calcularTotalesLinea('FE', money('10000.00000'), [
+        taxResultConExo('1300.00000', true, '500.00000'),
+        taxResultConExo('400.00000', false, '200.00000'),
+      ]);
+      expect(result.impuestoAsumidoEmisorFabrica?.toFixedString()).toBe('800.00000');
+      expect(result.impuestoNeto?.toFixedString()).toBe('200.00000');
+      expect(result.montoTotalLinea.toFixedString()).toBe('10200.00000');
+    });
+  });
+
+  describe('R-ASU-01 con MontoExoneracion — Condición 4 en FEE y FEC', () => {
+    it('FEE con impuesto asumido con exo: ImpuestoAsumidoEmisorFabrica = undefined (Condición 4)', () => {
+      const result = calcularTotalesLinea('FEE', money('1000.00000'), [
+        taxResultConExo('130.00000', true, '50.00000'),
+      ]);
+      expect(result.impuestoAsumidoEmisorFabrica).toBeUndefined();
+    });
+
+    it('FEC con impuesto asumido con exo: ImpuestoAsumidoEmisorFabrica = undefined (Condición 4)', () => {
+      const result = calcularTotalesLinea('FEC', money('1000.00000'), [
+        taxResultConExo('130.00000', true, '50.00000'),
+      ]);
+      expect(result.impuestoAsumidoEmisorFabrica).toBeUndefined();
     });
   });
 });

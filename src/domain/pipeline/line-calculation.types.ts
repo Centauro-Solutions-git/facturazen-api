@@ -54,6 +54,18 @@ export interface TaxInput {
    * Fundamento: Anexo 1 v4.4, pág. 43 (Notas al pie 10 y 13).
    */
   readonly tipoProductoEspecifico?: 'BEBIDA_SIN_ALCOHOL' | 'JABON_TOCADOR' | null | undefined;
+  /**
+   * Datos de exoneración del impuesto (págs. 44–46).
+   * Solo el campo `tarifaExonerada` es operando de la fórmula R-EXO-01.
+   * Los demás campos son administrativos (XML_ONLY) y se ignoran en el cálculo.
+   * Condición 4 en FEE y REP (pág. 44).
+   */
+  readonly exoneracion?:
+    | {
+        readonly tarifaExonerada: string;
+      }
+    | null
+    | undefined;
 }
 
 /**
@@ -141,6 +153,12 @@ export interface TaxResult {
   readonly codigoTarifaIVA: IvaTariffCode | null;
   /** Monto del impuesto redondeado a 5 decimales (STAGE_5_MONTO_IVA). */
   readonly monto: DecimalMoney;
+  /**
+   * MontoExoneracion calculado por R-EXO-01 (STAGE_6_MONTO_EXONERACION).
+   * Undefined cuando no hay exoneración en este impuesto.
+   * Condición 4 en FEE y REP (pág. 44).
+   */
+  readonly montoExoneracion?: DecimalMoney | undefined;
   /**
    * Indica si este impuesto es asumido por el emisor (regalía/bonificación).
    * Cuando es true, el monto se suma a ImpuestoAsumidoEmisorFabrica y NO a ImpuestoNeto.

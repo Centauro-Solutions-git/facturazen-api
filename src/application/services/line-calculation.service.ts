@@ -75,6 +75,11 @@ export const LineCalculationService = Object.freeze({
                     impuestoUnidad: imp.datosImpuestoEspecifico.impuestoUnidad,
                   }
                 : undefined,
+              // Solo tarifaExonerada es operando de la fórmula R-EXO-01 (pág. 46).
+              // Los demás campos de exoneracion son administrativos (XML_ONLY).
+              exoneracion: imp.exoneracion?.tarifaExonerada
+                ? { tarifaExonerada: imp.exoneracion.tarifaExonerada }
+                : undefined,
             })),
         impuestosREP: esREP ? mapearImpuestosREP(linea.impuestos, linea.numeroLinea) : undefined,
       };

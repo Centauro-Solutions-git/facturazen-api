@@ -162,7 +162,7 @@ El response de `POST /v1/calculos/lineas` devuelve un arreglo de resultados por 
 
 ### 4.3. Ejemplo 1: Response para `FE` (con Exoneración)
 
-En `FE`, `baseImponible` aparece porque el nodo XML es Condición `2` aplicable. `impuestoAsumidoEmisorFabrica` se serializa como `"0.00000"` porque en `FE` es Condición `1` (Obligatorio).
+En `FE`, `baseImponible` aparece porque el nodo XML es Condición `2` aplicable. `impuestoAsumidoEmisorFabrica` se serializa como `"0.00000"` porque en `FE` es Condición `1` (Obligatorio). `montoExoneracion` se incluye en el nodo `impuestos[]` cuando R-EXO-01 aplica.
 
 ```json
 {
@@ -185,25 +185,32 @@ En `FE`, `baseImponible` aparece porque el nodo XML es Condición `2` aplicable.
           "codigo": "01",
           "codigoTarifaIVA": "08",
           "monto": "123500.00000",
+          "montoExoneracion": "47500.00000",
           "esAsumidoPorEmisor": false
         }
       ],
       "impuestoAsumidoEmisorFabrica": "0.00000",
-      "impuestoNeto": "123500.00000",
-      "montoTotalLinea": "1073500.00000",
-      "reglasAplicadas": ["R-LIN-01", "R-DES-01", "R-DES-02", "R-LIN-03", "R-BAS-01", "R-IVA-03", "R-ASU-01", "R-NET-01", "R-TOT-01"]
+      "impuestoNeto": "76000.00000",
+      "montoTotalLinea": "1026000.00000",
+      "reglasAplicadas": ["R-LIN-01", "R-DES-01", "R-DES-02", "R-LIN-03", "R-BAS-01", "R-IVA-03", "R-EXO-01", "R-ASU-01", "R-NET-01", "R-TOT-01"]
     }
   ]
 }
 ```
 
-> **Nota sobre la exoneración:** Los campos de la exoneración (`tipoDocumentoEX1`, `numeroDocumento`, `articulo`, `inciso`, `nombreInstitucion`, `fechaEmisionEX`) son XML_ONLY y no se devuelven en el response de la calculadora. La reducción de tarifa neta por exoneración (`R-EXO-01`) está pendiente de implementación en el Incremento 3.2. En el Incremento actual, el IVA se calcula sobre la tarifa completa: `BaseImponible × (Tarifa / 100) = 950000 × 0.13 = 123500.00000`.
+> **Cálculo verificado (R-EXO-01, Incremento 3.2B):**
+> - `Monto IVA = 950000 × 0.13 = 123500.00000`
+> - `MontoExoneracion = 950000 × (5/100) = 47500.00000`
+> - `ImpuestoNeto = 123500 − 47500 = 76000.00000`
+> - `MontoTotalLinea = 950000 + 76000 = 1026000.00000`
+>
+> Los campos administrativos de la exoneración (`tipoDocumentoEX1`, `numeroDocumento`, `articulo`, `inciso`, `nombreInstitucion`, `fechaEmisionEX`) son XML_ONLY y no se devuelven en el response de la calculadora.
 
 ### 4.4. Ejemplo 2: Response para `FEE` (Factura Electrónica de Exportación)
 
 En `FEE`, `baseImponible`, `factorCalculoIVA`, `exoneracion` e `impuestoAsumidoEmisorFabrica` son Condición `4` (Inexistente) según el Anexo 1 (págs. 37, 39, 44–46). Se omiten completamente.
 
-> ⚠️ **Limitación del Incremento actual:** `FEE` con impuesto `codigo = "01"` lanza `DomainError` porque `BaseImponible` es Condición `4` en `FEE` y la fórmula `BaseImponible × (Tarifa/100)` no puede ejecutarse (pág. 37). Este escenario se habilita en el Incremento 3.2. El ejemplo siguiente corresponde a `FEE` **sin impuestos**, que sí está implementado:
+> **Estado del Incremento 3.2B:** `FEE` con `codigoTarifaIVA` en `{"01", "11"}` (tarifa 0%) retorna `Monto = 0.00000` (R-IVA-FEE-01 VERIFICADA). `FEE` con tarifa positiva está bloqueado (AMB-FEE-01). `ImpuestoNeto` es Condición `4` en `FEE` y se omite del response. El ejemplo siguiente corresponde a `FEE` con IVA exento (`codigoTarifaIVA = "10"`):
 
 ```json
 {
@@ -214,10 +221,16 @@ En `FEE`, `baseImponible`, `factorCalculoIVA`, `exoneracion` e `impuestoAsumidoE
       "numeroLinea": 1,
       "montoTotal": "50000.00000",
       "subTotal": "50000.00000",
-      "impuestos": [],
-      "impuestoNeto": "0.00000",
+      "impuestos": [
+        {
+          "codigo": "01",
+          "codigoTarifaIVA": "10",
+          "monto": "0.00000",
+          "esAsumidoPorEmisor": false
+        }
+      ],
       "montoTotalLinea": "50000.00000",
-      "reglasAplicadas": ["R-LIN-01", "R-LIN-03", "R-NET-01", "R-TOT-01"]
+      "reglasAplicadas": ["R-LIN-01", "R-LIN-03", "R-IVA-04", "R-TOT-01"]
     }
   ]
 }
@@ -411,7 +424,7 @@ Los siguientes escenarios están planificados pero **no implementados** en el es
 | :--- | :--- | :--- |
 | R-IVA-07: IVA Especial (código `"07"`) | 3.2 | Pendiente de autorización |
 | R-IVA-08: Bienes Usados (código `"08"`) | 3.2 | Pendiente de autorización |
-| R-EXO-01: Exoneración verificada IVA `"01"` estándar | 3.2 | Pendiente de autorización |
+| R-EXO-01: Exoneración verificada IVA `"01"` estándar | 3.2B | **Implementado** |
 | R-IVA-02: Resolución de tarifa por `codigoCABYS` (fallback) | Futuro | `INFERIDA` — aprobada, no activa |
 | `POST /v1/calculos/comprobante` (Fase 2) | Fase 2 | Propuesto |
 

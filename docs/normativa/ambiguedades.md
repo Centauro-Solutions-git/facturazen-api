@@ -152,6 +152,30 @@ Cada regla o decisión tributaria del proyecto se clasifica en uno de cuatro est
 
 ---
 
+### `AMB-FEE-01` — Base de Cálculo del IVA en Factura Electrónica de Exportación (`FEE`) con Tarifa Positiva
+- **Estado:** `INFERIDA` (bloqueada para producción).
+- **Referencias normativas exactas:**
+  - **Anexo 1, pág. 37, `> > BaseImponible`:** Condición `4` (Inexistente) en `FEE`. El campo no existe en el XML del comprobante.
+  - **Anexo 1, pág. 42, `> > > Monto` (`Decimal 18,5`):** *"Cálculo del IVA: Se obtiene de la multiplicación del campo 'tarifa del impuesto' por 'Base Imponible'."* Condición `1` (Obligatorio) en `FEE`.
+  - **Anexo 1, pág. 42, excepción explícita para REP:** *"En el Recibo Electrónico de Pago, se obtiene de la multiplicación del campo 'tarifa del impuesto' por 'Subtotal'."*
+  - **Anexo 1, pág. 47, `> > ImpuestoNeto`:** Condición `4` (Inexistente) en `FEE`.
+  - **Anexo 1, pág. 47, `> > MontoTotalLinea`:** *"Es la sumatoria de los campos 'Subtotal' e 'Impuesto Neto'."* Condición `1` en `FEE`.
+- **Análisis del vacío normativo:**
+  - La fórmula general del IVA (pág. 42) usa `BaseImponible` como base. En `FEE`, `BaseImponible` es Condición 4 (no existe). La pág. 42 establece una excepción explícita únicamente para `REP` (`Monto = Tarifa × SubTotal`). No existe ninguna excepción explícita para `FEE`.
+  - La analogía con `REP` (usar `SubTotal` como base en `FEE`) es una inferencia lógica pero no está respaldada por texto normativo directo. Clasificarla como `VERIFICADA` implicaría afirmar que el Anexo 1 v4.4 establece explícitamente esa fórmula, lo cual no es cierto.
+  - Adicionalmente, `ImpuestoNeto` es Condición 4 en `FEE` y `MontoTotalLinea = SubTotal + ImpuestoNeto`. El `Monto` del IVA calculado en `FEE` no fluye a `ImpuestoNeto` ni a `MontoTotalLinea`. Esto es consistente con la naturaleza de las exportaciones (exentas de IVA en destino), pero el Anexo 1 no explica explícitamente cómo se calcula el `Monto` cuando la tarifa es positiva.
+- **Casos no afectados por esta ambigüedad:**
+  - `CodigoTarifaIVA = "10"` (Tarifa Exenta): `Monto = 0` por `R-IVA-04` — **`VERIFICADA`** (pág. 42 lo establece explícitamente).
+  - `CodigoTarifaIVA ∈ {"01", "11"}` (tarifa `0.00`): `Monto = 0` — **`VERIFICADA`** (el resultado es matemáticamente trivial e independiente de la base: `0 × cualquier_base = 0`).
+- **Información normativa adicional requerida:**
+  - Confirmar con el Ministerio de Hacienda o mediante un comprobante `FEE` real aceptado con `Codigo = "01"` y tarifa positiva si la base de cálculo es `SubTotal`, `MontoTotal`, u otro valor.
+  - Verificar si el XSD oficial v4.4 para `facturaElectronicaExportacion.xsd` incluye algún comentario o restricción sobre el campo `Monto` del impuesto en `FEE`.
+- **Comportamiento del sistema mientras esté `INFERIDA`:**
+  - `CodigoTarifaIVA` con tarifa positiva en `FEE` retorna `422 NORMATIVE_RULE_PENDING_VALIDATION` (`ambiguedadId: "AMB-FEE-01"`).
+  - `CodigoTarifaIVA = "10"` (Exenta) y `CodigoTarifaIVA ∈ {"01", "11"}` (tarifa 0%) continúan funcionando normalmente.
+
+---
+
 ### `AMB-07` — Alcance de `R-IVA-05`: ¿El descuento `"01"`/`"03"` debe cubrir el 100% de `MontoTotal`?
 - **Estado:** `PENDIENTE`.
 - **Referencias normativas exactas:**

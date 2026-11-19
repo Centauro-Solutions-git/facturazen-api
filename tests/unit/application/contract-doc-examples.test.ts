@@ -59,16 +59,20 @@ describe('Documentación — Ejemplos de contrato-api.md', () => {
       // MontoTotal = 2 × 500000 = 1000000
       // SubTotal = 1000000 − 50000 = 950000
       // BaseImponible = 950000
-      // Monto IVA = 950000 × 0.13 = 123500 (R-IVA-03; reducción por exoneración pendiente Incremento 3.2)
-      // MontoTotalLinea = 950000 + 123500 = 1073500
+      // Monto IVA = 950000 × 0.13 = 123500 (R-IVA-03)
+      // MontoExoneracion = 950000 × (5/100) = 47500 (R-EXO-01)
+      // ImpuestoNeto = 123500 − 47500 = 76000 (R-NET-01)
+      // MontoTotalLinea = 950000 + 76000 = 1026000
       const result = LineCalculationService.calcularLineas(requestFE);
       const linea = result[0];
       expect(linea?.montoTotal.toFixedString()).toBe('1000000.00000');
       expect(linea?.subTotal.toFixedString()).toBe('950000.00000');
       expect(linea?.baseImponible?.toFixedString()).toBe('950000.00000');
       expect(linea?.impuestos[0]?.monto.toFixedString()).toBe('123500.00000');
-      expect(linea?.impuestoNeto?.toFixedString()).toBe('123500.00000');
-      expect(linea?.montoTotalLinea.toFixedString()).toBe('1073500.00000');
+      expect(linea?.impuestos[0]?.montoExoneracion?.toFixedString()).toBe('47500.00000');
+      expect(linea?.impuestoNeto?.toFixedString()).toBe('76000.00000');
+      expect(linea?.montoTotalLinea.toFixedString()).toBe('1026000.00000');
+      expect(linea?.reglasAplicadas).toContain('R-EXO-01');
     });
   });
 
@@ -93,11 +97,19 @@ describe('Documentación — Ejemplos de contrato-api.md', () => {
       expect(() => parseAndValidateDocumentContext(requestFEE)).not.toThrow();
     });
 
-    it('FEE con IVA exento: bloqueado en Incremento actual (IVA en FEE pendiente Incremento 3.2)', () => {
-      // FEE con codigo="01" y codigoTarifaIVA="10" lanza DomainError en el Incremento actual.
-      // BaseImponible es Condición 4 en FEE (pág. 37); la fórmula BaseImponible × (Tarifa/100)
-      // no puede ejecutarse. Este escenario se habilitará en el Incremento 3.2.
-      expect(() => LineCalculationService.calcularLineas(requestFEE)).toThrow();
+    it('FEE IVA exento (codigoTarifaIVA 10): Monto=0, baseImponible ausente (R-IVA-04)', () => {
+      // R-IVA-04: tarifa exenta → Monto = 0 (pág. 42, explícitamente documentado)
+      // MontoTotalLinea = SubTotal = 50000 (ImpuestoNeto es Condición 4 en FEE)
+      const result = LineCalculationService.calcularLineas(requestFEE);
+      const linea = result[0];
+      expect(linea?.montoTotal.toFixedString()).toBe('50000.00000');
+      expect(linea?.subTotal.toFixedString()).toBe('50000.00000');
+      expect(linea?.baseImponible).toBeUndefined();
+      expect(linea?.impuestos[0]?.monto.toFixedString()).toBe('0.00000');
+      expect(linea?.impuestos[0]?.codigoTarifaIVA).toBe('10');
+      expect(linea?.impuestoNeto).toBeUndefined();
+      expect(linea?.montoTotalLinea.toFixedString()).toBe('50000.00000');
+      expect(linea?.impuestoAsumidoEmisorFabrica).toBeUndefined();
     });
 
     it('FEE sin impuestos: MontoTotal=50000, MontoTotalLinea=50000', () => {

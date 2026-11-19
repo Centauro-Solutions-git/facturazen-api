@@ -28,7 +28,9 @@ const IMPUESTO_NETO_INEXISTENTE_DOCS: readonly DocumentType[] = ['FEE'];
  * Etapa 5 del pipeline de línea: totales finales de la línea.
  *
  * R-ASU-01 (ImpuestoAsumidoEmisorFabrica):
- *   Suma de Montoⱼ para impuestos donde esAsumidoPorEmisor = true.
+ *   Suma de (Montoⱼ − MontoExoneracionⱼ) para impuestos donde esAsumidoPorEmisor = true.
+ *   Fundamento literal (pág. 46): "en caso de aplicarse una exoneración se calculará como
+ *   la resta entre el Monto del Impuesto menos el Monto Exonerado".
  *   - Condición 4 (Inexistente) en FEE, FEC y REP → undefined.
  *   - Condición 1 (Obligatorio) en FE y TE → "0.00000" si no hay impuestos asumidos.
  *   - Condición 2 (Condicional) en NC y ND → undefined si no hay impuestos asumidos.
@@ -60,9 +62,15 @@ export function calcularTotalesLinea(
   let impuestoAsumidoEmisorFabrica: DecimalMoney | undefined;
 
   if (!IMPUESTO_ASUMIDO_INEXISTENTE_DOCS.includes(tipoDocumento)) {
+    // R-ASU-01: ImpuestoAsumidoEmisorFabrica = Σ(Monto_j − MontoExoneracion_j)
+    // Fundamento: pág. 46 — "en caso de aplicarse una exoneración se calculará como
+    // la resta entre el Monto del Impuesto menos el Monto Exonerado".
     const sumaAsumidosRaw = taxResults
       .filter((t) => t.esAsumidoPorEmisor)
-      .reduce((acc, t) => acc.plus(t.monto.toRawDecimal()), new FiscalDecimal(0));
+      .reduce((acc, t) => {
+        const exo = t.montoExoneracion?.toRawDecimal() ?? new FiscalDecimal(0);
+        return acc.plus(t.monto.toRawDecimal()).minus(exo);
+      }, new FiscalDecimal(0));
 
     const hayAsumidos = taxResults.some((t) => t.esAsumidoPorEmisor);
 
@@ -84,9 +92,14 @@ export function calcularTotalesLinea(
   let impuestoNeto: DecimalMoney | undefined;
 
   if (!IMPUESTO_NETO_INEXISTENTE_DOCS.includes(tipoDocumento)) {
+    // ImpuestoNeto = Σ(Monto_i - MontoExoneracion_i) para impuestos no asumidos por el emisor
+    // Fundamento: pág. 47 — "Monto del Impuesto menos Monto del Impuesto Exonerado"
     const sumaNetosRaw = taxResults
       .filter((t) => !t.esAsumidoPorEmisor)
-      .reduce((acc, t) => acc.plus(t.monto.toRawDecimal()), new FiscalDecimal(0));
+      .reduce((acc, t) => {
+        const exo = t.montoExoneracion?.toRawDecimal() ?? new FiscalDecimal(0);
+        return acc.plus(t.monto.toRawDecimal()).minus(exo);
+      }, new FiscalDecimal(0));
 
     impuestoNeto = DecimalMoney.fromCheckpoint(sumaNetosRaw, 'STAGE_6_IMPUESTO_NETO');
     reglas.push('R-NET-01');

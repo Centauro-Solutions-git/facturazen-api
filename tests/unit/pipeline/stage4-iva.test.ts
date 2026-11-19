@@ -324,20 +324,54 @@ describe('Etapa 4 — calcularIVA', () => {
     });
   });
 
-  describe('T5 — FEE con impuesto: rechazado explícitamente', () => {
-    it('FEE con impuesto IVA lanza error (BaseImponible Condición 4 en FEE)', () => {
+  describe('T5 — FEE con impuesto: R-IVA-FEE-01 y AMB-FEE-01', () => {
+    it('FEE con IVA 13% (tarifa positiva): bloqueado — AMB-FEE-01 (INFERIDA)', () => {
+      // Pág. 42: fórmula general Monto = Tarifa × BaseImponible.
+      // Excepción explícita solo para REP. No existe excepción para FEE con tarifa positiva.
       expect(() =>
         calcularIVA(
           'FEE',
           1,
           [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
           null,
-          undefined, // baseImponible = undefined en FEE
+          undefined,
           money('1000.00000'),
           money('1000.00000'),
           [],
         ),
       ).toThrow(DomainError);
+    });
+
+    it('FEE con IVA codigoTarifaIVA 01 (0%): Monto = 0 — R-IVA-FEE-01 (VERIFICADA)', () => {
+      // 0 × cualquier_base = 0 — trivialmente verificado
+      const result = calcularIVA(
+        'FEE',
+        1,
+        [{ codigo: '01', codigoTarifaIVA: '01', tarifa: '0.00' }],
+        null,
+        undefined,
+        money('1000.00000'),
+        money('1000.00000'),
+        [],
+      );
+      expect(result.taxResults).toHaveLength(1);
+      expect(result.taxResults[0]?.monto.toFixedString()).toBe('0.00000');
+      expect(result.reglas).toContain('R-IVA-FEE-01');
+    });
+
+    it('FEE con IVA codigoTarifaIVA 11 (0% sin crédito): Monto = 0 — R-IVA-FEE-01 (VERIFICADA)', () => {
+      const result = calcularIVA(
+        'FEE',
+        1,
+        [{ codigo: '01', codigoTarifaIVA: '11', tarifa: '0.00' }],
+        null,
+        undefined,
+        money('1000.00000'),
+        money('1000.00000'),
+        [],
+      );
+      expect(result.taxResults[0]?.monto.toFixedString()).toBe('0.00000');
+      expect(result.reglas).toContain('R-IVA-FEE-01');
     });
 
     it('FEE sin impuesto: retorna array vacío (sin error)', () => {

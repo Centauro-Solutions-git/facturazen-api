@@ -24,5 +24,6 @@ export interface NormativeReference {
   /** Estado de verificación normativa. */
   readonly status: NormativeStatus;
   /** Identificador de ambigüedad asociada en docs/normativa/ambiguedades.md, si aplica. */
-  readonly ambiguityId?: 'AMB-01' | 'AMB-02' | 'AMB-03' | 'AMB-04' | 'AMB-05' | 'AMB-06' | 'AMB-07';
+  readonly ambiguityId?:
+    'AMB-01' | 'AMB-02' | 'AMB-03' | 'AMB-04' | 'AMB-05' | 'AMB-06' | 'AMB-07' | 'AMB-FEE-01';
 }

@@ -164,7 +164,9 @@ describe('calcularLinea — Pipeline de dominio (interno)', () => {
       expect(result.montoTotalLinea.toFixedString()).toBe('1000.00000');
     });
 
-    it('FEE con impuesto IVA lanza error (BaseImponible Condición 4)', () => {
+    it('FEE con IVA 13% (tarifa positiva): bloqueado — AMB-FEE-01 (INFERIDA)', () => {
+      // Pág. 42: fórmula general Monto = Tarifa × BaseImponible.
+      // Excepción explícita solo para REP. No existe excepción para FEE con tarifa positiva.
       const input: LineCalculationInput = {
         tipoDocumento: 'FEE',
         numeroLinea: 1,
@@ -173,6 +175,26 @@ describe('calcularLinea — Pipeline de dominio (interno)', () => {
         impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
       };
       expect(() => calcularLinea(input)).toThrow(DomainError);
+    });
+
+    it('FEE con IVA codigoTarifaIVA 01 (0%): Monto = 0 — R-IVA-FEE-01 (VERIFICADA)', () => {
+      // 0 × cualquier_base = 0 — trivialmente verificado
+      // ImpuestoNeto e ImpuestoAsumidoEmisorFabrica son Condición 4 en FEE
+      // MontoTotalLinea = SubTotal = 1000 (R-TOT-01)
+      const input: LineCalculationInput = {
+        tipoDocumento: 'FEE',
+        numeroLinea: 1,
+        cantidad: '1.000',
+        precioUnitario: '1000.00000',
+        impuestos: [{ codigo: '01', codigoTarifaIVA: '01', tarifa: '0.00' }],
+      };
+      const result = calcularLinea(input);
+      expect(result.baseImponible).toBeUndefined();
+      expect(result.impuestos[0]?.monto.toFixedString()).toBe('0.00000');
+      expect(result.impuestoNeto).toBeUndefined();
+      expect(result.impuestoAsumidoEmisorFabrica).toBeUndefined();
+      expect(result.montoTotalLinea.toFixedString()).toBe('1000.00000');
+      expect(result.reglasAplicadas).toContain('R-IVA-FEE-01');
     });
   });
 

@@ -1,12 +1,121 @@
 # Estado del Proyecto — `facturazen-api` (Factura Zen 3.0)
 
-- **Fase Actual:** Incremento 3.1 — Correción y Consolidación de Impuestos Específicos
+- **Fase Actual:** Incremento 3.2B — Exoneraciones de IVA General (R-EXO-01)
 - **Última Actualización:** 2026-11-19
-- **Estado de Ejecución:** Correcciones normativas aplicadas. Fórmulas verificadas contra págs. 37, 40–44. 329 pruebas, 100% pass. Listo para revisión y autorización del Incremento 3.2.
+- **Estado de Ejecución:** R-EXO-01 implementada para IVA General (código 01) estándar en FE, FEC, TE, NC, ND. 398 pruebas, 100% pass. Listo para revisión.
 
 ---
 
-## 1. Correcciones del Incremento 3.1 (Auditoría de Fórmulas)
+## 1. Incremento 3.2B — Exoneraciones de IVA General (R-EXO-01)
+
+### Evidencia normativa
+
+| Página | Campo | Condición | Texto literal |
+| :--- | :--- | :--- | :--- |
+| 44 | `Exoneracion` | FE=2, **FEE=4**, FEC=2, TE=2, NC=2, ND=2, **REP=4** | Condición obligatoria cuando la venta tenga alguna exoneración |
+| 46 | `MontoExoneracion` | FE=1, **FEE=4**, FEC=1, TE=1, NC=1, ND=1, **REP=4** | *"Dicho monto se obtiene de la multiplicación del campo 'Tarifa exonerada' por el campo 'Subtotal' o base imponible en caso de contar con esta. [...] el mismo no podrá ser superior al campo 'monto del impuesto'."* |
+| 47 | `ImpuestoNeto` | FE=1, **FEE=4**, FEC=1, TE=1, NC=1, ND=1, REP=1 | *"Este monto se obtiene al restar el campo 'Monto del Impuesto' menos 'Monto del Impuesto Exonerado' [...] cuando corresponda."* |
+
+### Fórmulas implementadas
+
+| Regla | Fórmula | Referencia |
+| :--- | :--- | :--- |
+| R-EXO-01 | `MontoExoneracion = round₅(BaseImponible × (TarifaExonerada / 100))` | Pág. 46 |
+| R-EXO-01 (restricción) | `MontoExoneracion ≤ Monto` | Pág. 46 |
+| R-NET-01 (actualizado) | `ImpuestoNeto = Σ(Monto_i − MontoExoneracion_i)` para impuestos no asumidos | Pág. 47 |
+
+### Archivos modificados
+
+| Archivo | Cambio |
+| :--- | :--- |
+| `src/domain/pipeline/line-calculation.types.ts` | `TaxResult` extendido con `montoExoneracion?: DecimalMoney`. `TaxInput` extendido con `exoneracion?: { tarifaExonerada: string }`. |
+| `src/domain/pipeline/stages/stage6-exoneracion.ts` | **Nuevo** — `calcularExoneraciones()`: R-EXO-01 pura. |
+| `src/domain/pipeline/stages/stage5-totales.ts` | R-NET-01 actualizado: resta `montoExoneracion` de cada impuesto al calcular `ImpuestoNeto`. |
+| `src/domain/pipeline/line-calculator.ts` | Etapa 6 integrada entre IVA y totales. |
+| `src/application/services/line-calculation.service.ts` | Mapeo de `exoneracion.tarifaExonerada` al pipeline. |
+| `tests/unit/application/exoneracion.test.ts` | **Nuevo** — 22 pruebas de integración (11 suites). |
+| `tests/unit/pipeline/stage6-exoneracion.test.ts` | **Nuevo** — 4 pruebas unitarias de `calcularExoneraciones`. |
+| `tests/unit/application/contract-doc-examples.test.ts` | Test Sección 3.1 actualizado con valores correctos post-R-EXO-01. |
+
+### Escenarios bloqueados (sin cambio)
+
+| Escenario | Razón |
+| :--- | :--- |
+| Exoneración en regalías/bonificaciones (AMB-05 Escenario 4) | `NormativeGuard` bloquea antes del pipeline |
+| Exoneración en bienes usados código 08 (AMB-05 Escenario 3) | `NormativeGuard` bloquea antes del pipeline |
+| Exoneración en impuestos específicos (AMB-05 Escenario 5) | `NormativeGuard` bloquea antes del pipeline |
+| Exoneración en FEE (Condición 4, pág. 44) | `validateDocumentConditions` bloquea |
+| Exoneración en REP (Condición 4, pág. 44) | `validateDocumentConditions` bloquea |
+| IVA especial código 07 con exoneración | No implementado (fuera del alcance del Incremento 3.2B) |
+
+---
+
+## 2. Verificación de Calidad (Incremento 3.2B)
+
+- **Build (`npm run build`):** Exitoso (`0` errores).
+- **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
+- **Lint (`npm run lint`):** Exitoso (`0` errores).
+- **Formato (`npm run format:check`):** Exitoso.
+- **Pruebas y Cobertura (`npm run test:coverage`):** `19` suites, `398` pruebas (`100%` pass), **97.74% Stmts, 94.64% Branch, 100% Funcs, 98.74% Lines**.
+
+---
+
+## 3. Verificación Normativa Final del Incremento 3.2A (IVA en FEE)
+
+### Evidencia normativa consultada
+
+Se descargó y analizó directamente el PDF oficial del Ministerio de Hacienda (`ANEXOS_Y_ESTRUCTURAS_V4.4.pdf`). Páginas relevantes:
+
+| Página | Campo | Condición FEE | Texto literal relevante |
+| :--- | :--- | :--- | :--- |
+| 37 | `BaseImponible` | **4** (Inexistente) | — |
+| 42 | `Monto` (IVA) | **1** (Obligatorio) | *"Cálculo del IVA: Se obtiene de la multiplicación del campo 'tarifa del impuesto' por 'Base Imponible'."* |
+| 42 | `Monto` — excepción REP | — | *"En el Recibo Electrónico de Pago, se obtiene de la multiplicación del campo 'tarifa del impuesto' por 'Subtotal'."* |
+| 47 | `ImpuestoNeto` | **4** (Inexistente) | — |
+| 47 | `MontoTotalLinea` | **1** (Obligatorio) | *"Es la sumatoria de los campos 'Subtotal' e 'Impuesto Neto'."* |
+
+### Hallazgo normativo
+
+La pág. 42 establece la fórmula general `Monto = Tarifa × BaseImponible` y una excepción explícita únicamente para REP (`Monto = Tarifa × SubTotal`). **No existe ninguna excepción explícita para FEE.** La fórmula `SubTotal × (Tarifa/100)` implementada en el Incremento 3.2A fue deducida por analogía con REP. Esa analogía no constituye evidencia normativa suficiente.
+
+### Reclasificación aplicada
+
+| Escenario | Clasificación anterior | Clasificación correcta | Acción |
+| :--- | :--- | :--- | :--- |
+| FEE + IVA tarifa positiva (02, 03, 04, 08) | `VERIFICADA` | `INFERIDA` (AMB-FEE-01) | **Bloqueado** con `422 NORMATIVE_RULE_PENDING_VALIDATION` |
+| FEE + IVA tarifa 0% (codigoTarifaIVA 01, 11) | `VERIFICADA` | `VERIFICADA` | Sin cambio — `0 × cualquier_base = 0` es trivialmente correcto |
+| FEE + IVA exento (codigoTarifaIVA 10) | `VERIFICADA` | `VERIFICADA` | Sin cambio — pág. 42 lo establece explícitamente |
+
+### Tarea 3 — MontoTotalLinea en FEE
+
+`Monto` del IVA es Condición 1 en FEE (el campo existe en el XML del nodo `Impuesto`). `ImpuestoNeto` es Condición 4 (no existe en el XML). La fórmula `MontoTotalLinea = SubTotal + ImpuestoNeto` (pág. 47) se reduce a `MontoTotalLinea = SubTotal` cuando `ImpuestoNeto` es Condición 4. El `Monto` calculado del IVA en FEE no fluye a `ImpuestoNeto` ni a `MontoTotalLinea`. La implementación de `stage5-totales.ts` ya era correcta; no se requirió ningún cambio.
+
+### Archivos modificados
+
+| Archivo | Cambio |
+| :--- | :--- |
+| `src/domain/pipeline/stages/stage4-iva.ts` | Bloque FEE reemplazado: tarifa positiva lanza `DomainError(NORMATIVE_RULE_PENDING_VALIDATION, AMB-FEE-01)`; tarifa 0% retorna `Monto = 0` (R-IVA-FEE-01). JSDoc actualizado. |
+| `src/domain/types/normative-status.ts` | `ambiguityId` extendido con `'AMB-FEE-01'`. |
+| `docs/normativa/matriz-reglas.md` | R-IVA-FEE-01 actualizada: VERIFICADA solo para tarifa 0%. AMB-FEE-01 agregada: INFERIDA, bloqueada para tarifa positiva. |
+| `docs/normativa/ambiguedades.md` | Sección AMB-FEE-01 agregada con evidencia normativa, análisis del vacío y comportamiento del sistema. |
+| `tests/unit/application/fee-iva.test.ts` | Reescrito: tarifas positivas verifican bloqueo (`DomainError`); tarifa 0% y exenta verifican `Monto = 0`. |
+| `tests/unit/pipeline/stage4-iva.test.ts` | T5 actualizado: tarifa positiva bloqueada; tarifa 0% (codigoTarifaIVA 01 y 11) verificada. |
+| `tests/unit/pipeline/line-calculator.test.ts` | Test FEE actualizado: tarifa positiva bloqueada; tarifa 0% verificada. |
+| `tests/unit/application/contract-doc-examples.test.ts` | Comentario del test FEE actualizado (R-IVA-04, no R-IVA-FEE-01). |
+
+---
+
+## 2. Verificación de Calidad (Incremento 3.2A — Verificación Normativa Final)
+
+- **Build (`npm run build`):** Exitoso (`0` errores).
+- **Typecheck (`npm run typecheck`):** Exitoso (`0` errores).
+- **Lint (`npm run lint`):** Exitoso (`0` errores).
+- **Formato (`npm run format:check`):** Exitoso.
+- **Pruebas y Cobertura (`npm run test:coverage`):** `17` suites, `372` pruebas (`100%` pass), **97.79% Stmts, 93.67% Branch, 100% Funcs, 97.63% Lines**.
+
+---
+
+## 3. Correcciones del Incremento 3.1 (Auditoría de Fórmulas)
 
 ### Discrepancias encontradas y causa raíz
 

@@ -210,10 +210,21 @@ function calcularIVAParaREP(
  *   TaxInputREP los requiere para ejecutar la fórmula.
  *   Fundamento: Anexo 1 v4.4, pág. 37 y 42.
  *
- * FEE con impuesto: RECHAZADO explícitamente.
- *   BaseImponible es Condición 4 en FEE (pág. 37). Sin BaseImponible no es posible
- *   aplicar la fórmula BaseImponible × Tarifa. El escenario FEE con impuesto IVA
- *   no está suficientemente definido en el Incremento 2.
+ * R-IVA-FEE-01 (IVA en FEE, Codigo = "01", tarifa = 0):
+ *   Monto₀₁ = 0.00000
+ *   Aplica cuando CodigoTarifaIVA ∈ {"01", "11"} (tarifa 0%) o CodigoTarifaIVA = "10" (Exenta).
+ *   El resultado es matemáticamente trivial (0 × cualquier_base = 0) e independiente
+ *   de la base de cálculo. VERIFICADA.
+ *   Fundamento: Anexo 1 v4.4, págs. 37 y 42.
+ *
+ * AMB-FEE-01 (IVA en FEE con tarifa positiva — INFERIDA, BLOQUEADA):
+ *   La pág. 42 establece la fórmula general: Monto = Tarifa × BaseImponible.
+ *   La excepción explícita para REP (Monto = Tarifa × SubTotal) no se extiende a FEE.
+ *   No existe disposición oficial que establezca la base de cálculo del IVA en FEE
+ *   cuando la tarifa es positiva. La analogía con REP es una inferencia sin respaldo
+ *   normativo directo. Bloqueado con NORMATIVE_RULE_PENDING_VALIDATION hasta
+ *   confirmación oficial del Ministerio de Hacienda.
+ *   Fundamento: Anexo 1 v4.4, pág. 42 (ausencia de excepción explícita para FEE).
  *
  * R-IVA-TARIFA-01 (Consistencia de tarifa):
  *   Cuando se provee `tarifa`, debe coincidir con el porcentaje oficial de CodigoTarifaIVA
@@ -248,31 +259,6 @@ export function calcularIVA(
       return { taxResults: [], reglas: [] };
     }
     return calcularIVAParaREP(numeroLinea, impuestosREP, subTotal);
-  }
-
-  // FEE con impuesto: rechazado explícitamente
-  if (tipoDocumento === 'FEE' && impuestos && impuestos.length > 0) {
-    throw new DomainError(
-      'NORMATIVE_RULE_PENDING_VALIDATION',
-      `Línea ${numeroLinea}: FEE con impuesto IVA no está soportado en el Incremento 2. BaseImponible es Condición 4 (Inexistente) en FEE (pág. 37), por lo que la fórmula BaseImponible × (Tarifa/100) no puede ejecutarse.`,
-      [
-        {
-          numeroLinea,
-          campo: 'impuestos',
-          regla: 'FEE_IVA_NO_SOPORTADO_INCREMENTO_2',
-          descripcion:
-            'FEE con impuesto IVA rechazado: BaseImponible es Condición 4 en FEE (pág. 37).',
-          estadoNormativo: 'PENDIENTE',
-          referenciaNormativa: {
-            document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
-            pages: [37, 42],
-            sectionOrNote:
-              'Sección 4.2 — BaseImponible Condición 4 en FEE (pág. 37); Monto IVA = BaseImponible × Tarifa (pág. 42)',
-            status: 'PENDIENTE',
-          },
-        },
-      ],
-    );
   }
 
   if (!impuestos || impuestos.length === 0) {
@@ -387,7 +373,47 @@ export function calcularIVA(
       continue;
     }
 
-    // R-IVA-03: IVA estándar → base = BaseImponible
+    // AMB-FEE-01: FEE con tarifa positiva — INFERIDA, bloqueada.
+    // La pág. 42 no establece excepción explícita para FEE (solo para REP).
+    // CodigoTarifaIVA "10" ya fue manejado por R-IVA-04 arriba.
+    // CodigoTarifaIVA "01" y "11" tienen tarifa 0.00 → Monto = 0 (trivial, VERIFICADA).
+    // Cualquier tarifa positiva en FEE carece de base de cálculo normativa explícita.
+    if (tipoDocumento === 'FEE') {
+      const tarifaDecimal = new FiscalDecimal(tariffEntry.percentageRate);
+      if (!tarifaDecimal.isZero()) {
+        throw new DomainError(
+          'NORMATIVE_RULE_PENDING_VALIDATION',
+          `Línea ${numeroLinea}: IVA con tarifa positiva en FEE no tiene base de cálculo normativa explícita (AMB-FEE-01). La pág. 42 del Anexo 1 v4.4 establece la fórmula general Monto = Tarifa × BaseImponible; la excepción explícita para REP (Monto = Tarifa × SubTotal) no se extiende a FEE. Bloqueado hasta confirmación oficial del Ministerio de Hacienda.`,
+          [
+            {
+              numeroLinea,
+              campo: `impuestos[${i}].codigoTarifaIVA`,
+              regla: 'AMB-FEE-01',
+              descripcion: `CodigoTarifaIVA '${imp.codigoTarifaIVA}' (tarifa ${tariffEntry.percentageRate}%) en FEE: base de cálculo no definida explícitamente en el Anexo 1 v4.4.`,
+              estadoNormativo: 'INFERIDA',
+              referenciaNormativa: {
+                document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
+                pages: [37, 42],
+                sectionOrNote:
+                  'Pág. 42: fórmula general Monto = Tarifa × BaseImponible; excepción REP explícita; sin excepción explícita para FEE',
+                status: 'INFERIDA',
+                ambiguityId: 'AMB-FEE-01',
+              },
+            },
+          ],
+        );
+      }
+      // Tarifa 0% (codigoTarifaIVA "01" o "11"): Monto = 0 (trivialmente verificado)
+      taxResults.push({
+        codigo: '01',
+        codigoTarifaIVA: imp.codigoTarifaIVA,
+        monto: DecimalMoney.ZERO,
+        esAsumidoPorEmisor: false,
+      });
+      reglas.add('R-IVA-FEE-01');
+      continue;
+    }
+
     if (baseImponible === undefined) {
       throw new DomainError(
         'MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE',

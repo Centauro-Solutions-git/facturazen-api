@@ -5,6 +5,7 @@ import { calcularDescuentosYSubTotal } from './stages/stage2-descuentos.js';
 import { calcularBaseImponible } from './stages/stage3-base-imponible.js';
 import { calcularImpuestosEspecificos } from './stages/stage3-impuestos-especificos.js';
 import { calcularIVA } from './stages/stage4-iva.js';
+import { calcularExoneraciones } from './stages/stage6-exoneracion.js';
 import { calcularTotalesLinea } from './stages/stage5-totales.js';
 
 /**
@@ -76,15 +77,24 @@ export function calcularLinea(input: LineCalculationInput): LineCalculationResul
   );
 
   // Combinar impuestos específicos + IVA en orden: específicos primero, luego IVA
-  const taxResults = [...especificosResults, ...ivaResults];
+  const taxResultsPreExo = [...especificosResults, ...ivaResults];
 
-  // Etapa 5: Totales finales
+  // Etapa 6: Exoneraciones (R-EXO-01) — solo para IVA General (código 01) estándar
+  const { taxResultsConExoneracion, reglas: reglasExo } = calcularExoneraciones(
+    tipoDocumento,
+    numeroLinea,
+    input.impuestos,
+    taxResultsPreExo,
+    baseImponible,
+  );
+
+  // Etapa 5 (ahora Etapa 7): Totales finales
   const {
     impuestoAsumidoEmisorFabrica,
     impuestoNeto,
     montoTotalLinea,
     reglas: reglasTot,
-  } = calcularTotalesLinea(tipoDocumento, subTotal, taxResults);
+  } = calcularTotalesLinea(tipoDocumento, subTotal, taxResultsConExoneracion);
 
   const reglasAplicadas: string[] = [
     reglaMontoTotal,
@@ -92,6 +102,7 @@ export function calcularLinea(input: LineCalculationInput): LineCalculationResul
     ...reglasEsp,
     reglaBase,
     ...reglasIVA,
+    ...reglasExo,
     ...reglasTot,
   ];
 
@@ -102,7 +113,7 @@ export function calcularLinea(input: LineCalculationInput): LineCalculationResul
     descuentos: Object.freeze([...descuentosCalculados]),
     subTotal,
     baseImponible,
-    impuestos: Object.freeze([...taxResults]),
+    impuestos: Object.freeze([...taxResultsConExoneracion]),
     impuestoAsumidoEmisorFabrica,
     impuestoNeto,
     montoTotalLinea,
