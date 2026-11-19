@@ -20,7 +20,9 @@ const BASE_IMPONIBLE_INEXISTENTE_DOCS: readonly DocumentType[] = ['FEE', 'REP'];
  *
  * R-BAS-02 (Con impuestos específicos que suman a BaseImponible):
  *   BaseImponible = SubTotal + Σ(Monto_j) para impuestos con addsToIvaBaseImponible = true.
- *   Aplica cuando hay impuestos específicos de códigos 03, 05, 06 o 12 en la línea.
+ *   Aplica cuando hay impuestos específicos de códigos 05 o 12 en la línea
+ *   (pág. 37: BaseImponible = SubTotal + Monto_02 + Monto_04 + Monto_05 + Monto_12).
+ *   Los códigos 03 y 06 NO integran BaseImponible (no están listados en pág. 37).
  *   Fundamento: Anexo 1 v4.4, pág. 37.
  *
  * R-BAS-03 (Inexistente en FEE y REP):

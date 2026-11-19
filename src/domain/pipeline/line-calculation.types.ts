@@ -46,6 +46,14 @@ export interface TaxInput {
       }
     | null
     | undefined;
+  /**
+   * Selector de tratamiento para código 05 (pág. 43).
+   * Obligatorio cuando codigo = "05" para distinguir entre:
+   * - "BEBIDA_SIN_ALCOHOL": Monto = Cantidad × CantidadUnidadMedida × (ImpuestoUnidad / VolumenUnidadConsumo)
+   * - "JABON_TOCADOR": Monto = Cantidad × VolumenUnidadConsumo × ImpuestoUnidad
+   * Fundamento: Anexo 1 v4.4, pág. 43 (Notas al pie 10 y 13).
+   */
+  readonly tipoProductoEspecifico?: 'BEBIDA_SIN_ALCOHOL' | 'JABON_TOCADOR' | null | undefined;
 }
 
 /**

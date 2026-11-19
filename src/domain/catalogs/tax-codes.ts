@@ -75,7 +75,9 @@ export const TAX_CODE_CATALOG: Readonly<Record<TaxCode, TaxCodeEntry>> = Object.
     code: '03',
     description: 'Impuesto Único a los Combustibles',
     category: 'ESPECIFICO_UNIDAD',
-    addsToIvaBaseImponible: true,
+    // Pág. 37: BaseImponible = SubTotal + Monto_02 + Monto_04 + Monto_05 + Monto_12.
+    // Código 03 NO está listado en esa fórmula → no integra BaseImponible.
+    addsToIvaBaseImponible: false,
     requiresCodigoTarifaIVA: false,
     requiresFactorCalculoIVA: false,
     requiresDatosImpuestoEspecifico: true,
@@ -84,7 +86,8 @@ export const TAX_CODE_CATALOG: Readonly<Record<TaxCode, TaxCodeEntry>> = Object.
     normativeReference: {
       document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
       pages: [37, 39, 41, 43, 71],
-      sectionOrNote: 'Nota 8 y pág. 43 (CantidadUnidadMedida * ImpuestoUnidad)',
+      sectionOrNote:
+        'Nota 8 y pág. 43 (CantidadUnidadMedida × ImpuestoUnidad; CantidadUnidadMedida = total de litros gravados)',
       status: 'VERIFICADA',
     },
   },
@@ -112,6 +115,8 @@ export const TAX_CODE_CATALOG: Readonly<Record<TaxCode, TaxCodeEntry>> = Object.
     description:
       'Impuesto Específico sobre las bebidas envasadas sin contenido alcohólico y jabones de tocador',
     category: 'ESPECIFICO_UNIDAD',
+    // Pág. 37: BaseImponible = SubTotal + Monto_02 + Monto_04 + Monto_05 + Monto_12.
+    // Código 05 SÍ está listado → integra BaseImponible.
     addsToIvaBaseImponible: true,
     requiresCodigoTarifaIVA: false,
     requiresFactorCalculoIVA: false,
@@ -122,7 +127,7 @@ export const TAX_CODE_CATALOG: Readonly<Record<TaxCode, TaxCodeEntry>> = Object.
       document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
       pages: [37, 39, 40, 41, 43, 71],
       sectionOrNote:
-        'Nota 8 y pág. 43 ((CantidadUnidadMedida / VolumenUnidadConsumo) * ImpuestoUnidad)',
+        'Nota 8 y pág. 43. Bebidas: Cantidad × CantidadUnidadMedida × (ImpuestoUnidad / VolumenUnidadConsumo). Jabones: Cantidad × VolumenUnidadConsumo × ImpuestoUnidad.',
       status: 'VERIFICADA',
     },
   },
@@ -130,7 +135,9 @@ export const TAX_CODE_CATALOG: Readonly<Record<TaxCode, TaxCodeEntry>> = Object.
     code: '06',
     description: 'Impuesto a los Productos de Tabaco',
     category: 'ESPECIFICO_UNIDAD',
-    addsToIvaBaseImponible: true,
+    // Pág. 37: BaseImponible = SubTotal + Monto_02 + Monto_04 + Monto_05 + Monto_12.
+    // Código 06 NO está listado en esa fórmula → no integra BaseImponible.
+    addsToIvaBaseImponible: false,
     requiresCodigoTarifaIVA: false,
     requiresFactorCalculoIVA: false,
     requiresDatosImpuestoEspecifico: true,
@@ -139,7 +146,7 @@ export const TAX_CODE_CATALOG: Readonly<Record<TaxCode, TaxCodeEntry>> = Object.
     normativeReference: {
       document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
       pages: [37, 39, 41, 44, 71],
-      sectionOrNote: 'Nota 8 y pág. 44 (CantidadUnidadMedida * ImpuestoUnidad)',
+      sectionOrNote: 'Nota 8 y pág. 44 (Cantidad × CantidadUnidadMedida × ImpuestoUnidad)',
       status: 'VERIFICADA',
     },
   },

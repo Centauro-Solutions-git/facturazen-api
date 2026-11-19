@@ -12,6 +12,12 @@ import type { DocumentCalculationContextInput } from '../../domain/types/calcula
 
 const DECIMAL_STRING_REGEX = /^\d+(?:\.\d+)?$/;
 const CABYS_CODE_REGEX = /^\d{13}$/;
+/**
+ * Decimal(7,2): hasta 5 enteros y exactamente 0–2 decimales. Pág. 41 del Anexo 1 v4.4.
+ * Ejemplos válidos: "355", "355.00", "99999.99".
+ * Ejemplos inválidos: "355.001" (3 decimales), "1000000" (7 enteros).
+ */
+const DECIMAL_7_2_REGEX = /^\d{1,5}(?:\.\d{1,2})?$/;
 
 /**
  * Esquema Zod para validar el `tipoDocumento` obligatorio (`FE`, `FEE`, `FEC`, `TE`, `NC`, `ND`, `REP`).
@@ -32,7 +38,11 @@ export const SpecificTaxDataSchema = z
     cantidadUnidadMedida: z.string().regex(DECIMAL_STRING_REGEX).nullable().optional(),
     porcentaje: z.number().int().positive().nullable().optional(),
     proporcion: z.string().regex(DECIMAL_STRING_REGEX).nullable().optional(),
-    volumenUnidadConsumo: z.string().regex(DECIMAL_STRING_REGEX).nullable().optional(),
+    /**
+     * VolumenUnidadConsumo: Decimal(7,2) — hasta 5 enteros y máximo 2 decimales.
+     * Pág. 41 del Anexo 1 v4.4. Usado en código 05 (bebidas y jabones).
+     */
+    volumenUnidadConsumo: z.string().regex(DECIMAL_7_2_REGEX).nullable().optional(),
     impuestoUnidad: z.string().regex(DECIMAL_STRING_REGEX).nullable().optional(),
   })
   .strict();
@@ -58,6 +68,7 @@ export const LineTaxSchema = z
     codigoTarifaIVA: z.enum(IVA_TARIFF_CODES).nullable().optional(),
     tarifa: z.string().regex(DECIMAL_STRING_REGEX).nullable().optional(),
     factorCalculoIVA: z.string().regex(DECIMAL_STRING_REGEX).nullable().optional(),
+    tipoProductoEspecifico: z.enum(['BEBIDA_SIN_ALCOHOL', 'JABON_TOCADOR']).nullable().optional(),
     datosImpuestoEspecifico: SpecificTaxDataSchema.nullable().optional(),
     exoneracion: TaxExonerationSchema.nullable().optional(),
     monto: z.string().regex(DECIMAL_STRING_REGEX).nullable().optional(),

@@ -61,6 +61,13 @@ export interface LineTaxInput {
   readonly factorCalculoIVA?: string | null | undefined;
   readonly datosImpuestoEspecifico?: SpecificTaxDataInput | null | undefined;
   readonly exoneracion?: TaxExonerationInput | null | undefined;
+  /**
+   * Selector de tratamiento para código 05 (pág. 43).
+   * Obligatorio cuando codigo = "05" para distinguir entre:
+   * - "BEBIDA_SIN_ALCOHOL": Cantidad × CantidadUnidadMedida × (ImpuestoUnidad / VolumenUnidadConsumo)
+   * - "JABON_TOCADOR": Cantidad × VolumenUnidadConsumo × ImpuestoUnidad
+   */
+  readonly tipoProductoEspecifico?: 'BEBIDA_SIN_ALCOHOL' | 'JABON_TOCADOR' | null | undefined;
   /** Monto manual de IVA pagado aplicable exclusivamente cuando `tipoDocumento === "REP"`. */
   readonly monto?: string | null | undefined;
 }
