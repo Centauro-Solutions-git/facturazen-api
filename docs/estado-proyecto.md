@@ -1,7 +1,7 @@
 # Estado del Proyecto — `facturazen-api`
 
 - **Fase actual:** Fase 2 — en desarrollo
-- **Último incremento completado:** Incremento 4 (Adaptador HTTP y Handler AWS Lambda) — QA final completado
+- **Último incremento completado:** Incremento 5D (OtrosCargos y TotalOtrosCargos) — TotalIVADevuelto bloqueado (AMB-5D-01)
 - **Siguiente incremento:** Incremento 5C (bloqueado por AMB-5C-01) o Incremento 5D/TotalIVADevuelto (bloqueado por AMB-5D-01)
 - **Última actualización:** 2026-11-22
 
@@ -75,10 +75,14 @@ Punto de entrada: `DocumentSummaryService.calcularResumen(tipoDocumento, lineasC
 - Clasificación CAByS: primer dígito 5–9 → SERVICIO; 0–4 → MERCANCIA
 - `TotalServGravados`, `TotalMercanciasGravadas`, `TotalServExentos`, `TotalMercanciasExentas`, `TotalServNoSujeto`, `TotalMercNoSujeta`
 - `TotalGravado`, `TotalExento`, `TotalNoSujeto`
-- `TotalOtrosCargos` = Σ MontoCargo (Incremento 5D)
-- `TotalComprobante` = TotalVentaNeta + TotalImpuesto + TotalOtrosCargos (Incremento 5D)
 - Asociación por `numeroLinea` (no por posición de arreglo)
 - **Cuando hay líneas exoneradas:** rechaza con `NormativePendingValidationError` (AMB-5C-01) — no devuelve `TotalVenta` incorrecto ni categorías parciales
+
+**Con `otrosCargos` (Incremento 5D):**
+
+- `TotalOtrosCargos` = Σ MontoCargo; Condición 4 en REP
+- `TotalComprobante` = TotalVentaNeta + TotalImpuesto + TotalOtrosCargos
+- `TotalIVADevuelto`: bloqueado (AMB-5D-01)
 
 ---
 
@@ -86,11 +90,8 @@ Punto de entrada: `DocumentSummaryService.calcularResumen(tipoDocumento, lineasC
 
 | Capacidad | Incremento | Bloqueo |
 | :--- | :--- | :--- |
-| Adaptador HTTP (`POST /v1/calculos/lineas`, `POST /v1/calculos/documento`) | 4 | ✅ Implementado |
-| Handler AWS Lambda | 4 | ✅ Implementado |
 | Categorías exoneradas (`TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`) | 5C | AMB-5C-01: dos ambigüedades materiales — nivel de agregación del porcentaje y escala del cociente intermedio (ver `normativa/ambiguedades.md`) |
 | `TotalIVADevuelto` | 5D | AMB-5D-01: requiere catálogo de CAByS de servicios médicos (no listado en el Anexo 1) y `montoPagadoTarjeta` como entrada |
-| `TotalOtrosCargos` | 5D | ✅ Implementado |
 
 ---
 
@@ -120,16 +121,16 @@ Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
 
 ## Calidad
 
-Última ejecución verificada al cierre de la auditoría de invariantes del Incremento 5B:
+Última ejecución verificada al cierre de la auditoría del Incremento 4 (QA final):
 
 | Métrica | Valor |
 | :--- | :--- |
 | Suites | 26 |
-| Pruebas | 792 / 792 (100% pass) |
-| Statements | 97.34% |
-| Branches | 93.78% |
+| Pruebas | 794 / 794 (100% pass) |
+| Statements | 97.42% |
+| Branches | 93.82% |
 | Functions | 100% |
-| Lines | 98.33% |
+| Lines | 98.42% |
 
 ---
 

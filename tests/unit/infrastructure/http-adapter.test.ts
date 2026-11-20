@@ -393,6 +393,8 @@ describe('Errores de dominio y normativos', () => {
     // El mensaje público no expone detalles del error interno
     expect(mapped.body.message).not.toContain('error interno simulado');
     expect(JSON.stringify(mapped.body)).not.toContain('stack');
+    // El mensaje no promete un identificador que no está en la respuesta
+    expect(mapped.body.message).not.toContain('identificador indicado');
   });
 });
 
@@ -671,6 +673,31 @@ describe('Compatibilidad API Gateway v2', () => {
       contentType: 'application/json; charset=utf-8',
     });
     expect(res.statusCode).toBe(200);
+  });
+
+  it('Content-Type que contiene la cadena pero no es application/json → 400 INVALID_CONTENT_TYPE', () => {
+    // Verifica que la validación compara el tipo de medio base, no hace includes()
+    const res = invoke({
+      method: 'POST',
+      path: '/v1/calculos/lineas',
+      body: { tipoDocumento: 'FE', lineas: [] },
+      contentType: 'text/x-application/json-like',
+    });
+    expect(res.statusCode).toBe(400);
+    expect((res.body as Record<string, unknown>)['error']).toBe('INVALID_CONTENT_TYPE');
+  });
+
+  it('body base64 → 400 INVALID_JSON (rechazo explícito)', () => {
+    // API Gateway puede enviar isBase64Encoded=true; el handler lo rechaza explícitamente
+    const res = invoke({
+      method: 'POST',
+      path: '/v1/calculos/lineas',
+      rawBody: Buffer.from('{"tipoDocumento":"FE"}').toString('base64'),
+      contentType: 'application/json',
+      isBase64Encoded: true,
+    });
+    expect(res.statusCode).toBe(400);
+    expect((res.body as Record<string, unknown>)['error']).toBe('INVALID_JSON');
   });
 
   it('body ausente en POST → 400 INVALID_JSON (JSON.parse de cadena vacía)', () => {

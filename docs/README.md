@@ -34,7 +34,8 @@
 | Documento | Contenido |
 | :--- | :--- |
 | [`normativa/matriz-reglas.md`](normativa/matriz-reglas.md) | Reglas tributarias con estado normativo, fórmulas y fundamento en el Anexo 1 |
-| [`normativa/ambiguedades.md`](normativa/ambiguedades.md) | Escenarios bloqueados (AMB-01 a AMB-5C-01) |
+| [`normativa/ambiguedades.md`](normativa/ambiguedades.md) | Escenarios bloqueados: AMB-01 a AMB-07, AMB-FEE-01, AMB-FEE-08, AMB-REP-08, AMB-5C-01, AMB-5D-01 |
+| [`normativa/glosario.md`](normativa/glosario.md) | Prefijos de reglas, estados normativos, condiciones de campo, tipos de comprobante y términos técnicos |
 | [`normativa/matriz-campos.md`](normativa/matriz-campos.md) | Campos de LineaDetalle con condiciones por comprobante |
 | [`normativa/matriz-comprobantes.md`](normativa/matriz-comprobantes.md) | Condiciones del ResumenFactura por tipo de comprobante |
 | [`normativa/fuentes.md`](normativa/fuentes.md) | Fuentes oficiales y política de verificación SHA-256 |

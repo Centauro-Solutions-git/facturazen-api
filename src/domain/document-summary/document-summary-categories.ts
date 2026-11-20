@@ -18,13 +18,6 @@ import type { LineaConCABYS, TotalesCategorias } from './document-summary.types.
 const CATEGORIAS_INEXISTENTES: ReadonlySet<DocumentType> = new Set(['REP']);
 
 /**
- * Tipos de comprobante donde TotalServExonerado y TotalMercExonerada son Condición 4.
- * Fundamento: Anexo 1 v4.4, pág. 51 — FEE = 4 para TotalServExonerado;
- * pág. 52 — FEE = 4 para TotalMercExonerada.
- */
-const EXONERADO_INEXISTENTE: ReadonlySet<DocumentType> = new Set(['FEE', 'REP']);
-
-/**
  * Materializa un acumulador FiscalDecimal como DecimalMoney con ROUND_HALF_UP a 5 decimales.
  */
 function materializar(acum: FiscalDecimalInstance): DecimalMoney {
@@ -327,10 +320,11 @@ export function calcularTotalesCategorias(
   }
 
   // TotalServExonerado, TotalMercExonerada, TotalExonerado: PENDIENTE (AMB-5C-01)
-  const exoneradoInexistente = EXONERADO_INEXISTENTE.has(tipoDocumento);
-  const totalServExonerado = exoneradoInexistente ? undefined : undefined; // siempre undefined en 5B
-  const totalMercExonerada = exoneradoInexistente ? undefined : undefined;
-  const totalExonerado = exoneradoInexistente ? undefined : undefined;
+  // Siempre undefined en 5B independientemente del tipo de comprobante.
+  // En 5C se implementará la fórmula con el cociente de exoneración.
+  const totalServExonerado = undefined;
+  const totalMercExonerada = undefined;
+  const totalExonerado = undefined;
 
   return Object.freeze({
     totalServGravados,

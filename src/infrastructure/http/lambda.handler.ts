@@ -134,14 +134,28 @@ function handleCalcularDocumento(
 /**
  * Parsea y valida el body del evento Lambda.
  * Lanza errores de transporte que el mapeador convierte a respuestas HTTP.
+ *
+ * Content-Type: se acepta `application/json` con parámetros opcionales (p. ej. `charset=utf-8`).
+ * Se rechaza cualquier tipo de medio distinto.
  */
 function parseBody(event: APIGatewayProxyEventV2): unknown {
   const contentType = event.headers?.['content-type'] ?? event.headers?.['Content-Type'] ?? '';
-  if (!contentType.includes('application/json')) {
+  // Extraer el tipo de medio base antes del primer ';' (parámetros como charset=utf-8 son válidos)
+  const mediaType = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+  if (mediaType !== 'application/json') {
     throw new InvalidContentTypeError();
   }
 
   const rawBody = event.body ?? '';
+
+  // Rechazar cuerpos codificados en base64: el handler espera texto UTF-8 directo.
+  // API Gateway debe configurarse sin binaryMediaTypes para este endpoint.
+  // Aceptar base64 silenciosamente produciría JSON inválido o datos incorrectos.
+  if (event.isBase64Encoded === true) {
+    throw new SyntaxError(
+      'El cuerpo de la solicitud está codificado en base64. Configure API Gateway para pasar el body como texto.',
+    );
+  }
 
   // Verificar tamaño antes de parsear
   const byteLength = Buffer.byteLength(rawBody, 'utf8');

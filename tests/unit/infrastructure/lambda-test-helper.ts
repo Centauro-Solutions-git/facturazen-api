@@ -19,6 +19,7 @@ export interface TestRequest {
   readonly body?: unknown;
   readonly contentType?: string;
   readonly rawBody?: string;
+  readonly isBase64Encoded?: boolean;
 }
 
 export interface TestResponse {
@@ -49,7 +50,7 @@ export function invoke(req: TestRequest): TestResponse {
     },
     headers: { 'content-type': contentType },
     body: rawBody,
-    isBase64Encoded: false,
+    isBase64Encoded: req.isBase64Encoded ?? false,
   };
 
   const result: APIGatewayProxyResultV2 = handler(event);

@@ -301,9 +301,8 @@ export interface ImpuestoDesglose {
  * - `totalImpAsumEmisorFabrica`: Condición 4 en FEE, FEC y REP (pág. 54).
  * - Todos los campos de `categorias`: Condición 4 en REP (págs. 50–52).
  *
- * Campos pendientes de implementación (Incrementos 5C–5D):
+ * Campos pendientes de implementación:
  * - `TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`: AMB-5C-01 (5C).
- * - `TotalOtrosCargos`: requiere nodo `OtrosCargos` (5D).
  * - `TotalIVADevuelto`: requiere `MedioPago` y CAByS de servicios de salud (5D).
  *
  * Fundamento: Anexo 1 v4.4, págs. 49–56.

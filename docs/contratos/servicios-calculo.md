@@ -1,20 +1,25 @@
 # Contrato de Servicios de Cálculo — `facturazen-api`
 
-Este documento especifica los contratos de los dos servicios de aplicación implementados.
+Especifica los contratos TypeScript de los tres servicios de aplicación implementados.
 
-> **Nota sobre HTTP:** El adaptador HTTP está implementado en `src/infrastructure/http/`. Ver [`docs/contratos/http-api.md`](http-api.md) para el contrato HTTP externo. Los contratos aquí descritos son de la API TypeScript directa.
+> Para el contrato HTTP externo (endpoints, JSON, códigos de estado, seguridad), ver [`http-api.md`](http-api.md).
 
 ---
 
 ## 1. LineCalculationService
 
-### 1.1. Punto de entrada
+### 1.1. Firma
 
 ```typescript
 LineCalculationService.calcularLineas(rawRequest: unknown): readonly LineCalculationResult[]
 ```
 
-Valida y calcula todas las líneas de detalle de un comprobante.
+Valida y calcula todas las líneas de detalle de un comprobante. Es el único punto de entrada al pipeline de Fase 1.
+
+Ejecuta tres capas de validación antes de invocar el dominio:
+1. Validación estructural con Zod.
+2. Validación de condiciones normativas por `tipoDocumento`.
+3. Guardia Normativa (bloquea reglas `CONFLICTIVA` o `PENDIENTE`).
 
 ### 1.2. Estructura de entrada
 
@@ -105,6 +110,8 @@ Valida y calcula todas las líneas de detalle de un comprobante.
 
 ### 1.4. Estructura de salida
 
+Resultado verificado contra el código (2 × 500000, descuento 50000, IVA 13%, exoneración 5%):
+
 ```json
 {
   "tipoDocumento": "FE",
@@ -142,11 +149,22 @@ Los campos con Condición 4 se omiten completamente (nunca `null`). Los campos o
 
 **REP:** `cantidad`, `precioUnitario`, `descuentos`, `baseImponible`, `impuestoAsumidoEmisorFabrica` son Condición 4. IVA calculado como `SubTotal × (Tarifa / 100)` (R-IVA-06).
 
+### 1.6. Errores
+
+| Código de dominio | Causa |
+| :--- | :--- |
+| `ZodError` | Estructura inválida: campo faltante, tipo incorrecto, propiedad desconocida |
+| `FIELD_NOT_ALLOWED_FOR_DOCUMENT_TYPE` | Campo con Condición 4 enviado para el `tipoDocumento` |
+| `MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE` | Campo obligatorio ausente para el `tipoDocumento` |
+| `TAX_CODE_NOT_ALLOWED_FOR_DOCUMENT` | Código de impuesto bloqueado para el tipo (`"08"` en FEE/REP) |
+| `DISCOUNT_EXCEEDS_SUBTOTAL` | Suma de descuentos supera el `MontoTotal` |
+| `NORMATIVE_RULE_PENDING_VALIDATION` | Escenario `CONFLICTIVA` o `PENDIENTE` — ver [`normativa/ambiguedades.md`](../normativa/ambiguedades.md) |
+
 ---
 
-## 2. DocumentSummaryService {#documentSummaryService}
+## 2. DocumentSummaryService
 
-### 2.1. Punto de entrada
+### 2.1. Firma
 
 ```typescript
 DocumentSummaryService.calcularResumen(
@@ -156,6 +174,8 @@ DocumentSummaryService.calcularResumen(
   otrosCargos?: readonly OtroCargo[]
 ): DocumentSummaryResult
 ```
+
+Recibe los resultados de `LineCalculationService` (Fase 1) y produce los totales del `ResumenFactura`.
 
 ### 2.2. Parámetros
 
@@ -189,15 +209,15 @@ La asociación es por `numeroLinea`, no por posición de arreglo.
 
 | Campo | Condición | Descripción |
 | :--- | :--- | :--- |
-| `totalVenta` | Siempre | Σ MontoTotal (FE/…/ND); Σ MontoTotalLinea (REP) |
-| `totalDescuentos` | Condición 4 en REP | Σ MontoDescuento |
-| `totalVentaNeta` | Siempre | TotalVenta − TotalDescuentos |
-| `totalDesgloseImpuesto` | Siempre | Desglose por (Codigo, CodigoTarifaIVA) |
+| `totalVenta` | Siempre presente | Σ MontoTotal (FE/…/ND); Σ MontoTotalLinea (REP) |
+| `totalDescuentos` | Condición 4 en REP; `undefined` cuando no hay descuentos | Σ MontoDescuento. Ausente del JSON cuando no hay descuentos o en REP |
+| `totalVentaNeta` | Siempre presente | TotalVenta − TotalDescuentos |
+| `totalDesgloseImpuesto` | Siempre presente (array vacío si no hay impuestos) | Desglose por (Codigo, CodigoTarifaIVA) |
 | `totalImpuesto` | Condición 4 en REP | Σ ImpuestoNeto |
 | `totalImpAsumEmisorFabrica` | Condición 4 en FEE, FEC, REP | Σ ImpuestoAsumidoEmisorFabrica |
-| `totalComprobante` | Siempre | TotalVentaNeta + TotalImpuesto + TotalOtrosCargos; REP: = TotalVenta |
-| `totalOtrosCargos` | Condición 4 en REP | Σ MontoCargo. Presente solo cuando se proveen `otrosCargos` |
-| `totalIVADevuelto` | Siempre `undefined` | Pendiente (AMB-5D-01): dos condiciones acumulativas de elegibilidad (CAByS médico + tarifa 4%) y ambigüedad IVA bruto/neto con exoneración |
+| `totalComprobante` | Siempre presente | TotalVentaNeta + TotalImpuesto + TotalOtrosCargos; REP: = TotalVenta |
+| `totalOtrosCargos` | Condición 4 en REP; `undefined` cuando no se proveen `otrosCargos` | Σ MontoCargo |
+| `totalIVADevuelto` | Siempre `undefined` | Pendiente (AMB-5D-01) |
 | `categorias` | Solo con `lineasConCABYS` y tipo ≠ REP | Totales por categoría (5B) |
 
 #### Campos de `categorias`
@@ -226,7 +246,8 @@ La asociación es por `numeroLinea`, no por posición de arreglo.
 | `tipoDocumento` inconsistente entre líneas | `DomainError(INVALID_DOCUMENT_TYPE)` |
 | `codigoCABYS` con formato inválido | `ZodError` |
 | `numeroLinea` duplicado en `lineasConCABYS` | `DomainError(INVALID_DOCUMENT_TYPE)` |
-| `numeroLinea` en `lineasConCABYS` sin correspondencia | `DomainError(INVALID_DOCUMENT_TYPE)` |
+| `numeroLinea` en `lineasConCABYS` sin correspondencia en `lineasCalculadas` | `DomainError(INVALID_DOCUMENT_TYPE)` |
+| Línea en `lineasCalculadas` sin entrada en `lineasConCABYS` | `DomainError(MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE)` |
 | Líneas con exoneración cuando se provee `lineasConCABYS` | `NormativePendingValidationError(AMB-5C-01)` |
 | `otrosCargos` con `tipoDocumento = REP` | `DomainError(FIELD_NOT_ALLOWED_FOR_DOCUMENT_TYPE)` |
 | `montoCargo ≤ 0` en algún cargo | `ZodError` |
@@ -244,30 +265,61 @@ TotalGravado + TotalExento + TotalNoSujeto = TotalVenta  (5B sin exoneradas)
 
 ---
 
-## 3. Errores comunes de LineCalculationService
+## 3. DocumentoCalculationService
 
-| HTTP (futuro) | Código | Causa |
-| :--- | :--- | :--- |
-| 400 | `INVALID_PAYLOAD_FORMAT` | JSON malformado o tipos inválidos (error Zod) |
-| 422 | `FIELD_NOT_ALLOWED_FOR_DOCUMENT_TYPE` | Campo con Condición 4 enviado para el `tipoDocumento` |
-| 422 | `MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE` | Campo obligatorio ausente para el `tipoDocumento` |
-| 422 | `TAX_CODE_NOT_ALLOWED_FOR_DOCUMENT` | Código de impuesto bloqueado para el tipo (`"08"` en FEE/REP) |
-| 422 | `DISCOUNT_EXCEEDS_SUBTOTAL` | Suma de descuentos supera el `MontoTotal` |
-| 422 | `NORMATIVE_RULE_PENDING_VALIDATION` | Escenario `CONFLICTIVA` o `PENDIENTE` (AMB-01 a AMB-5C-01) |
+### 3.1. Firma
 
-Ver catálogo completo en [`docs/normativa/ambiguedades.md`](../normativa/ambiguedades.md).
+```typescript
+DocumentoCalculationService.calcularDocumento(rawRequest: unknown): DocumentoCalculadoResult
+```
+
+Orquesta `LineCalculationService` (Fase 1) → `DocumentSummaryService` (Fase 2) en una sola operación. Garantiza que el consumidor no pueda inyectar resultados de Fase 1 precalculados sin pasar por la validación del dominio.
+
+### 3.2. Estructura de entrada
+
+```json
+{
+  "tipoDocumento": "FE",
+  "lineas": [
+    {
+      "numeroLinea": 1,
+      "cantidad": "1",
+      "precioUnitario": "1000000",
+      "impuestos": [{ "codigo": "01", "codigoTarifaIVA": "08", "tarifa": "13.00" }]
+    }
+  ],
+  "lineasConCABYS": [
+    { "numeroLinea": 1, "codigoCABYS": "9000000000000" }
+  ],
+  "otrosCargos": [
+    { "tipoDocumentoOC": "01", "detalle": "Cargo adicional", "montoCargo": "500" }
+  ]
+}
+```
+
+`lineasConCABYS` y `otrosCargos` son opcionales. El campo `lineas` acepta el mismo contrato que `LineCalculationService.calcularLineas()` (ver §1.3).
+
+### 3.3. Estructura de salida
+
+```typescript
+interface DocumentoCalculadoResult {
+  readonly tipoDocumento: string;
+  readonly lineas: readonly LineCalculationResult[];
+  readonly resumen: DocumentSummaryResult;
+}
+```
+
+`lineas` contiene los resultados de Fase 1 (mismo contrato que §1.4). `resumen` contiene los totales de Fase 2 (mismo contrato que §2.4).
+
+### 3.4. Errores
+
+Propaga todos los errores de `LineCalculationService` (§1.6) y `DocumentSummaryService` (§2.5). La validación Zod del request documental ocurre antes de invocar los servicios internos.
 
 ---
 
-## 4. Endpoint HTTP
+## Navegación relacionada
 
-El Incremento 4 implementó:
-
-- `POST /v1/calculos/lineas` — expone `LineCalculationService` mediante handler AWS Lambda
-- `POST /v1/calculos/documento` — orquesta `LineCalculationService` + `DocumentSummaryService`
-- `GET /health` — salud del proceso
-- Validación Zod con condiciones por `tipoDocumento`
-- Serialización que omite propiedades de Condición 4 del JSON de salida
-- Mapeo de errores a `400`, `413`, `422` y `500`
-
-Ver [`docs/contratos/http-api.md`](http-api.md) para el contrato HTTP externo completo.
+- [`http-api.md`](http-api.md) — contrato HTTP externo: endpoints, JSON, códigos de estado, seguridad
+- [`normativa/ambiguedades.md`](../normativa/ambiguedades.md) — catálogo de bloqueos normativos con `ambiguityId`
+- [`normativa/matriz-reglas.md`](../normativa/matriz-reglas.md) — reglas tributarias con fórmulas y estado normativo
+- [`normativa/glosario.md`](../normativa/glosario.md) — prefijos de reglas, condiciones de campo, tipos de comprobante

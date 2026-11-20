@@ -4,6 +4,8 @@ Contrato externo del adaptador HTTP implementado en el Incremento 4.
 
 El handler Lambda se encuentra en `src/infrastructure/http/lambda.handler.ts`.
 
+> Para el contrato TypeScript de los servicios (campos, validaciones, errores de dominio), ver [`servicios-calculo.md`](servicios-calculo.md).
+
 ---
 
 ## Tipo de evento AWS requerido
@@ -12,10 +14,10 @@ El handler espera el formato **API Gateway HTTP API (v2)** (`APIGatewayProxyEven
 
 - `requestContext.http.method` — método HTTP en mayúsculas
 - `requestContext.http.path` — ruta sin stage prefix
-- `requestContext.requestId` — identificador de solicitud para logs de error
-- `headers` — mapa de encabezados (case-insensitive en API Gateway; el handler acepta `content-type` y `Content-Type`)
+- `requestContext.requestId` — identificador de solicitud para logs de error internos
+- `headers` — mapa de encabezados (el handler acepta `content-type` y `Content-Type`)
 - `body` — string del cuerpo (puede ser `undefined` cuando no hay payload)
-- `isBase64Encoded` — el handler no decodifica base64; API Gateway debe configurarse para pasar el body como texto
+- `isBase64Encoded` — el handler rechaza cuerpos base64 con `400 INVALID_JSON`; API Gateway debe configurarse para pasar el body como texto UTF-8
 
 ---
 
@@ -31,9 +33,10 @@ El handler espera el formato **API Gateway HTTP API (v2)** (`APIGatewayProxyEven
 
 ## Convenciones generales
 
-- **Content-Type:** `application/json` obligatorio en todos los `POST`.
+- **Content-Type:** `application/json` obligatorio en todos los `POST`. Se toleran parámetros como `charset=utf-8`.
 - **Montos:** strings decimales a 5 decimales (`"1234.56000"`). Nunca `number` IEEE 754.
 - **Campos Condición 4:** omitidos del JSON (nunca `null`).
+- **Campos opcionales sin valor:** omitidos del JSON (nunca `null`). Por ejemplo, `totalDescuentos` se omite cuando no hay descuentos.
 - **Campos obligatorios con valor cero:** incluidos como `"0.00000"`.
 - **Propiedades desconocidas:** rechazadas con `400 INVALID_REQUEST`.
 - **Límite de payload:** 1 MiB.
@@ -55,11 +58,11 @@ El handler espera el formato **API Gateway HTTP API (v2)** (`APIGatewayProxyEven
 
 ## POST /v1/calculos/lineas
 
-Expone `LineCalculationService`. El contrato de entrada es idéntico al de `LineCalculationService.calcularLineas()`.
-
-Ver [`servicios-calculo.md`](servicios-calculo.md) §1 para el detalle completo de campos.
+Expone `LineCalculationService`. Ver [`servicios-calculo.md §1`](servicios-calculo.md#1-linecalculationservice) para el detalle completo de campos, validaciones y errores de dominio.
 
 ### Request
+
+Ejemplo verificado: FE, 2 unidades a 500 000, IVA 13%.
 
 ```json
 {
@@ -78,6 +81,8 @@ Ver [`servicios-calculo.md`](servicios-calculo.md) §1 para el detalle completo 
 ```
 
 ### Response 200
+
+Resultado verificado contra el código (2 × 500 000 = 1 000 000; IVA = 130 000; total = 1 130 000):
 
 ```json
 {
@@ -110,41 +115,75 @@ Ver [`servicios-calculo.md`](servicios-calculo.md) §1 para el detalle completo 
 **Campos omitidos por Condición 4:**
 - `FEE`: `baseImponible`, `impuestoNeto`, `impuestoAsumidoEmisorFabrica`
 - `REP`: `baseImponible`, `impuestoAsumidoEmisorFabrica`
-- `FEC`, `REP`: `impuestoAsumidoEmisorFabrica`
+- `FEC`: `impuestoAsumidoEmisorFabrica`
 
 ---
 
 ## POST /v1/calculos/documento
 
-Orquesta `LineCalculationService` → `DocumentSummaryService` internamente. El consumidor no puede inyectar resultados de Fase 1 precalculados.
+Orquesta `LineCalculationService` → `DocumentSummaryService` internamente mediante `DocumentoCalculationService`. El consumidor no puede inyectar resultados de Fase 1 precalculados.
+
+Ver [`servicios-calculo.md §2`](servicios-calculo.md#2-documentsummaryservice) y [`servicios-calculo.md §3`](servicios-calculo.md#3-documentocalculationservice) para el detalle de campos, validaciones y errores de dominio.
 
 ### Request
+
+Ejemplo verificado: FE, 1 unidad a 1 000 000, IVA 13%, servicio (CAByS 9…), cargo adicional 500.
 
 ```json
 {
   "tipoDocumento": "FE",
-  "lineas": [ ... ],
+  "lineas": [
+    {
+      "numeroLinea": 1,
+      "cantidad": "1",
+      "precioUnitario": "1000000",
+      "impuestos": [
+        { "codigo": "01", "codigoTarifaIVA": "08", "tarifa": "13.00" }
+      ]
+    }
+  ],
   "lineasConCABYS": [
     { "numeroLinea": 1, "codigoCABYS": "9000000000000" }
   ],
   "otrosCargos": [
-    { "tipoDocumentoOC": "01", "detalle": "Cargo", "montoCargo": "500" }
+    { "tipoDocumentoOC": "01", "detalle": "Cargo adicional", "montoCargo": "500" }
   ]
 }
 ```
 
-`lineasConCABYS` y `otrosCargos` son opcionales. Ver [`servicios-calculo.md`](servicios-calculo.md) §2 para restricciones.
+`lineasConCABYS` y `otrosCargos` son opcionales.
 
 ### Response 200
+
+Resultado verificado contra el código (totalVenta=1 000 000; IVA=130 000; cargo=500; total=1 130 500):
 
 ```json
 {
   "tipoDocumento": "FE",
   "versionNormativa": "4.4",
-  "lineas": [ ... ],
+  "lineas": [
+    {
+      "numeroLinea": 1,
+      "montoTotal": "1000000.00000",
+      "descuentos": [],
+      "subTotal": "1000000.00000",
+      "baseImponible": "1000000.00000",
+      "impuestos": [
+        {
+          "codigo": "01",
+          "codigoTarifaIVA": "08",
+          "monto": "130000.00000",
+          "esAsumidoPorEmisor": false
+        }
+      ],
+      "impuestoAsumidoEmisorFabrica": "0.00000",
+      "impuestoNeto": "130000.00000",
+      "montoTotalLinea": "1130000.00000",
+      "reglasAplicadas": ["R-LIN-01", "R-LIN-03", "R-BAS-01", "R-IVA-03", "R-ASU-01", "R-NET-01", "R-TOT-01"]
+    }
+  ],
   "resumen": {
     "totalVenta": "1000000.00000",
-    "totalDescuentos": "0.00000",
     "totalVentaNeta": "1000000.00000",
     "totalDesgloseImpuesto": [
       { "codigo": "01", "codigoTarifaIVA": "08", "totalMontoImpuesto": "130000.00000" }
@@ -152,15 +191,17 @@ Orquesta `LineCalculationService` → `DocumentSummaryService` internamente. El 
     "totalImpuesto": "130000.00000",
     "totalImpAsumEmisorFabrica": "0.00000",
     "totalOtrosCargos": "500.00000",
-    "totalComprobante": "1630000.00000",
+    "totalComprobante": "1130500.00000",
     "categorias": {
       "totalServGravados": "1000000.00000",
       "totalGravado": "1000000.00000"
     },
-    "reglasAplicadas": ["R-RES-05", "R-RES-06", "R-RES-07", "R-RES-08", "R-RES-09", "R-RES-10", "R-RES-11", "R-RES-OC"]
+    "reglasAplicadas": ["R-RES-05-5B", "R-RES-06", "R-RES-07", "R-RES-08", "R-RES-09", "R-RES-10", "R-RES-11-5D", "R-RES-OC"]
   }
 }
 ```
+
+> `totalDescuentos` está ausente porque no hay descuentos en este ejemplo. Cuando hay descuentos, aparece como `"totalDescuentos": "50000.00000"`. Ver convenciones generales.
 
 **Campos omitidos por Condición 4 en `resumen`:**
 - `REP`: `totalDescuentos`, `totalImpuesto`, `totalImpAsumEmisorFabrica`, `totalOtrosCargos`, `categorias`
@@ -168,6 +209,12 @@ Orquesta `LineCalculationService` → `DocumentSummaryService` internamente. El 
 - Sin `otrosCargos`: `totalOtrosCargos`
 - Sin `lineasConCABYS` o tipo REP: `categorias`
 - `totalIVADevuelto`: siempre ausente (AMB-5D-01 pendiente)
+
+**Sufijos en `reglasAplicadas` del resumen:**
+- `R-RES-05-5B`: TotalVenta calculado desde categorías CAByS (con `lineasConCABYS`)
+- `R-RES-05-PARCIAL-5A`: TotalVenta calculado como Σ MontoTotal (sin `lineasConCABYS`)
+- `R-RES-11-5D`: TotalComprobante incluye TotalOtrosCargos
+- `R-RES-11`: TotalComprobante sin OtrosCargos
 
 ---
 
@@ -189,8 +236,8 @@ Todas las respuestas de error tienen la misma estructura:
 
 | HTTP | `error` | Causa |
 | :--- | :--- | :--- |
-| `400` | `INVALID_JSON` | Body no es JSON válido |
-| `400` | `INVALID_CONTENT_TYPE` | Content-Type ≠ `application/json` |
+| `400` | `INVALID_JSON` | Body no es JSON válido o está codificado en base64 |
+| `400` | `INVALID_CONTENT_TYPE` | Content-Type no es `application/json` |
 | `400` | `INVALID_REQUEST` | Falla de validación Zod (campo faltante, tipo inválido, propiedad desconocida) |
 | `413` | `PAYLOAD_TOO_LARGE` | Body supera 1 MiB |
 | `422` | `UNPROCESSABLE_REQUEST` | Error de dominio o regla normativa bloqueada |
@@ -213,14 +260,18 @@ Todas las respuestas de error tienen la misma estructura:
 | `AMB-03` | `CodigoTarifaIVA = "07"` en NC/ND |
 | `AMB-05` | Exoneración en bienes usados, regalías o específicos |
 | `AMB-06` | Descuento `"02"` o mezcla `"01"`/`"03"` con otros |
+| `AMB-07` | Regalía/bonificación parcial (descuento único `"01"`/`"03"` que no cubre el 100% de MontoTotal) |
 | `AMB-5C-01` | `lineasConCABYS` con líneas exoneradas |
+
+Ver descripción completa de cada bloqueo en [`normativa/ambiguedades.md`](../normativa/ambiguedades.md).
 
 ---
 
 ## Seguridad
 
 **Implementado en el handler:**
-- Validación de Content-Type
+- Validación de Content-Type (tipo de medio base exacto)
+- Rechazo de cuerpos base64 (`isBase64Encoded = true`)
 - Límite de payload (1 MiB)
 - Sin exposición de stack traces en errores 500
 - Identificador de solicitud (`requestId`) en logs de error internos

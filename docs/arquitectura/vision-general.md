@@ -165,8 +165,9 @@ Queda prohibido el uso de `number` IEEE 754 para cualquier operación monetaria 
 | `LineCalculationService` | ✅ Implementado |
 | `DocumentSummaryService` — totales básicos (5A) | ✅ Implementado |
 | `DocumentSummaryService` — categorías CAByS (5B) | ✅ Implementado |
+| `OtrosCargos` y `TotalOtrosCargos` (5D) | ✅ Implementado |
 | Categorías exoneradas (5C) | 🔒 Bloqueado — AMB-5C-01 |
-| `OtrosCargos` y `TotalIVADevuelto` (5D) | 🔒 Bloqueado |
+| `TotalIVADevuelto` (5D) | 🔒 Bloqueado — AMB-5D-01 |
 | Adaptador HTTP + handler Lambda (Incremento 4) | ✅ Implementado |
 
 Ver [`docs/estado-proyecto.md`](../estado-proyecto.md) para el estado completo.

@@ -97,7 +97,7 @@ export function mapearError(error: unknown, requestId?: string): MappedError {
     statusCode: 500,
     body: {
       error: 'INTERNAL_ERROR',
-      message: 'Error interno del servidor. Consulte los registros con el identificador indicado.',
+      message: 'Error interno del servidor. Consulte los registros del sistema.',
     },
   };
 }
