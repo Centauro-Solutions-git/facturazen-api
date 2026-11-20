@@ -239,66 +239,133 @@ Cada regla o decisión tributaria del proyecto se clasifica en uno de cuatro est
 
 - **Estado:** `PENDIENTE` — bloqueado para producción.
 - **Incremento afectado:** 5C.
-- **Referencias normativas exactas:**
-  - **Anexo 1 v4.4, pág. 50, `TotalServGravados` (con exoneración):** *"En el caso que exista una exoneración Este campo se obtiene de la multiplicación (1-porcentaje de exoneración) por el monto total de la venta de servicios. Porcentaje de exoneración: (Suma de los montos exonerados /Suma de los montos de impuesto)"*
-  - **Anexo 1 v4.4, pág. 51, `TotalServExonerado`:** *"Se obtiene de la multiplicación del porcentaje de la exoneración por el monto total del servicio. Porcentaje de exoneración: (Suma de los montos exonerados /Suma de los montos de impuesto)"*
-  - **Anexo 1 v4.4, pág. 52, `TotalMercExonerada`:** *"Se obtiene de la multiplicación del porcentaje de la exoneración por el monto total de la venta de mercancías. Porcentaje de exoneración: (Suma de los montos exonerados /Suma de los montos de impuesto)"*
-  - **Anexo 1 v4.4, pág. 14:** Establece `ROUND_HALF_UP` a 5 decimales para campos monetarios. No menciona el cociente intermedio de porcentaje de exoneración.
 
-- **Análisis de las ambigüedades identificadas:**
+#### Texto literal del Anexo 1 v4.4
 
-  **Ambigüedad 1 — Nivel de agregación del porcentaje de exoneración:**
+| Campo | Pág. | Texto literal |
+| :--- | :--- | :--- |
+| `TotalServGravados` (con exoneración) | 50 | *«En el caso que exista una exoneración Este campo se obtiene de la multiplicación (1-porcentaje de exoneración) por el monto total de la venta de servicios. Porcentaje de exoneración: (Suma de los montos exonerados /Suma de los montos de impuesto)»* |
+| `TotalServExonerado` | 51 | *«Se obtiene de la multiplicación del porcentaje de la exoneración por el monto total del servicio. Porcentaje de exoneración: (Suma de los montos exonerados /Suma de los montos de impuesto)»* |
+| `TotalMercanciasGravadas` (con exoneración) | 51 | *«En el caso que exista una exoneración este campo se obtiene de la multiplicación (1-porcentaje de exoneración) por el monto total de la venta de mercancías. Porcentaje de exoneración: (Suma de los montos exonerados /Suma de los montos de impuesto)»* |
+| `TotalMercExonerada` | 52 | *«Se obtiene de la multiplicación del porcentaje de la exoneración por el monto total de la venta de mercancías. Porcentaje de exoneración: (Suma de los montos exonerados /Suma de los montos de impuesto)»* |
+| Política de redondeo | 14 | *«se debe de utilizar el siguiente método de redondeo: Cuando el dígito es menor que 5 [...] el anterior no se modifica. Cuando el dígito es mayor o igual que 5 [...] el anterior se incrementa en una unidad.»* — aplica a campos del comprobante; no menciona valores intermedios de cálculo. |
 
-  El texto dice *"Suma de los montos exonerados / Suma de los montos de impuesto"* sin especificar si la suma incluye solo las líneas de la categoría (servicios o mercancías) o todas las líneas del comprobante.
+#### Fórmula derivada del texto
 
-  | Interpretación | Descripción | Resultado (ejemplo: 1 servicio exo 5%, 1 mercancía exo 8%) |
-  | :--- | :--- | :--- |
-  | A — Por categoría | Σ solo líneas de servicio para TotalServExonerado; Σ solo líneas de mercancía para TotalMercExonerada | TotalServExonerado = 38461.53846; TotalMercExonerada = 80000.00000 |
-  | B — Global | Σ todas las líneas del comprobante para ambos campos | TotalServExonerado = 39487.17949; TotalMercExonerada = 78974.35897 |
+```
+pct_exo_svc  = Σ MontoExoneracion(líneas servicio) / Σ MontoImpuesto(líneas servicio)   [Interp. A]
+             = Σ MontoExoneracion(todas las líneas) / Σ MontoImpuesto(todas las líneas)  [Interp. B]
 
-  Diferencia entre interpretaciones: hasta ±1025 en el ejemplo analizado. La interpretación A es más coherente con el contexto (el campo describe servicios, la suma debería ser de servicios), pero el texto no lo establece explícitamente.
+TotalServExonerado  = pct_exo_svc × Σ MontoTotal(líneas servicio)
+TotalServGravados   = (1 − pct_exo_svc) × Σ MontoTotal(líneas servicio)
 
-  **Ambigüedad 2 — Escala del cociente intermedio:**
+pct_exo_mer  = Σ MontoExoneracion(líneas mercancía) / Σ MontoImpuesto(líneas mercancía)  [Interp. A]
+             = Σ MontoExoneracion(todas las líneas) / Σ MontoImpuesto(todas las líneas)   [Interp. B]
 
-  El cociente `Σ MontoExonerado / Σ MontoImpuesto` no es un campo monetario ni una tarifa. El Anexo 1 no especifica su escala ni política de redondeo.
+TotalMercExonerada  = pct_exo_mer × Σ MontoTotal(líneas mercancía)
+TotalMercGravadas   = (1 − pct_exo_mer) × Σ MontoTotal(líneas mercancía)
+```
 
-  | Opción | Cociente (5000/13000) | TotalServExonerado (× 100000) |
-  | :--- | :--- | :--- |
-  | Sin redondeo (precisión completa) | 0.38461538461... | 38461.53846 |
-  | Redondeado a 5 decimales | 0.38462 | 38462.00000 |
-  | Redondeado a 4 decimales | 0.3846 | 38460.00000 |
-  | Redondeado a 2 decimales | 0.38 | 38000.00000 |
+El multiplicando (`Σ MontoTotal de servicios` / `Σ MontoTotal de mercancías`) está explícitamente calificado por categoría en los cuatro campos. La ambigüedad recae únicamente en el sumando del cociente.
 
-  Diferencia entre opciones: de 0.46 (5 dec) a 461.54 (2 dec) respecto al cociente exacto.
+#### Ambigüedad 1 — Nivel de agregación del porcentaje
 
-- **Invariante algebraica verificada:**
+El texto dice *«Suma de los montos exonerados / Suma de los montos de impuesto»* sin especificar si la suma incluye solo las líneas de la categoría o todas las líneas del comprobante.
 
-  Independientemente de la interpretación del nivel de agregación, se cumple:
-  ```
-  TotalServGravados + TotalServExonerado = MontoTotalVentaServicios
-  TotalMercGravadas + TotalMercExonerada = MontoTotalVentaMercancías
-  ```
-  Esta invariante se cumple con cualquier escala del cociente, siempre que se use el mismo cociente para calcular ambos campos de la misma categoría.
+**Evidencia semántica a favor de Interpretación A (por categoría):**
 
-- **Denominador cero:**
+- El multiplicando de `TotalServExonerado` es *«monto total del servicio»* (calificado).
+- El multiplicando de `TotalMercExonerada` es *«monto total de la venta de mercancías»* (calificado).
+- Si el porcentaje fuera global, el multiplicando sería *«monto total de la venta»* sin calificador.
+- La coherencia entre multiplicando calificado y sumando calificado apunta a Interpretación A.
 
-  Si `Σ MontoImpuesto = 0` para una categoría, la división es indefinida. Sin embargo, este caso es imposible en la práctica: si hay exoneración, hay impuesto (R-EXO-01 requiere `MontoExoneracion ≤ Monto` y `Monto > 0`). El denominador cero solo ocurriría si se proveen líneas exoneradas sin impuesto, lo cual es inválido por Fase 1.
+**Limitación:** el texto del cociente no dice *«de la categoría»* explícitamente. La Interpretación A es una inferencia fuertemente respaldada por el contexto, no una certeza normativa.
 
-- **Decisión de implementación:**
+**Condición necesaria y suficiente de equivalencia entre A y B:**
 
-  AMB-5C-01 permanece bloqueado. Las dos ambigüedades son materiales:
-  1. El nivel de agregación produce diferencias de hasta ±1025 en documentos mixtos.
-  2. La escala del cociente produce diferencias de hasta 461 en casos con cocientes no exactos.
+Sean `E_s = Σ MontoExonerado(servicios)`, `I_s = Σ MontoImpuesto(servicios)`, `E_m = Σ MontoExonerado(mercancías)`, `I_m = Σ MontoImpuesto(mercancías)`.
 
-  Ninguna de las dos puede resolverse por inferencia sin riesgo de producir resultados incorrectos que Hacienda rechace.
+Las interpretaciones A y B producen el mismo resultado si y solo si:
 
-- **Información normativa adicional requerida:**
+```
+E_s / I_s  =  E_m / I_m
+```
 
-  Para desbloquear AMB-5C-01 se requiere **una** de las siguientes:
-  1. Confirmación de Hacienda sobre si el porcentaje de exoneración se calcula por categoría (solo servicios para TotalServExonerado) o globalmente (todos los impuestos del comprobante).
-  2. Un comprobante XML real aceptado por Hacienda con líneas de servicio y mercancía ambas exoneradas, que permita verificar los valores de TotalServExonerado y TotalMercExonerada.
-  3. Confirmación de la escala del cociente intermedio (sin redondeo, 5 decimales, u otra).
+Es decir, cuando los cocientes efectivos de exoneración son iguales en ambas categorías. En cualquier otro caso divergen.
 
-- **Comportamiento del sistema:**
+**Casos equivalentes (A = B):**
 
-  Cuando se provee `lineasConCABYS` y hay líneas con exoneración, `calcularTotalesCategorias` lanza `NormativePendingValidationError` con `ambiguityId: 'AMB-5C-01'`. La modalidad 5A (sin `lineasConCABYS`) permanece disponible y calcula `TotalVenta = Σ MontoTotal` correctamente incluso con líneas exoneradas.
+| Caso | Condición | Razón algebraica |
+| :--- | :--- | :--- |
+| Solo una categoría en el documento | `I_m = 0` o `I_s = 0` | El cociente global colapsa al cociente de la única categoría |
+| Exoneración total en ambas categorías | `E_s = I_s` y `E_m = I_m` | Ambos cocientes = 1 |
+| Mismo cociente efectivo en ambas | `E_s/I_s = E_m/I_m` | Media ponderada igual a cada término |
+
+**Casos divergentes (A ≠ B) — verificados numéricamente:**
+
+| Caso | `TotalServExonerado` A | `TotalServExonerado` B | Diferencia |
+| :--- | :--- | :--- | :--- |
+| Solo servicios exonerados, mercancías con IVA sin exo (svc exo=5000/IVA=13000, mer IVA=13000) | 38461.53846 | 19230.76923 | −19230.76923 |
+| Solo mercancías exoneradas, servicios con IVA sin exo | 0.00000 | 19230.76923 | +19230.76923 |
+| Ambas categorías exoneradas, distinto cociente (svc 5000/13000, mer 10400/26000) | 38461.53846 | 39487.17949 | +1025.64103 |
+| Servicio gravado sin exo dentro de categoría mixta | 38461.53846 | 54655.87045 | +16194.33199 |
+| Exoneración total en servicios, parcial en mercancías | 100000.00000 | 69230.76923 | −30769.23077 |
+| Distintas tarifas IVA (4% y 13%), distinto cociente efectivo | 50000.00000 | 41176.47059 | −8823.52941 |
+
+**Conclusión crítica:** la ambigüedad se activa en cualquier documento que tenga líneas con IVA en ambas categorías (servicios y mercancías) con cocientes efectivos distintos. Esto incluye el caso de una sola categoría exonerada cuando la otra categoría tiene líneas con IVA. La afirmación anterior de que «una sola categoría exonerada no presenta ambigüedad» era incorrecta.
+
+> Nota de nomenclatura: en el ejemplo histórico, `montoExo=10400` corresponde a `TarifaExonerada=5.2` (no a 8 puntos de tarifa). 10400 = 26000 × 0.4, es decir, 40% del IVA exonerado. Los valores numéricos eran correctos; solo la etiqueta era imprecisa.
+
+#### Ambigüedad 2 — Escala del cociente intermedio
+
+El cociente `Σ MontoExonerado / Σ MontoImpuesto` es un valor intermedio de cálculo, no un campo del comprobante. La pág. 14 define la política de redondeo para campos numéricos del XML; no menciona valores intermedios. El Anexo 1 no especifica escala para este cociente.
+
+**Ejemplo verificado** (cociente 5000/13000, montoTotal=100000):
+
+| Opción | Cociente | `TotalServExonerado` | Diferencia vs. sin redondeo |
+| :--- | :--- | :--- | :--- |
+| Sin redondeo (precisión completa) | 0.38461538461… | **38461.53846** | 0.00000 |
+| Redondeado a 5 decimales | 0.38462 | 38462.00000 | +0.46154 |
+| Redondeado a 4 decimales | 0.3846 | 38460.00000 | −1.53846 |
+| Redondeado a 2 decimales | 0.38 | 38000.00000 | −461.53846 |
+
+La opción más conservadora es no redondear el cociente intermedio y aplicar `ROUND_HALF_UP` a 5 decimales únicamente al resultado final (`TotalServExonerado`, `TotalMercExonerada`). Esto minimiza el error acumulado y es coherente con la práctica estándar de aritmética decimal de precisión.
+
+#### Invariante algebraica verificada
+
+Con cualquier interpretación y cualquier escala del cociente, siempre que se use el mismo cociente para ambos campos de la misma categoría:
+
+```
+TotalServGravados + TotalServExonerado = Σ MontoTotal(líneas servicio)
+TotalMercGravadas + TotalMercExonerada = Σ MontoTotal(líneas mercancía)
+TotalExonerado = TotalServExonerado + TotalMercExonerada  (pág. 52)
+```
+
+#### Denominador cero
+
+Si `Σ MontoImpuesto = 0` para una categoría, la división es indefinida. Este caso es imposible en datos válidos de Fase 1: R-EXO-01 requiere `MontoExoneracion ≤ Monto` y `Monto > 0`. Si hay exoneración, hay impuesto. No requiere manejo especial en la fórmula.
+
+#### Evaluación de las ambigüedades
+
+| Ambigüedad | Impacto máximo verificado | ¿Resoluble por inferencia? |
+| :--- | :--- | :--- |
+| 1 — Nivel de agregación | Hasta −30769 (exo total en una categoría, parcial en otra) | No — inferencia fuerte pero no certeza normativa |
+| 2 — Escala del cociente | 0.46 (r5) a 461 (r2) | Parcialmente — «sin redondeo» es la opción más conservadora y técnicamente justificable |
+
+La Ambigüedad 1 se activa en cualquier documento con líneas de IVA en ambas categorías y cocientes efectivos distintos. Esto incluye el caso de una sola categoría exonerada cuando la otra tiene líneas con IVA. No existe un subconjunto de escenarios «seguros» que pueda habilitarse sin confirmación externa, salvo los documentos con una única categoría (solo servicios o solo mercancías, sin líneas de la otra).
+
+La Ambigüedad 2 tiene una respuesta técnicamente preferible (sin redondeo intermedio), pero sin confirmación oficial no puede descartarse que Hacienda aplique redondeo a 5 decimales en el cociente.
+
+#### Información normativa adicional requerida
+
+Para desbloquear AMB-5C-01 se requiere **una** de las siguientes:
+
+1. Confirmación de Hacienda sobre si el porcentaje de exoneración se calcula por categoría (solo líneas de servicio para `TotalServExonerado`) o globalmente (todas las líneas del comprobante).
+2. Un comprobante XML real aceptado por Hacienda con líneas de servicio **y** mercancía, donde al menos una categoría tenga exoneración y la otra tenga líneas con IVA (exoneradas o no), que permita verificar los valores de `TotalServExonerado` y `TotalMercExonerada`.
+3. Confirmación de la escala del cociente intermedio (sin redondeo, 5 decimales, u otra).
+
+Un comprobante con una única categoría (solo servicios o solo mercancías) no discrimina entre las dos interpretaciones. Un comprobante con ambas categorías pero sin líneas de IVA en la categoría no exonerada tampoco discrimina.
+
+#### Comportamiento del sistema
+
+Cuando se provee `lineasConCABYS` y hay líneas con exoneración, `calcularTotalesCategorias` lanza `NormativePendingValidationError` con `ambiguityId: 'AMB-5C-01'`. La modalidad 5A (sin `lineasConCABYS`) permanece disponible y calcula `TotalVenta = Σ MontoTotal` correctamente incluso con líneas exoneradas.

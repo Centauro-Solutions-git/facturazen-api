@@ -61,7 +61,7 @@ El análisis normativo del Incremento 5C (verificado contra el PDF SHA-256 `6e09
 
 **Ambigüedad 1 — Nivel de agregación del porcentaje:**
 
-El texto dice *"Porcentaje de exoneración: (Suma de los montos exonerados / Suma de los montos de impuesto)"* sin especificar si la suma incluye solo las líneas de la categoría (servicios o mercancías) o todas las líneas del comprobante. En documentos mixtos (servicios y mercancías ambos exonerados), las dos interpretaciones producen diferencias de hasta ±1025 en `TotalServExonerado`.
+El texto dice *"Porcentaje de exoneración: (Suma de los montos exonerados / Suma de los montos de impuesto)"* sin especificar si la suma incluye solo las líneas de la categoría (servicios o mercancías) o todas las líneas del comprobante. Las dos interpretaciones divergen en cualquier documento que tenga líneas con IVA en ambas categorías con cocientes efectivos distintos. Esto incluye el caso de una sola categoría exonerada cuando la otra tiene líneas con IVA. La diferencia puede superar los 19000 en documentos con una categoría exonerada y otra no.
 
 **Ambigüedad 2 — Escala del cociente intermedio:**
 
@@ -71,9 +71,9 @@ Ver análisis completo en [`docs/normativa/ambiguedades.md`](normativa/ambigueda
 
 ### Decisiones previas requeridas
 
-1. Confirmar si el porcentaje de exoneración se calcula por categoría (solo servicios para `TotalServExonerado`) o globalmente (todos los impuestos del comprobante).
-2. Confirmar la escala del cociente intermedio `Σ MontoExonerado / Σ MontoImpuesto` (sin redondeo, 5 decimales, u otra).
-3. Alternativamente: proveer un comprobante XML real aceptado por Hacienda con líneas de servicio y mercancía ambas exoneradas.
+1. Confirmar si el porcentaje de exoneración se calcula por categoría (solo líneas de servicio para `TotalServExonerado`) o globalmente (todas las líneas del comprobante). La evidencia semántica del Anexo 1 apunta a por categoría, pero no es certeza normativa.
+2. Confirmar la escala del cociente intermedio `Σ MontoExonerado / Σ MontoImpuesto`. La opción técnicamente preferible es sin redondeo intermedio, pero requiere confirmación.
+3. Alternativamente: proveer un comprobante XML real aceptado por Hacienda con líneas de servicio **y** mercancía, donde al menos una categoría tenga exoneración y la otra tenga líneas con IVA. Un comprobante con una única categoría (solo servicios o solo mercancías) no discrimina entre las dos interpretaciones.
 
 ### Criterios de aceptación (una vez desbloqueado)
 

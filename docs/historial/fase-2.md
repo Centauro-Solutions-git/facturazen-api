@@ -199,3 +199,114 @@ AMB-5C-01 permanece bloqueado. Se requiere confirmación de Hacienda sobre:
 Alternativamente: un comprobante XML real aceptado con líneas de servicio y mercancía ambas exoneradas.
 
 El registro completo de AMB-5C-01 fue actualizado en `docs/normativa/ambiguedades.md`.
+
+---
+
+## Spike de Validación Normativa 5C (2026-11-22)
+
+**Resultado:** AMB-5C-01 permanece bloqueado. No se implementó código productivo.
+
+**PDF verificado:** SHA-256 `6e093226b29b38c5c8de825f70c1b1cb8ed81e2f4a6eb0b3ff52708fc1eb2769` — sin cambios.
+
+### Hallazgos del spike
+
+#### Corrección de nomenclatura en el ejemplo existente
+
+El ejemplo anterior describía la mercancía como "exo 8%" con `montoExo=10400`. Verificación numérica:
+
+- `10400 / 200000 = 5.2%` de MontoTotal → no es 8 puntos de tarifa.
+- `10400 / 26000 = 0.4` → 40% del IVA exonerado, equivalente a `TarifaExonerada=5.2`.
+- Si `TarifaExonerada=8`: `MontoExo = 200000 × 8/100 = 16000` (no 10400).
+
+Los valores numéricos del ejemplo eran internamente consistentes (la diferencia de ±1025 es correcta para `montoExo=10400`). Solo la etiqueta "exo 8%" era imprecisa. El ejemplo se conserva con la descripción corregida a `TarifaExonerada=5.2`.
+
+#### Análisis semántico de la Ambigüedad 1
+
+Lectura comparada de los cuatro campos afectados:
+
+| Campo | Multiplicando (texto literal) | Sumando del cociente |
+| :--- | :--- | :--- |
+| `TotalServExonerado` | "monto total **del servicio**" | "Suma de los montos exonerados / Suma de los montos de impuesto" |
+| `TotalServGravados` | "monto total de la venta **de servicios**" | ídem |
+| `TotalMercExonerada` | "monto total de la venta **de mercancías**" | ídem |
+| `TotalMercGravadas` | "monto total de la venta **de mercancías**" | ídem |
+
+El multiplicando está calificado por categoría en los cuatro campos. Si el porcentaje fuera global, el multiplicando sería "monto total de la venta" sin calificador. La coherencia semántica apunta a Interpretación A (por categoría), pero el texto del cociente no lo establece explícitamente.
+
+#### Análisis de la Ambigüedad 2
+
+La pág. 14 define la política de redondeo para campos numéricos del comprobante. El cociente es un valor intermedio de cálculo, no un campo del XML. La opción técnicamente preferible es no redondear el cociente y aplicar `ROUND_HALF_UP` a 5 decimales solo al resultado final. Esto minimiza el error acumulado y es coherente con la práctica estándar de aritmética decimal de precisión.
+
+#### Evaluación de las ambigüedades
+
+| Ambigüedad | ¿Resoluble por inferencia? | Riesgo si se implementa sin confirmación |
+| :--- | :--- | :--- |
+| 1 — Nivel de agregación | No — inferencia fuerte, no certeza normativa | Hacienda rechaza el comprobante si el porcentaje es incorrecto |
+| 2 — Escala del cociente | Parcialmente — "sin redondeo" es la opción más conservadora | Diferencia de hasta 0.46 (r5) a 461 (r2) en el campo final |
+
+#### Disponibilidad de sandbox y XML de prueba
+
+- XSD oficiales: bloqueados (HTTP 403 desde CloudFront/Cloudflare, registrado en `docs/normativa/fuentes.md`).
+- XML de prueba aceptados: no disponibles en el repositorio.
+- Sandbox de Hacienda: no configurado en el proyecto.
+- Credenciales ATV: no presentes en el repositorio.
+
+Para ejecutar validación empírica se requiere: acceso autorizado al portal ATV o al ambiente de pruebas de Hacienda, y un comprobante con líneas de servicio y mercancía ambas exoneradas con distintos porcentajes de tarifa.
+
+### Decisión
+
+AMB-5C-01 permanece bloqueado. La Ambigüedad 1 no puede resolverse por inferencia sin riesgo tributario. La Ambigüedad 2 tiene una respuesta técnicamente preferible pero requiere confirmación para garantizar que Hacienda no aplique redondeo al cociente.
+
+El registro completo de AMB-5C-01 fue actualizado en `docs/normativa/ambiguedades.md` con: texto literal del PDF para los cuatro campos, fórmula derivada, corrección de nomenclatura del ejemplo, análisis semántico de la Ambigüedad 1, tabla de impacto de escala para la Ambigüedad 2, invariante algebraica, denominador cero y evaluación comparativa.
+
+---
+
+## Corrección del Análisis de Equivalencia 5C (2026-11-22)
+
+**Resultado:** Corrección de un error en la recomendación del spike anterior. AMB-5C-01 permanece bloqueado. No se modificó código productivo.
+
+### Error corregido
+
+El spike anterior afirmaba que los documentos con exoneración en una sola categoría no presentan ambigüedad de agregación. Esto es incorrecto.
+
+**Contraejemplo verificado:**
+
+- Servicio: montoTotal=100000, IVA=13000, exo=5000
+- Mercancía: montoTotal=100000, IVA=13000, exo=0 (no exonerada)
+
+| Interpretación | `TotalServExonerado` | Diferencia |
+| :--- | :--- | :--- |
+| A (por categoría): pct = 5000/13000 | 38461.53846 | — |
+| B (global): pct = 5000/26000 | 19230.76923 | −19230.76923 |
+
+La diferencia existe porque en Interpretación B el denominador incluye el IVA de la mercancía (13000), aunque la mercancía no tenga exoneración.
+
+### Condición de equivalencia derivada algebraicamente
+
+Las interpretaciones A y B producen el mismo resultado si y solo si:
+
+```
+Σ MontoExonerado(servicios) / Σ MontoImpuesto(servicios)
+  =
+Σ MontoExonerado(mercancías) / Σ MontoImpuesto(mercancías)
+```
+
+Los únicos casos donde esto se garantiza sin verificación empírica son:
+
+1. El documento tiene líneas de una sola categoría (sin líneas de la otra con IVA).
+2. Exoneración total en ambas categorías (cociente = 1 en ambas).
+3. Mismo cociente efectivo en ambas categorías (condición no verificable a priori sin conocer los valores).
+
+### Impacto en la recomendación
+
+La recomendación de implementación parcial del spike anterior (habilitar documentos con una sola categoría exonerada) era incorrecta. La ambigüedad se activa en cualquier documento con líneas de IVA en ambas categorías con cocientes efectivos distintos, incluyendo el caso de una sola categoría exonerada.
+
+El único subconjunto implementable sin confirmación externa es el de documentos con una única categoría en el documento (sin líneas de la otra categoría con IVA en absoluto). Este subconjunto es demasiado restrictivo para ser útil en producción.
+
+**Recomendación definitiva:** mantener AMB-5C-01 completamente bloqueado hasta confirmación de Hacienda o XML empírico discriminante.
+
+### Documentación actualizada
+
+- `docs/normativa/ambiguedades.md`: sección AMB-5C-01 actualizada con condición de equivalencia algebraica, tabla de casos divergentes verificados numéricamente, corrección de la afirmación sobre una sola categoría exonerada.
+- `docs/plan-implementacion.md`: decisiones previas y descripción de Ambigüedad 1 actualizadas.
+- `docs/estado-proyecto.md`: próximos pasos actualizados.

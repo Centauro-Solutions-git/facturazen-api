@@ -133,7 +133,7 @@ Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
 
 ## Próximos pasos
 
-1. **Incremento 5C** — Requiere resolución de AMB-5C-01. El análisis normativo del Incremento 5C identificó dos ambigüedades materiales: (1) el nivel de agregación del porcentaje de exoneración (por categoría vs. global, diferencia de hasta ±1025 en documentos mixtos) y (2) la escala del cociente intermedio (diferencia de hasta 461 entre opciones). Se requiere confirmación de Hacienda o un comprobante real aceptado con líneas de servicio y mercancía ambas exoneradas. Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
+1. **Incremento 5C** — Requiere resolución de AMB-5C-01. El spike de validación normativa confirmó dos ambigüedades materiales: (1) el nivel de agregación del porcentaje de exoneración — la evidencia semántica apunta a Interpretación A (por categoría) pero no es certeza normativa; la ambigüedad se activa en cualquier documento con líneas de IVA en ambas categorías con cocientes efectivos distintos, incluyendo el caso de una sola categoría exonerada; (2) la escala del cociente intermedio — "sin redondeo" es la opción técnicamente preferible pero requiere confirmación. No hay sandbox ni XML de prueba disponibles en el proyecto. Se requiere acceso al portal ATV o un comprobante real con líneas de servicio y mercancía donde al menos una categoría tenga exoneración y la otra tenga líneas con IVA. Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
 2. **Incremento 4** — Implementar el adaptador HTTP y el handler AWS Lambda para exponer `LineCalculationService` mediante `POST /v1/calculos/lineas`. Sin bloqueo normativo.
 
 ---
