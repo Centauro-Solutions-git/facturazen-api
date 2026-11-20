@@ -14,7 +14,7 @@
 LineCalculationResult[]  (resultados de Fase 1)
         │
         ▼
-DocumentSummaryService.calcularResumen(tipoDocumento, lineasCalculadas, lineasConCABYS?)
+DocumentSummaryService.calcularResumen(tipoDocumento, lineasCalculadas, lineasConCABYS?, otrosCargos?)
         │
         ├─ Sin lineasConCABYS → modalidad 5A (totales básicos)
         └─ Con lineasConCABYS → modalidad 5B (totales + categorías CAByS)
@@ -39,7 +39,7 @@ Cuando se llama sin `lineasConCABYS`:
 | `totalDesgloseImpuesto` | Agrupado por (Codigo, CodigoTarifaIVA) | Siempre |
 | `totalImpuesto` | Σ ImpuestoNeto | Condición 4 en REP |
 | `totalImpAsumEmisorFabrica` | Σ ImpuestoAsumidoEmisorFabrica | Condición 4 en FEE, FEC, REP |
-| `totalComprobante` | TotalVentaNeta + TotalImpuesto; REP: = TotalVenta | Siempre |
+| `totalComprobante` | TotalVentaNeta + TotalImpuesto (sin OtrosCargos); REP: = TotalVenta | Siempre |
 | `categorias` | `undefined` | — |
 
 Compatible con líneas exoneradas.
@@ -118,9 +118,11 @@ En REP, `categorias` siempre es `undefined` (los campos de categoría son Condic
 
 ```
 TotalVentaNeta = TotalVenta − TotalDescuentos          (todos excepto REP)
-TotalVentaNeta + TotalImpuesto = TotalComprobante      (todos excepto REP)
+TotalVentaNeta + TotalImpuesto + TotalOtrosCargos = TotalComprobante  (todos excepto REP)
 TotalGravado + TotalExento + TotalNoSujeto = TotalVenta  (5B sin exoneradas)
 ```
+
+Cuando no se proveen `otrosCargos`, `TotalOtrosCargos` es `undefined` y no se suma a `TotalComprobante`.
 
 La calculadora nunca devuelve un `TotalVenta` incorrecto ni categorías parciales presentadas como definitivas.
 
@@ -133,7 +135,6 @@ La calculadora nunca devuelve un `TotalVenta` incorrecto ni categorías parciale
 | Categorías exoneradas (`TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`) | 🔒 Bloqueado | AMB-5C-01 |
 | `TotalOtrosCargos` | ✅ Implementado (5D) | — |
 | `TotalIVADevuelto` | 🔒 Bloqueado | AMB-5D-01: fórmula verificada; requiere catálogo de CAByS de servicios médicos (no listado en el Anexo 1) y `montoPagadoTarjeta` como entrada |
-| Categorías exoneradas (`TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`) | 🔒 Bloqueado | AMB-5C-01 |
 
 ---
 

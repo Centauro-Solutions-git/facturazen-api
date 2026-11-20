@@ -55,6 +55,7 @@ Agrega los resultados de Fase 1 para producir el `ResumenFactura`:
 
 - **Incremento 5A** (completado): `TotalVenta`, `TotalDescuentos`, `TotalVentaNeta`, `TotalDesgloseImpuesto`, `TotalImpuesto`, `TotalImpAsumEmisorFabrica`, `TotalComprobante`
 - **Incremento 5B** (completado): clasificación CAByS (servicio/mercancía), totales por categoría (`TotalServGravados`, `TotalMercanciasGravadas`, `TotalServExentos`, `TotalMercanciasExentas`, `TotalServNoSujeto`, `TotalMercNoSujeta`, `TotalGravado`, `TotalExento`, `TotalNoSujeto`)
+- **Incremento 5D** (completado, parcial): `TotalOtrosCargos` y actualización de `TotalComprobante` — `TotalIVADevuelto` bloqueado (AMB-5D-01)
 - **Incremento 5C** (pendiente): categorías exoneradas — bloqueado por AMB-5C-01
 - **Incremento 4** (completado): adaptador HTTP (`POST /v1/calculos/lineas`, `POST /v1/calculos/documento`, `GET /health`), handler AWS Lambda
 
@@ -124,12 +125,15 @@ curl -X POST https://<api-gateway>/v1/calculos/documento \
     "lineas": [{
       "numeroLinea": 1,
       "cantidad": "1",
-      "precioUnitario": "1000",
+      "precioUnitario": "1000000",
       "impuestos": [{ "codigo": "01", "codigoTarifaIVA": "08", "tarifa": "13.00" }]
     }],
-    "lineasConCABYS": [{ "numeroLinea": 1, "codigoCABYS": "9000000000000" }]
+    "lineasConCABYS": [{ "numeroLinea": 1, "codigoCABYS": "9000000000000" }],
+    "otrosCargos": [{ "tipoDocumentoOC": "01", "detalle": "Cargo adicional", "montoCargo": "500" }]
   }'
 ```
+
+`lineasConCABYS` y `otrosCargos` son opcionales.
 
 Ver [`docs/contratos/http-api.md`](docs/contratos/http-api.md) para el contrato HTTP completo.
 
@@ -185,6 +189,17 @@ const resumen = DocumentSummaryService.calcularResumen('FE', resultados, [
 ```
 
 > Cuando hay líneas con exoneración y se proveen `lineasConCABYS`, la calculadora rechaza la solicitud con `AMB-5C-01` (fórmula de categorías exoneradas pendiente). Omitir `lineasConCABYS` produce los totales básicos de 5A sin restricción.
+
+### Fase 2 — OtrosCargos (Incremento 5D)
+
+```typescript
+const resumen = DocumentSummaryService.calcularResumen('FE', resultados, undefined, [
+  { tipoDocumentoOC: '01', detalle: 'Cargo adicional', montoCargo: '500' }
+]);
+
+// resumen.totalOtrosCargos?.toFixedString() → "500.00000"
+// resumen.totalComprobante.toFixedString()  → "1130500.00000"
+```
 
 Para el contrato completo de entrada y salida, ver [`docs/contratos/servicios-calculo.md`](docs/contratos/servicios-calculo.md).
 

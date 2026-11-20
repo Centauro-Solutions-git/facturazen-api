@@ -1,19 +1,19 @@
 /**
- * Pruebas de documentación — Ejemplos del contrato-api.md
+ * Pruebas de documentación — Ejemplos de servicios-calculo.md
  *
- * Verifica que los ejemplos JSON documentados en contrato-api.md sean:
+ * Verifica que los ejemplos JSON documentados en docs/contratos/servicios-calculo.md sean:
  * 1. Aceptados por el esquema Zod (parseAndValidateDocumentContext).
  * 2. Produzcan los resultados documentados mediante LineCalculationService.
  *
- * Referencia: docs/arquitectura/contrato-api.md, secciones 3.1, 4.3–4.6.
+ * Referencia: docs/contratos/servicios-calculo.md, §1.2 y §1.4.
  */
 import { describe, expect, it } from 'vitest';
 import { LineCalculationService } from '../../../src/application/services/line-calculation.service.js';
 import { parseAndValidateDocumentContext } from '../../../src/application/schemas/document-context.schema.js';
 
-describe('Documentación — Ejemplos de contrato-api.md', () => {
-  // ── Sección 3.1: Request FE con exoneración ──────────────────────────────
-  describe('Sección 3.1 — Request FE con descuento y exoneración', () => {
+describe('Documentación — Ejemplos de servicios-calculo.md', () => {
+  // ── §1.2 / §1.4: Request FE con descuento y exoneración ─────────────────
+  describe('§1.4 — Request FE con descuento y exoneración', () => {
     const requestFE = {
       tipoDocumento: 'FE',
       lineas: [
@@ -76,8 +76,8 @@ describe('Documentación — Ejemplos de contrato-api.md', () => {
     });
   });
 
-  // ── Sección 4.4: Request FEE exento ─────────────────────────────────────
-  describe('Sección 4.4 — Request FEE con IVA exento (codigoTarifaIVA 10)', () => {
+  // ── §1.5 FEE: IVA exento ──────────────────────────────────────────────
+  describe('§1.5 — Request FEE con IVA exento (codigoTarifaIVA 10)', () => {
     const requestFEE = {
       tipoDocumento: 'FEE',
       lineas: [
@@ -134,8 +134,8 @@ describe('Documentación — Ejemplos de contrato-api.md', () => {
     });
   });
 
-  // ── Sección 4.5: Request REP ─────────────────────────────────────────────
-  describe('Sección 4.5 — Request REP con IVA 13%', () => {
+  // ── §1.5 REP: IVA 13% ────────────────────────────────────────────────
+  describe('§1.5 — Request REP con IVA 13%', () => {
     const requestREP = {
       tipoDocumento: 'REP',
       lineas: [
@@ -197,8 +197,8 @@ describe('Documentación — Ejemplos de contrato-api.md', () => {
     });
   });
 
-  // ── Sección 4.6: Request FE con código 03 + IVA ──────────────────────────
-  describe('Sección 4.6 — Request FE con impuesto específico código 03 + IVA', () => {
+  // ── §1.5 FE: impuesto específico código 03 + IVA ──────────────────────
+  describe('§1.5 — Request FE con impuesto específico código 03 + IVA', () => {
     const requestEsp03 = {
       tipoDocumento: 'FE',
       lineas: [

@@ -73,13 +73,15 @@ Ejecuta tres capas de validación antes de invocar el dominio:
 
 #### Nivel `lineas[]`
 
+> **Contrato de cálculo vs. contrato XML:** `codigoCABYS`, `unidadMedida` y `detalle` son obligatorios en el XML de Hacienda pero no son operandos de ninguna fórmula de cálculo. La calculadora los acepta como opcionales; el servicio de emisión es responsable de validar su presencia antes de construir el XML.
+
 | Campo | FE/FEE/FEC/TE/NC/ND | REP | Validación |
 | :--- | :--- | :--- | :--- |
 | `numeroLinea` | Obligatorio | Condicional | Entero 1–1000 |
-| `codigoCABYS` | Obligatorio | **Inexistente** | 13 dígitos numéricos |
+| `codigoCABYS` | Opcional (XML: obligatorio en FE/FEE/FEC/TE) | **Inexistente** | 13 dígitos numéricos |
 | `cantidad` | Obligatorio | **Inexistente** | Decimal > 0 (string) |
-| `unidadMedida` | Obligatorio | **Inexistente** | 1–15 chars |
-| `detalle` | Obligatorio | Condicional | 3–200 chars |
+| `unidadMedida` | Opcional (XML: obligatorio) | **Inexistente** | 1–15 chars |
+| `detalle` | Opcional (XML: obligatorio) | Opcional (XML: obligatorio) | 3–200 chars |
 | `precioUnitario` | Obligatorio | **Inexistente** | Decimal ≥ 0 (string) |
 | `montoTotal` | **Inexistente** | Obligatorio | Decimal > 0 (string). Monto sin impuestos (pág. 35) |
 | `descuentos` | Opcional (máx 5) | **Inexistente** | Ver tabla de descuentos |
