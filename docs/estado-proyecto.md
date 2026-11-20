@@ -127,8 +127,8 @@ Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
 
 | Métrica | Valor |
 | :--- | :--- |
-| Suites | 27 |
-| Pruebas | 821 / 821 (100% pass) |
+| Suites | 28 |
+| Pruebas | 848 / 848 (100% pass) |
 | Statements | 97.46% |
 | Branches | 94.17% |
 | Functions | 100% |

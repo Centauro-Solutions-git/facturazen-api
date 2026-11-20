@@ -38,7 +38,7 @@ El handler espera el formato **API Gateway HTTP API (v2)** (`APIGatewayProxyEven
 - **Campos Condición 4:** omitidos del JSON (nunca `null`).
 - **Campos opcionales sin valor:** omitidos del JSON (nunca `null`). Por ejemplo, `totalDescuentos` se omite cuando no hay descuentos.
 - **Campos obligatorios con valor cero:** incluidos como `"0.00000"`.
-- **Propiedades desconocidas:** rechazadas con `400 INVALID_REQUEST`.
+- **Propiedades desconocidas:** rechazadas con `400 INVALID_REQUEST` en todos los objetos del payload (raíz, líneas, impuestos, descuentos, exoneración, `datosImpuestoEspecifico`, `lineasConCABYS[]`, `otrosCargos[]`, `identificacionTercero`).
 - **Límite de payload:** 1 MiB.
 - **Versión normativa:** `"versionNormativa": "4.4"` en todas las respuestas exitosas.
 
@@ -265,7 +265,7 @@ Todas las respuestas de error tienen la misma estructura:
 | `AMB-SIN-IVA-01` | `lineasConCABYS` con líneas sin impuesto IVA (solo específicos o sin impuestos) |
 | `AMB-MULTI-IVA-01` | `lineasConCABYS` con línea que tiene más de un impuesto IVA |
 
-> Los errores de dominio ordinarios (`DomainError`) como `numeroLinea` duplicado en `lineasCalculadas` producen `422 UNPROCESSABLE_REQUEST` sin `ambiguityId`.
+> Los errores de dominio ordinarios (`DomainError`) como `numeroLinea` duplicado en `lineasCalculadas` (`DUPLICATE_LINE_NUMBER`), `numeroLinea` duplicado en `lineasConCABYS` (`DUPLICATE_CABYS_ASSOCIATION`) o `tipoDocumento` inconsistente entre líneas (`DOCUMENT_TYPE_MISMATCH`) producen `422 UNPROCESSABLE_REQUEST` sin `ambiguityId`.
 
 Ver descripción completa de cada bloqueo en [`normativa/ambiguedades.md`](../normativa/ambiguedades.md).
 

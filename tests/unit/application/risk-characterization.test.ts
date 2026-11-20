@@ -374,8 +374,8 @@ describe('R-03 — Unicidad de numeroLinea en lineasCalculadas', () => {
 
     expect(error).toBeInstanceOf(DomainError);
     if (error instanceof DomainError) {
-      // Código de dominio observable para consumidores TypeScript
-      expect(error.codigo).toBe('INVALID_DOCUMENT_TYPE');
+      // Código semánticamente preciso (DT-01)
+      expect(error.codigo).toBe('DUPLICATE_LINE_NUMBER');
       // Regla de trazabilidad
       const detalle = error.detalles[0];
       expect(detalle?.regla).toBe('R-RES-LINEA-UNICA');

@@ -977,7 +977,7 @@ describe('Bloqueos R-01, R-02 y R-03 desde endpoint HTTP', () => {
   });
 
   it('R-03: numeroLinea duplicado en lineas[] → 422 UNPROCESSABLE_REQUEST sin ambiguityId', () => {
-    // DomainError ordinario (no NormativePendingValidationError): no lleva ambiguityId.
+    // DomainError DUPLICATE_LINE_NUMBER (no NormativePendingValidationError): no lleva ambiguityId.
     const res = post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: [

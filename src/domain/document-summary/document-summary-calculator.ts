@@ -124,7 +124,7 @@ function validarEntrada(input: DocumentSummaryInput): void {
   for (const linea of input.lineasCalculadas) {
     if (numerosLinea.has(linea.numeroLinea)) {
       throw new DomainError(
-        'INVALID_DOCUMENT_TYPE',
+        'DUPLICATE_LINE_NUMBER',
         `numeroLinea ${linea.numeroLinea} aparece más de una vez en lineasCalculadas. Cada línea debe tener un número único dentro del comprobante.`,
         [
           {
@@ -152,7 +152,7 @@ function validarEntrada(input: DocumentSummaryInput): void {
   for (const linea of input.lineasCalculadas) {
     if (linea.tipoDocumento !== input.tipoDocumento) {
       throw new DomainError(
-        'INVALID_DOCUMENT_TYPE',
+        'DOCUMENT_TYPE_MISMATCH',
         `La línea ${linea.numeroLinea} tiene tipoDocumento '${linea.tipoDocumento}' pero el comprobante es '${input.tipoDocumento}'. Todas las líneas deben pertenecer al mismo tipo de comprobante.`,
         [
           {

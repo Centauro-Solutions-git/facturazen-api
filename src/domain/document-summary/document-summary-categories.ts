@@ -78,7 +78,7 @@ function construirMapaCABYS(
   for (const entrada of lineasConCABYS) {
     if (mapa.has(entrada.numeroLinea)) {
       throw new DomainError(
-        'INVALID_DOCUMENT_TYPE',
+        'DUPLICATE_CABYS_ASSOCIATION',
         `Número de línea duplicado en lineasConCABYS: ${entrada.numeroLinea}. Cada línea debe aparecer exactamente una vez.`,
         [
           {
@@ -99,7 +99,7 @@ function construirMapaCABYS(
     }
     if (!numerosCalculados.has(entrada.numeroLinea)) {
       throw new DomainError(
-        'INVALID_DOCUMENT_TYPE',
+        'DUPLICATE_CABYS_ASSOCIATION',
         `lineasConCABYS contiene numeroLinea ${entrada.numeroLinea} que no existe en lineasCalculadas.`,
         [
           {

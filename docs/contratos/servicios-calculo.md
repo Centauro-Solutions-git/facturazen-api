@@ -241,15 +241,17 @@ La asociación es por `numeroLinea`, no por posición de arreglo.
 
 ### 2.5. Validaciones y errores
 
+> **Evolución contractual DT-01:** Los códigos `DUPLICATE_LINE_NUMBER`, `DUPLICATE_CABYS_ASSOCIATION` y `DOCUMENT_TYPE_MISMATCH` reemplazan el uso de `INVALID_DOCUMENT_TYPE` en Fase 2. El código `INVALID_DOCUMENT_TYPE` se preserva en `DOMAIN_ERROR_CODES` y sigue siendo lanzado por `assertValidDocumentType()` (tipo de documento literalmente inválido) y por la guardia defensiva de `stage1-monto-total.ts`. Los tres nuevos códigos producen `422 UNPROCESSABLE_REQUEST` sin `ambiguityId`, igual que cualquier `DomainError` ordinario. Los esquemas `LineaConCABYSSchema` e `IdentificacionTerceroSchema` ahora rechazan propiedades desconocidas con `ZodError → 400 INVALID_REQUEST`, consistente con todos los demás esquemas y con el contrato HTTP documentado.
+
 | Condición | Error |
 | :--- | :--- |
 | `tipoDocumento` inválido | `ZodError` |
 | `lineasCalculadas` vacío | `DomainError(MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE)` |
-| `tipoDocumento` inconsistente entre líneas | `DomainError(INVALID_DOCUMENT_TYPE)` |
+| `tipoDocumento` inconsistente entre líneas | `DomainError(DOCUMENT_TYPE_MISMATCH)` |
 | `codigoCABYS` con formato inválido | `ZodError` |
-| `numeroLinea` duplicado en `lineasCalculadas` | `DomainError(INVALID_DOCUMENT_TYPE)` — regla `R-RES-LINEA-UNICA` (invariante de contrato interno, `INFERIDA`) |
-| `numeroLinea` duplicado en `lineasConCABYS` | `DomainError(INVALID_DOCUMENT_TYPE)` |
-| `numeroLinea` en `lineasConCABYS` sin correspondencia en `lineasCalculadas` | `DomainError(INVALID_DOCUMENT_TYPE)` |
+| `numeroLinea` duplicado en `lineasCalculadas` | `DomainError(DUPLICATE_LINE_NUMBER)` — regla `R-RES-LINEA-UNICA` (invariante de contrato interno, `INFERIDA`) |
+| `numeroLinea` duplicado en `lineasConCABYS` | `DomainError(DUPLICATE_CABYS_ASSOCIATION)` |
+| `numeroLinea` en `lineasConCABYS` sin correspondencia en `lineasCalculadas` | `DomainError(DUPLICATE_CABYS_ASSOCIATION)` |
 | Línea en `lineasCalculadas` sin entrada en `lineasConCABYS` | `DomainError(MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE)` |
 | Líneas con exoneración cuando se provee `lineasConCABYS` | `NormativePendingValidationError(AMB-5C-01)` |
 | Líneas sin impuesto IVA cuando se provee `lineasConCABYS` | `NormativePendingValidationError(AMB-SIN-IVA-01)` |
@@ -259,6 +261,8 @@ La asociación es por `numeroLinea`, no por posición de arreglo.
 | `tipoDocumentoOC` inválido | `ZodError` |
 | Código `99` sin `tipoDocumentoOTROS` | `ZodError` |
 | Código `04` sin `identificacionTercero` o `nombreTercero` | `ZodError` |
+| Propiedad desconocida en `lineasConCABYS[]` | `ZodError` |
+| Propiedad desconocida en `identificacionTercero` | `ZodError` |
 
 ### 2.6. Invariantes garantizadas
 

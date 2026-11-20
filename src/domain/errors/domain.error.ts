@@ -9,6 +9,12 @@ export const DOMAIN_ERROR_CODES = [
   'DECIMAL_PRECISION_EXCEEDED',
   'DECIMAL_OUT_OF_RANGE',
   'INVALID_DOCUMENT_TYPE',
+  /** Tipo de documento inconsistente entre líneas calculadas y el comprobante. */
+  'DOCUMENT_TYPE_MISMATCH',
+  /** numeroLinea duplicado en lineasCalculadas. */
+  'DUPLICATE_LINE_NUMBER',
+  /** numeroLinea duplicado en lineasConCABYS, o numeroLinea sin correspondencia. */
+  'DUPLICATE_CABYS_ASSOCIATION',
   'FIELD_NOT_ALLOWED_FOR_DOCUMENT_TYPE',
   'MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE',
   'INVALID_REP_CONDICION_VENTA',

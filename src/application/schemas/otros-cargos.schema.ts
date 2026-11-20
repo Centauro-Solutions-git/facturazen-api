@@ -10,21 +10,25 @@ import { z } from 'zod';
 import { esCodigoCABYSValido } from '../../domain/catalogs/cabys-classification.js';
 import { OTROS_CARGOS_TIPOS } from '../../domain/document-summary/document-summary.types.js';
 
-export const LineaConCABYSSchema = z.object({
-  numeroLinea: z.number().int().positive(),
-  codigoCABYS: z.string().min(1).max(13).refine(esCodigoCABYSValido, {
-    message: 'codigoCABYS debe contener entre 1 y 13 dígitos numéricos.',
-  }),
-});
+export const LineaConCABYSSchema = z
+  .object({
+    numeroLinea: z.number().int().positive(),
+    codigoCABYS: z.string().min(1).max(13).refine(esCodigoCABYSValido, {
+      message: 'codigoCABYS debe contener entre 1 y 13 dígitos numéricos.',
+    }),
+  })
+  .strict();
 
 /**
  * Esquema Zod para IdentificacionTercero.
  * Fundamento: Anexo 1 v4.4, pág. 48.
  */
-export const IdentificacionTerceroSchema = z.object({
-  tipo: z.string().length(2),
-  numero: z.string().min(1).max(20),
-});
+export const IdentificacionTerceroSchema = z
+  .object({
+    tipo: z.string().length(2),
+    numero: z.string().min(1).max(20),
+  })
+  .strict();
 
 /**
  * Esquema Zod para un OtroCargo individual.
