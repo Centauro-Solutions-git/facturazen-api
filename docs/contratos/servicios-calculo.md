@@ -152,7 +152,8 @@ Los campos con Condición 4 se omiten completamente (nunca `null`). Los campos o
 DocumentSummaryService.calcularResumen(
   tipoDocumento: string,
   lineasCalculadas: readonly LineCalculationResult[],
-  lineasConCABYS?: readonly LineaConCABYS[]
+  lineasConCABYS?: readonly LineaConCABYS[],
+  otrosCargos?: readonly OtroCargo[]
 ): DocumentSummaryResult
 ```
 
@@ -163,6 +164,7 @@ DocumentSummaryService.calcularResumen(
 | `tipoDocumento` | `string` (enum) | Obligatorio | Mismo valor usado en Fase 1 |
 | `lineasCalculadas` | `LineCalculationResult[]` | Obligatorio | Resultados de `LineCalculationService`. No puede estar vacío |
 | `lineasConCABYS` | `LineaConCABYS[]` | Opcional | Habilita totales por categoría (5B). Debe tener una entrada por cada `numeroLinea` |
+| `otrosCargos` | `OtroCargo[]` | Opcional | Cargos adicionales (5D). Máximo 15. Condición 4 en REP |
 
 ```typescript
 interface LineaConCABYS {
@@ -179,6 +181,8 @@ La asociación es por `numeroLinea`, no por posición de arreglo.
 
 **Con `lineasConCABYS` (5B):** Totales básicos + categorías CAByS. Si alguna línea tiene exoneración, lanza `NormativePendingValidationError` (AMB-5C-01). Para documentos con exoneración, omitir `lineasConCABYS`.
 
+**Con `otrosCargos` (5D):** `TotalOtrosCargos = Σ MontoCargo`. `TotalComprobante` incluye los cargos. Condición 4 en REP: lanza `DomainError` si se proveen cargos con REP.
+
 **REP con `lineasConCABYS`:** `categorias = undefined` (Condición 4 en REP).
 
 ### 2.4. Estructura del resultado
@@ -191,7 +195,9 @@ La asociación es por `numeroLinea`, no por posición de arreglo.
 | `totalDesgloseImpuesto` | Siempre | Desglose por (Codigo, CodigoTarifaIVA) |
 | `totalImpuesto` | Condición 4 en REP | Σ ImpuestoNeto |
 | `totalImpAsumEmisorFabrica` | Condición 4 en FEE, FEC, REP | Σ ImpuestoAsumidoEmisorFabrica |
-| `totalComprobante` | Siempre | TotalVentaNeta + TotalImpuesto; REP: = TotalVenta |
+| `totalComprobante` | Siempre | TotalVentaNeta + TotalImpuesto + TotalOtrosCargos; REP: = TotalVenta |
+| `totalOtrosCargos` | Condición 4 en REP | Σ MontoCargo. Presente solo cuando se proveen `otrosCargos` |
+| `totalIVADevuelto` | Siempre `undefined` | Pendiente (AMB-5D-01): dos condiciones acumulativas de elegibilidad (CAByS médico + tarifa 4%) y ambigüedad IVA bruto/neto con exoneración |
 | `categorias` | Solo con `lineasConCABYS` y tipo ≠ REP | Totales por categoría (5B) |
 
 #### Campos de `categorias`
@@ -222,12 +228,17 @@ La asociación es por `numeroLinea`, no por posición de arreglo.
 | `numeroLinea` duplicado en `lineasConCABYS` | `DomainError(INVALID_DOCUMENT_TYPE)` |
 | `numeroLinea` en `lineasConCABYS` sin correspondencia | `DomainError(INVALID_DOCUMENT_TYPE)` |
 | Líneas con exoneración cuando se provee `lineasConCABYS` | `NormativePendingValidationError(AMB-5C-01)` |
+| `otrosCargos` con `tipoDocumento = REP` | `DomainError(FIELD_NOT_ALLOWED_FOR_DOCUMENT_TYPE)` |
+| `montoCargo ≤ 0` en algún cargo | `ZodError` |
+| `tipoDocumentoOC` inválido | `ZodError` |
+| Código `99` sin `tipoDocumentoOTROS` | `ZodError` |
+| Código `04` sin `identificacionTercero` o `nombreTercero` | `ZodError` |
 
 ### 2.6. Invariantes garantizadas
 
 ```
 TotalVentaNeta = TotalVenta − TotalDescuentos          (todos excepto REP)
-TotalVentaNeta + TotalImpuesto = TotalComprobante      (todos excepto REP)
+TotalVentaNeta + TotalImpuesto + TotalOtrosCargos = TotalComprobante  (todos excepto REP)
 TotalGravado + TotalExento + TotalNoSujeto = TotalVenta  (5B sin exoneradas)
 ```
 

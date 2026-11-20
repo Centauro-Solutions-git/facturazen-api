@@ -5,6 +5,102 @@ import type { LineCalculationResult } from '../pipeline/line-calculation.types.j
 import type { DecimalMoney } from '../value-objects/decimal-values.js';
 
 /**
+ * Códigos de tipo de documento para OtrosCargos (Nota 16, pág. 80).
+ *
+ * Fundamento: Anexo 1 v4.4, Nota 16, pág. 80.
+ */
+export const OTROS_CARGOS_TIPOS = [
+  '01', // Contribución parafiscal
+  '02', // Timbre de la Cruz Roja
+  '03', // Timbre de Benemérito Cuerpo de Bomberos de Costa Rica
+  '04', // Cobro de un tercero
+  '05', // Costos de Exportación
+  '06', // Impuesto de servicio 10%
+  '07', // Timbre de Colegios Profesionales
+  '08', // Depósitos de Garantía
+  '09', // Multas o Penalizaciones
+  '10', // Intereses Moratorios
+  '99', // Otros Cargos
+] as const;
+
+export type OtrosCargosTipo = (typeof OTROS_CARGOS_TIPOS)[number];
+
+/**
+ * Identificación de un tercero para OtrosCargos con código 04 (Cobro de un tercero).
+ *
+ * Fundamento: Anexo 1 v4.4, pág. 48 — IdentificacionTercero.
+ * Condición 2 en FE/FEE/FEC/TE/NC/ND; 4 en REP.
+ * Obligatorio cuando TipoDocumentoOC = "04".
+ */
+export interface IdentificacionTercero {
+  /**
+   * Tipo de identificación del tercero (Nota 4).
+   * String fijo de 2 posiciones.
+   */
+  readonly tipo: string;
+  /**
+   * Número de cédula física/jurídica/NITE/DIMEX/Extranjero No Domiciliado.
+   * Máximo 20 caracteres.
+   */
+  readonly numero: string;
+}
+
+/**
+ * Un cargo adicional del nodo OtrosCargos.
+ *
+ * Fundamento: Anexo 1 v4.4, págs. 47–49.
+ * El nodo OtrosCargos tiene cardinalidad {0,15}: de 0 a 15 repeticiones.
+ * Condición 2 en FE/FEE/FEC/TE/NC/ND; 4 en REP.
+ *
+ * MontoCargo es un importe INFORMADO por el emisor, no calculado por la API.
+ * El Anexo 1 no define fórmula para derivar MontoCargo desde PorcentajeOC.
+ */
+export interface OtroCargo {
+  /**
+   * Tipo de documento del cargo (Nota 16, pág. 80).
+   * Obligatorio. String fijo de 2 posiciones.
+   * Fundamento: pág. 47 — TipoDocumentoOC, Condición 1.
+   */
+  readonly tipoDocumentoOC: OtrosCargosTipo;
+  /**
+   * Descripción del tipo de cargo cuando tipoDocumentoOC = "99".
+   * Obligatorio si tipoDocumentoOC = "99". Mínimo 5, máximo 100 caracteres.
+   * Fundamento: pág. 48 — TipoDocumentoOTROS, Condición 2.
+   */
+  readonly tipoDocumentoOTROS?: string | undefined;
+  /**
+   * Identificación del tercero. Obligatorio cuando tipoDocumentoOC = "04".
+   * Condición 2 en FE/FEE/FEC/TE/NC/ND; 4 en REP.
+   * Fundamento: pág. 48 — IdentificacionTercero.
+   */
+  readonly identificacionTercero?: IdentificacionTercero | undefined;
+  /**
+   * Nombre o razón social del tercero. Obligatorio cuando tipoDocumentoOC = "04".
+   * Condición 2 en FE/FEC/TE/NC/ND; 4 en FEE y REP.
+   * Fundamento: pág. 49 — NombreTercero.
+   */
+  readonly nombreTercero?: string | undefined;
+  /**
+   * Descripción del cargo. Obligatorio.
+   * Máximo 160 caracteres. Sin mínimo normativo (pág. 49 no establece longitud mínima).
+   * Fundamento: pág. 49 — Detalle, Condición 1.
+   */
+  readonly detalle: string;
+  /**
+   * Porcentaje del cargo cuando aplica. Opcional.
+   * Decimal(9,5). Informativo/referencial — no se usa para calcular MontoCargo.
+   * Fundamento: pág. 49 — PorcentajeOC, Condición 2.
+   */
+  readonly porcentajeOC?: string | undefined;
+  /**
+   * Monto total del cargo. Obligatorio. Debe ser > 0.
+   * Decimal(18,5). Importe informado por el emisor.
+   * Fundamento: pág. 49 — MontoCargo, Condición 1.
+   */
+  readonly montoCargo: string;
+}
+
+/**
  * Asociación explícita entre un resultado de línea calculado (Fase 1) y su código CAByS.
  *
  * Diseño: registro vinculado explícitamente (no dos arreglos paralelos por posición).
@@ -57,6 +153,13 @@ export interface DocumentSummaryInput {
    * Debe contener exactamente una entrada por cada `numeroLinea` en `lineasCalculadas`.
    */
   readonly lineasConCABYS?: readonly LineaConCABYS[] | undefined;
+  /**
+   * Cargos adicionales del nodo OtrosCargos (Incremento 5D).
+   * Opcional. Máximo 15 elementos.
+   * Condición 4 en REP: si se proveen cargos con tipoDocumento=REP, se rechaza.
+   * Fundamento: Anexo 1 v4.4, págs. 47–49.
+   */
+  readonly otrosCargos?: readonly OtroCargo[] | undefined;
 }
 
 /**
@@ -272,15 +375,32 @@ export interface DocumentSummaryResult {
   readonly totalImpAsumEmisorFabrica: DecimalMoney | undefined;
 
   /**
-   * R-RES-11: TotalVentaNeta + TotalImpuesto (sin OtrosCargos ni IVADevuelto en 5A).
-   * Fundamento: pág. 56 — "se obtiene de la suma de los campos 'total venta neta',
-   * 'monto total del impuesto' y 'total otros cargos' menos 'total IVA devuelto'
-   * en caso de contar con dichos campos."
+   * R-RES-11: TotalVentaNeta + TotalImpuesto + TotalOtrosCargos − TotalIVADevuelto.
    * En REP: TotalComprobante = TotalVenta (pág. 56).
    *
    * Condición: 1 (Obligatorio) en todos los comprobantes.
    */
   readonly totalComprobante: DecimalMoney;
+
+  /**
+   * R-RES-OC: TotalOtrosCargos = Σ MontoCargo.
+   * Fundamento: Anexo 1 v4.4, pág. 54 — "Se obtiene de la suma de todos los
+   * campos Monto del cargo".
+   *
+   * Condición: 2 (Condicional) en FE/FEE/FEC/TE/NC/ND; 4 (Inexistente) en REP.
+   * Presente solo cuando se proveen `otrosCargos` y tipoDocumento ≠ REP.
+   */
+  readonly totalOtrosCargos: DecimalMoney | undefined;
+
+  /**
+   * R-RES-IVA-DEV: TotalIVADevuelto.
+   * Fundamento: Anexo 1 v4.4, pág. 54–55.
+   *
+   * PENDIENTE (AMB-5D-01): requiere MedioPago (monto pagado con tarjeta)
+   * y CAByS de servicios de salud. No implementado en 5D.
+   * Siempre undefined en la implementación actual.
+   */
+  readonly totalIVADevuelto: DecimalMoney | undefined;
 
   /** Reglas aplicadas en el cálculo documental (trazabilidad). */
   readonly reglasAplicadas: readonly string[];

@@ -21,7 +21,7 @@ Para el historial detallado de incrementos completados, consultar [Fase 1](histo
 | Incremento 5A | Fase 2 | ✅ Completado | Totales documentales básicos |
 | Incremento 5B | Fase 2 | ✅ Completado | Clasificación CAByS, totales por categoría |
 | **Incremento 5C** | Fase 2 | 🔒 **Bloqueado** | Categorías exoneradas (AMB-5C-01) |
-| **Incremento 5D** | Fase 2 | 🔒 **Bloqueado** | OtrosCargos y TotalIVADevuelto |
+| **Incremento 5D** | Fase 2 | ✅ **Completado (parcial)** | OtrosCargos y TotalOtrosCargos — TotalIVADevuelto bloqueado (AMB-5D-01) |
 
 > La numeración es histórica y no se renumera. El salto de 3.2D a 4 refleja el cierre de Fase 1 antes del adaptador HTTP. El salto de 4 a 5A refleja el cambio de fase funcional. No existe un "Incremento 5" monolítico; la unidad implementable más pequeña es el Incremento 5A.
 
@@ -89,13 +89,26 @@ Ver análisis completo en [`docs/normativa/ambiguedades.md`](normativa/ambigueda
 
 **Objetivo:** Implementar `TotalOtrosCargos` y `TotalIVADevuelto`, y actualizar `TotalComprobante`.
 
-**Bloqueado** hasta diseño del nodo `OtrosCargos`.
+**Estado parcial:** `TotalOtrosCargos` implementado. `TotalIVADevuelto` bloqueado (AMB-5D-01).
 
-### Decisiones previas requeridas
+### Capacidades implementadas
 
-1. Diseño del nodo `OtrosCargos` (estructura, validaciones, tipos de cargo).
-2. Confirmar alcance de `TotalIVADevuelto` — si aplica solo a servicios de salud con tarjeta o tiene otros escenarios.
-3. Confirmar si `MedioPago` es `XML_ONLY` para la calculadora o si algún campo es operando de una fórmula.
+- Nodo `OtrosCargos {0,15}` con validación Zod estricta por código (Nota 16, pág. 80).
+- `TotalOtrosCargos = Σ MontoCargo` (fórmula verificada, pág. 54).
+- `TotalComprobante = TotalVentaNeta + TotalImpuesto + TotalOtrosCargos` (pág. 56).
+- Condición 4 en REP: rechazo explícito cuando se proveen cargos con REP.
+- `MontoCargo` es importe informado por el emisor (no calculado).
+
+### Capacidad bloqueada (AMB-5D-01)
+
+`TotalIVADevuelto` requiere `MedioPago` (monto pagado con tarjeta) y CAByS de servicios de salud. Ver [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
+
+### Criterios de aceptación para TotalIVADevuelto (una vez desbloqueado)
+
+- [ ] Extensión del contrato de entrada con `montoPagadoTarjeta`.
+- [ ] Identificación de líneas de servicios de salud por CAByS (tarifa 4%).
+- [ ] `TotalComprobante = TotalVentaNeta + TotalImpuesto + TotalOtrosCargos − TotalIVADevuelto`.
+- [ ] `TotalIVADevuelto ≤ Σ IVA(líneas de salud al 4%)`.
 
 ---
 

@@ -369,3 +369,116 @@ Un comprobante con una única categoría (solo servicios o solo mercancías) no 
 #### Comportamiento del sistema
 
 Cuando se provee `lineasConCABYS` y hay líneas con exoneración, `calcularTotalesCategorias` lanza `NormativePendingValidationError` con `ambiguityId: 'AMB-5C-01'`. La modalidad 5A (sin `lineasConCABYS`) permanece disponible y calcula `TotalVenta = Σ MontoTotal` correctamente incluso con líneas exoneradas.
+
+---
+
+### `AMB-5D-01` — `TotalIVADevuelto`: Elegibilidad CAByS Médica y Base del Cálculo
+
+- **Estado:** `PENDIENTE` — bloqueado para producción.
+- **Incremento afectado:** 5D.
+- **Naturaleza:** Dependencia de catálogo externo (elegibilidad CAByS) más ambigüedad normativa menor (IVA bruto vs. neto con exoneración).
+
+#### Texto literal del Anexo 1 v4.4
+
+| Campo | Pág. | Texto literal |
+| :--- | :--- | :--- |
+| `TotalIVADevuelto` (caso simple) | 54–55 | *«Este campo será de condición obligatoria cuando se facturen servicios de salud y cuyo método de pago sea “Tarjeta”. Se obtiene de la sumatoria del Monto de los Impuestos pagado por los servicios de salud en tarjetas, según lo que establezca la norma, cuando se venda únicamente el servicio salud.»* |
+| `TotalIVADevuelto` (caso mixto) | 55 | *«Cuando se genere una venta de un servicio de salud con más de un medio de pago y/o se incluyan otros productos o servicios, además de los servicios de salud se debe aplicar la siguiente fórmula: Monto IVA Devuelto = (monto pagado tarjeta / venta neta) * Monto del impuesto»* |
+| Nota al pie 16 | 55 | *«El monto del impuesto: Corresponde a la suma de IVA calculado en las líneas de detalle correspondientes a la venta de servicios de salud con tarifa al 4%. En ningún escenario el IVA Devuelto puede ser mayor al IVA calculado en las líneas de detalle correspondientes a la venta de servicios de salud con tarifa al 4%»* |
+| Validación | 55 | *«Se verificará que el monto indicado corresponda a líneas de detalle con códigos CAByS de servicios médicos y el medio de pago sea tarjeta.»* |
+| Condición | 54 | FE=2, FEE=2, FEC=2, TE=2, NC=2, ND=2, REP=4 |
+
+#### Fórmula verificada
+
+```
+# Caso simple: solo servicios de salud, pago único con tarjeta
+TotalIVADevuelto = Σ IVA(líneas elegibles)
+
+# Caso mixto: múltiples medios de pago o productos adicionales
+TotalIVADevuelto = (montoPagadoTarjeta / TotalVentaNeta) × Σ IVA(líneas elegibles)
+
+# Límite: TotalIVADevuelto ≤ Σ IVA(líneas elegibles)
+```
+
+La distinción entre caso simple y mixto es explícita en el texto: el caso simple aplica cuando se vende únicamente el servicio de salud con un único medio de pago tarjeta.
+
+#### Condiciones de elegibilidad de una línea (dos condiciones acumulativas)
+
+El Anexo 1 v4.4 establece **dos condiciones independientes y acumulativas** para que una línea sea elegible:
+
+| Condición | Fuente | Texto literal |
+| :--- | :--- | :--- |
+| **A — CAByS de servicio médico** | Pág. 55, validación | *«Se verificará que el monto indicado corresponda a líneas de detalle con códigos CAByS de servicios médicos»* |
+| **B — Tarifa IVA al 4%** | Pág. 55, Nota 16 | *«IVA calculado en las líneas de detalle correspondientes a la venta de servicios de salud con tarifa al 4%»* |
+
+**La condición B (`CodigoTarifaIVA = "04"`) no es suficiente por sí sola.** Un emisor podría declarar tarifa 4% en un código CAByS que no sea servicio médico. Hacienda valida explícitamente que el código CAByS corresponda a servicios médicos. Ambas condiciones son necesarias.
+
+#### Dependencia bloqueante: catálogo de CAByS médicos
+
+El Anexo 1 v4.4 no lista los códigos CAByS que califican como “servicios médicos”. Remite a *«según lo que establezca la norma»* (referencia a normativa externa).
+
+**Investigación del catálogo CAByS (2026-11-20):**
+
+La API pública `api.hacienda.go.cr/fe/cabys` expone el campo `impuesto` (tarifa IVA en entero) por código. La tarifa **no es uniforme por familia CAByS**: dentro de la familia 93 (servicios de salud), coexisten códigos con `impuesto = 4` y códigos con `impuesto = 13`. No existe regla de prefijo.
+
+Ejemplos verificados:
+
+| Código CAByS | Descripción | `impuesto` |
+| :--- | :--- | :--- |
+| `9310100000100` | Consulta de médico general | 4 |
+| `9310206050807` | Oclusión quirúrgica de la aorta | 4 |
+| `9319999000000` | Servicios de salud humana, n.c.p. | 4 |
+| `9321000000000` | Servicios de atención de enfermería | 4 |
+| `9310300009900` | Servicios adicionales relacionados con intervenciones, n.c.p. | **13** |
+| `9112200000000` | Administración pública relacionada con la salud | **13** |
+| `7132200000000` | Servicios de seguros de salud | **2** |
+
+El campo `impuesto = 4` en la API es evidencia de que el código tiene tarifa reducida 4%, lo que es consistente con la condición B. Sin embargo, la API no está mencionada explícitamente en el Anexo 1 como fuente de elegibilidad para `TotalIVADevuelto`. La condición A (“servicios médicos”) requiere confirmación de que el criterio oficial es `impuesto = 4` en la API, o si existe una lista explícita de códigos en normativa externa.
+
+#### Ambigüedad normativa menor: IVA bruto vs. neto con exoneración
+
+La Nota 16 dice *«IVA calculado»*, que corresponde al campo `Monto` (IVA bruto, pág. 42). El campo `ImpuestoNeto` (pág. 47) es `Monto − MontoExoneración`. Cuando una línea elegible tiene exoneración, el Anexo 1 no especifica si `Σ IVA(líneas elegibles)` usa `Monto` o `ImpuestoNeto`.
+
+Esta ambigüedad solo se activa cuando una línea de servicio médico tiene exoneración. Para líneas sin exoneración, `Monto = ImpuestoNeto` y no hay diferencia.
+
+**Interacción con AMB-5C-01:** Si se provee `lineasConCABYS` y alguna línea tiene exoneración, AMB-5C-01 ya bloquea el cálculo de categorías. El cálculo de `TotalIVADevuelto` con líneas médicas exoneradas debe bloquearse independientemente por esta ambigüedad.
+
+#### Reutilización de `lineasConCABYS`
+
+El mecanismo `lineasConCABYS` (Incremento 5B) ya provee la asociación `numeroLinea → codigoCABYS` necesaria para verificar la condición A. No se requiere propagar `codigoCABYS` a `LineCalculationResult` ni crear un nuevo campo de entrada para los CAByS.
+
+**Contrato mínimo propuesto** (sin modificar contratos existentes):
+
+```typescript
+// Nuevo campo en DocumentSummaryInput
+montoPagadoTarjeta?: string | undefined
+// Decimal(18,5), > 0.
+// Requerido cuando el comprobante tiene líneas elegibles y TipoMedioPago="02".
+// Condición 4 en REP (TotalIVADevuelto es Condición 4 en REP).
+```
+
+`lineasConCABYS` ya existe y se reutiliza. `montoPagadoTarjeta` es el único campo nuevo necesario.
+
+**Condiciones de activación del cálculo:**
+1. `lineasConCABYS` provisto (necesario para verificar condición A).
+2. Al menos una línea con `CodigoTarifaIVA = "04"` cuyo CAByS sea servicio médico (condiciones A y B).
+3. `montoPagadoTarjeta` provisto (necesario para el caso mixto; en el caso simple puede omitirse si se verifica que es el único medio de pago).
+4. Ninguna línea elegible tiene exoneración (mientras la ambigüedad bruto/neto esté sin resolver).
+
+#### Estrategia de catálogo sin llamadas en tiempo de cálculo
+
+El dominio debe permanecer independiente de servicios externos (ADR-001, Decisión 3). La estrategia propuesta:
+
+1. **Catálogo local versionado**: un archivo TypeScript inmutable en `src/domain/catalogs/` con el conjunto de códigos CAByS elegibles, derivado de la API de Hacienda en el momento de construcción del catálogo.
+2. **Versión explícita**: el catálogo incluye la fecha de consulta y la versión del Anexo 1 vigente en ese momento.
+3. **Actualización controlada**: cuando Hacienda actualice el catálogo CAByS, se regenera el archivo local y se versiona en el repositorio. No hay llamadas HTTP en tiempo de cálculo.
+4. **Riesgo de desactualización**: si Hacienda agrega nuevos códigos médicos al catálogo, la calculadora los rechazará hasta que se actualice el catálogo local. Este riesgo es aceptable para un motor de cálculo determinista.
+
+#### Comportamiento del sistema
+
+`TotalIVADevuelto` siempre es `undefined` en la implementación actual. `TotalComprobante` no resta ningún valor por este campo hasta que se implemente.
+
+#### Información requerida para desbloqueo
+
+1. **Confirmación de elegibilidad CAByS**: ¿El criterio oficial para identificar “códigos CAByS de servicios médicos” es `impuesto = 4` en la API `api.hacienda.go.cr/fe/cabys`? ¿O existe una lista explícita en normativa externa (LIVA, RLIVA u otra)?
+2. **IVA bruto vs. neto**: cuando una línea elegible tiene exoneración, ¿se usa `Monto` (IVA calculado bruto) o `ImpuestoNeto` (IVA efectivamente cobrado) en `Σ IVA(líneas elegibles)`?

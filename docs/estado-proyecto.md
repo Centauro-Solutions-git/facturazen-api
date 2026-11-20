@@ -1,8 +1,8 @@
 # Estado del Proyecto — `facturazen-api`
 
 - **Fase actual:** Fase 2 — en desarrollo
-- **Último incremento completado:** Incremento 5B (Clasificación CAByS y Totales por Categoría) — con invariantes protegidas
-- **Siguiente incremento:** Incremento 5C — bloqueado por AMB-5C-01 (dos ambigüedades materiales identificadas en análisis de 5C)
+- **Último incremento completado:** Incremento 5D (OtrosCargos y TotalOtrosCargos) — TotalIVADevuelto bloqueado (AMB-5D-01: dependencia de catálogo externo de CAByS médicos)
+- **Siguiente incremento:** Incremento 4 (Adaptador HTTP y Handler AWS Lambda) — sin bloqueo normativo
 - **Última actualización:** 2026-11-22
 
 ---
@@ -33,7 +33,7 @@ Cambios vs anterior: ninguno (verificado en análisis de Incremento 5C)
 | Incremento 5A | Fase 2 | ✅ Completado | Totales documentales básicos: TotalVenta, TotalDescuentos, TotalVentaNeta, TotalDesgloseImpuesto, TotalImpuesto, TotalImpAsumEmisorFabrica, TotalComprobante |
 | Incremento 5B | Fase 2 | ✅ Completado | Clasificación CAByS, totales por categoría, bloqueo AMB-5C-01 con exoneradas |
 | Incremento 5C | Fase 2 | 🔒 Bloqueado | Categorías exoneradas — requiere confirmación de fórmula (AMB-5C-01) |
-| Incremento 5D | Fase 2 | 🔒 Bloqueado | OtrosCargos y TotalIVADevuelto — requiere diseño del nodo OtrosCargos |
+| Incremento 5D | Fase 2 | ✅ Completado (parcial) | OtrosCargos y TotalOtrosCargos — TotalIVADevuelto bloqueado (AMB-5D-01) |
 
 > La numeración de incrementos es histórica y no se renumera. El salto de 3.2D a 4 refleja el cierre de Fase 1 antes del adaptador HTTP. El salto de 4 a 5A refleja el cambio de fase funcional.
 
@@ -75,7 +75,8 @@ Punto de entrada: `DocumentSummaryService.calcularResumen(tipoDocumento, lineasC
 - Clasificación CAByS: primer dígito 5–9 → SERVICIO; 0–4 → MERCANCIA
 - `TotalServGravados`, `TotalMercanciasGravadas`, `TotalServExentos`, `TotalMercanciasExentas`, `TotalServNoSujeto`, `TotalMercNoSujeta`
 - `TotalGravado`, `TotalExento`, `TotalNoSujeto`
-- `TotalVenta` = TotalGravado + TotalExento + TotalNoSujeto (fórmula oficial 5B)
+- `TotalOtrosCargos` = Σ MontoCargo (Incremento 5D)
+- `TotalComprobante` = TotalVentaNeta + TotalImpuesto + TotalOtrosCargos (Incremento 5D)
 - Asociación por `numeroLinea` (no por posición de arreglo)
 - **Cuando hay líneas exoneradas:** rechaza con `NormativePendingValidationError` (AMB-5C-01) — no devuelve `TotalVenta` incorrecto ni categorías parciales
 
@@ -88,8 +89,8 @@ Punto de entrada: `DocumentSummaryService.calcularResumen(tipoDocumento, lineasC
 | Adaptador HTTP (`POST /v1/calculos/lineas`) | 4 | Sin bloqueo normativo — pendiente de implementación |
 | Handler AWS Lambda | 4 | Sin bloqueo normativo — pendiente de implementación |
 | Categorías exoneradas (`TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`) | 5C | AMB-5C-01: dos ambigüedades materiales — nivel de agregación del porcentaje y escala del cociente intermedio (ver `normativa/ambiguedades.md`) |
-| `TotalOtrosCargos` | 5D | Requiere diseño del nodo `OtrosCargos` |
-| `TotalIVADevuelto` | 5D | Requiere `MedioPago` y CAByS de servicios de salud |
+| `TotalIVADevuelto` | 5D | AMB-5D-01: requiere catálogo de CAByS de servicios médicos (no listado en el Anexo 1) y `montoPagadoTarjeta` como entrada |
+| `TotalOtrosCargos` | 5D | ✅ Implementado |
 
 ---
 
@@ -109,6 +110,7 @@ Escenarios rechazados por la Guardia Normativa con `422 NORMATIVE_RULE_PENDING_V
 | AMB-FEE-08 | Código 08 en FEE | `ImpuestoNeto` es Condición 4 en FEE; cálculo incompleto |
 | AMB-REP-08 | Código 08 en REP | Fórmula de IVA en REP definida como `SubTotal × Tarifa`; sin excepción para factor |
 | AMB-5C-01 | Categorías exoneradas con CAByS | Fórmula con división de escala no definida |
+| AMB-5D-01 | `TotalIVADevuelto` | Dos condiciones acumulativas: CAByS de servicio médico (condición A) y `CodigoTarifaIVA="04"` (condición B). Pendiente: confirmación del criterio oficial de elegibilidad CAByS y tratamiento IVA bruto/neto con exoneración |
 | R-ASU-01 | `ivaCobradoFabrica = "01"` | Propagación de `esAsumidoPorEmisor` no implementada |
 | R-ESP-99 | Otros impuestos (código 99) | Sin fórmula normativa definida |
 
@@ -122,19 +124,19 @@ Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
 
 | Métrica | Valor |
 | :--- | :--- |
-| Suites | 24 |
-| Pruebas | 683 / 683 (100% pass) |
-| Statements | 97.20% |
-| Branches | 93.71% |
+| Suites | 25 |
+| Pruebas | 744 / 744 (100% pass) |
+| Statements | 97.29% |
+| Branches | 94.02% |
 | Functions | 100% |
-| Lines | 98.34% |
+| Lines | 98.39% |
 
 ---
 
 ## Próximos pasos
 
-1. **Incremento 5C** — Requiere resolución de AMB-5C-01. El spike de validación normativa confirmó dos ambigüedades materiales: (1) el nivel de agregación del porcentaje de exoneración — la evidencia semántica apunta a Interpretación A (por categoría) pero no es certeza normativa; la ambigüedad se activa en cualquier documento con líneas de IVA en ambas categorías con cocientes efectivos distintos, incluyendo el caso de una sola categoría exonerada; (2) la escala del cociente intermedio — "sin redondeo" es la opción técnicamente preferible pero requiere confirmación. No hay sandbox ni XML de prueba disponibles en el proyecto. Se requiere acceso al portal ATV o un comprobante real con líneas de servicio y mercancía donde al menos una categoría tenga exoneración y la otra tenga líneas con IVA. Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
-2. **Incremento 4** — Implementar el adaptador HTTP y el handler AWS Lambda para exponer `LineCalculationService` mediante `POST /v1/calculos/lineas`. Sin bloqueo normativo.
+1. **Incremento 4** — Implementar el adaptador HTTP y el handler AWS Lambda para exponer `LineCalculationService` mediante `POST /v1/calculos/lineas`. Sin bloqueo normativo.
+2. **Incremento 5C** — Requiere resolución de AMB-5C-01.
 
 ---
 

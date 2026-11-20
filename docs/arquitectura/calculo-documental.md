@@ -64,9 +64,21 @@ Cuando se provee `lineasConCABYS`, se calculan adicionalmente los totales por ca
 
 En la modalidad 5B, **solo para documentos sin líneas exoneradas**, se aplica `TotalVenta = TotalGravado + TotalExento + TotalNoSujeto`. Esta es la fórmula restringida al alcance implementado; la fórmula oficial completa del Anexo 1 también incluye `TotalExonerado`. Si hay líneas exoneradas y se solicita clasificación CAByS, la agregación se bloquea con `AMB-5C-01` hasta completar 5C.
 
+## Modalidad 5D — OtrosCargos
+
+Cuando se provee `otrosCargos` en la entrada:
+
+| Campo | Fórmula | Condición |
+| :--- | :--- | :--- |
+| `totalOtrosCargos` | Σ MontoCargo | Condición 4 en REP |
+| `totalComprobante` | TotalVentaNeta + TotalImpuesto + TotalOtrosCargos | Siempre |
+
+`MontoCargo` es un importe informado por el emisor. El Anexo 1 no define fórmula para calcularlo desde `PorcentajeOC`.
+
+Cuando no se proveen cargos, `totalOtrosCargos = undefined` y `TotalComprobante` se calcula sin cargos (igual que 5A).
+
 ---
 
-## Clasificación CAByS
 
 La clasificación servicio/mercancía se determina por el primer dígito del `codigoCABYS`:
 
@@ -119,8 +131,9 @@ La calculadora nunca devuelve un `TotalVenta` incorrecto ni categorías parciale
 | Funcionalidad | Estado | Bloqueo |
 | :--- | :--- | :--- |
 | Categorías exoneradas (`TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`) | 🔒 Bloqueado | AMB-5C-01 |
-| `TotalOtrosCargos` | 🔒 Bloqueado | Requiere diseño del nodo `OtrosCargos` |
-| `TotalIVADevuelto` | 🔒 Bloqueado | Requiere `MedioPago` y CAByS de servicios de salud |
+| `TotalOtrosCargos` | ✅ Implementado (5D) | — |
+| `TotalIVADevuelto` | 🔒 Bloqueado | AMB-5D-01: fórmula verificada; requiere catálogo de CAByS de servicios médicos (no listado en el Anexo 1) y `montoPagadoTarjeta` como entrada |
+| Categorías exoneradas (`TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`) | 🔒 Bloqueado | AMB-5C-01 |
 
 ---
 
@@ -134,7 +147,7 @@ La calculadora nunca devuelve un `TotalVenta` incorrecto ni categorías parciale
 | Tipos de resultado | `src/domain/document-summary/document-summary.types.ts` |
 | Clasificación CAByS | `src/domain/catalogs/cabys-classification.ts` |
 
-Las pruebas están en `tests/unit/application/document-summary-5a.test.ts` y `tests/unit/application/document-summary-5b.test.ts`.
+Las pruebas están en `tests/unit/application/document-summary-5a.test.ts`, `tests/unit/application/document-summary-5b.test.ts` y `tests/unit/application/document-summary-5d.test.ts`.
 
 ---
 

@@ -310,3 +310,192 @@ El único subconjunto implementable sin confirmación externa es el de documento
 - `docs/normativa/ambiguedades.md`: sección AMB-5C-01 actualizada con condición de equivalencia algebraica, tabla de casos divergentes verificados numéricamente, corrección de la afirmación sobre una sola categoría exonerada.
 - `docs/plan-implementacion.md`: decisiones previas y descripción de Ambigüedad 1 actualizadas.
 - `docs/estado-proyecto.md`: próximos pasos actualizados.
+
+---
+
+## Incremento 5D — OtrosCargos y TotalOtrosCargos (2026-11-22)
+
+**Estado:** Completado parcialmente. `TotalOtrosCargos` implementado. `TotalIVADevuelto` bloqueado (AMB-5D-01).
+
+**PDF verificado:** SHA-256 `6e093226b29b38c5c8de825f70c1b1cb8ed81e2f4a6eb0b3ff52708fc1eb2769` — sin cambios.
+
+### Evidencia normativa
+
+| Campo | Pág. | Fórmula | Estado |
+| :--- | :--- | :--- | :--- |
+| `OtrosCargos {0,15}` | 47–49 | Nodo condicional. Condición 4 en REP. | VERIFICADA |
+| `MontoCargo` | 49 | Importe informado por el emisor. Debe ser > 0. | VERIFICADA |
+| `TotalOtrosCargos` | 54 | Σ MontoCargo | VERIFICADA |
+| `TotalComprobante` | 56 | TotalVentaNeta + TotalImpuesto + TotalOtrosCargos | VERIFICADA |
+| `TotalIVADevuelto` | 54–55 | Requiere MedioPago y CAByS de servicios de salud | PENDIENTE (AMB-5D-01) |
+
+### Decisión sobre MontoCargo
+
+El Anexo 1 (pág. 49) define `MontoCargo` como «Monto total del cargo» sin fórmula de cálculo. `PorcentajeOC` es informativo/referencial. La API recibe `MontoCargo` como entrada y lo suma para `TotalOtrosCargos`.
+
+### Archivos modificados
+
+| Archivo | Cambio |
+| :--- | :--- |
+| `src/domain/types/normative-status.ts` | `ambiguityId` extendido con `'AMB-5D-01'` |
+| `src/domain/document-summary/document-summary.types.ts` | Tipos `OtrosCargosTipo`, `IdentificacionTercero`, `OtroCargo`; campo `otrosCargos` en `DocumentSummaryInput`; campos `totalOtrosCargos` y `totalIVADevuelto` en `DocumentSummaryResult` |
+| `src/domain/document-summary/document-summary-calculator.ts` | `calcularTotalOtrosCargos()`, `calcularTotalComprobante()` actualizado, validación REP, `totalOtrosCargos` y `totalIVADevuelto` en resultado |
+| `src/application/services/document-summary.service.ts` | Parámetro `otrosCargos`, esquemas Zod `OtroCargoSchema` e `IdentificacionTerceroSchema` |
+| `tests/unit/application/document-summary-5d.test.ts` | 56 pruebas nuevas en 15 suites |
+
+### Verificación de calidad
+
+- Build: exitoso.
+- Typecheck: exitoso.
+- Lint: exitoso.
+- Formato: exitoso.
+- Pruebas: 739 pruebas, 100% pass, 25 suites. 97.29% Stmts, 94.02% Branch, 100% Funcs, 98.39% Lines.
+
+---
+
+## Revisión Normativa y Corrección de OtrosCargos (2026-11-22)
+
+**Resultado:** AMB-5D-01 reclasificada. Corrección de validación sin respaldo normativo en `detalle`. 5 pruebas nuevas, 744/744 total.
+
+**PDF verificado:** SHA-256 `6e093226b29b38c5c8de825f70c1b1cb8ed81e2f4a6eb0b3ff52708fc1eb2769` — sin cambios.
+
+### Reclasificación de AMB-5D-01
+
+AMB-5D-01 fue registrada como ambigüedad normativa. La revisión del Anexo 1 v4.4 (págs. 54–55, Nota 16) confirma que la fórmula de `TotalIVADevuelto` está completamente definida. El bloqueo no es una ambigüedad sino una **dependencia de catálogo externo**:
+
+| Dependencia | Estado |
+| :--- | :--- |
+| Fórmula caso simple: `Σ IVA(líneas de salud con tarifa 4%)` | VERIFICADA (pág. 54–55) |
+| Fórmula caso mixto: `(montoPagadoTarjeta / TotalVentaNeta) × Σ IVA(salud 4%)` | VERIFICADA (pág. 55, Nota 16) |
+| Límite: `TotalIVADevuelto ≤ Σ IVA(salud 4%)` | VERIFICADA (Nota 16) |
+| Código de Tarjeta en MedioPago: `TipoMedioPago = "02"` | VERIFICADA (Nota 6, pág. 70) |
+| Catálogo de CAByS de servicios médicos | **PENDIENTE** — el Anexo 1 dice «según lo que establezca la norma» sin listar los códigos |
+
+La dependencia bloqueante es el catálogo de CAByS médicos. Sin él no es posible filtrar las líneas aplicables ni validar que el comprobante contiene servicios de salud.
+
+El contrato mínimo requerido para implementar `TotalIVADevuelto` es:
+- Nuevo campo `montoPagadoTarjeta?: string` en `DocumentSummaryInput`.
+- Catálogo de códigos CAByS de servicios de salud con tarifa al 4%.
+
+### Corrección de validación en `detalle` de OtroCargo
+
+El campo `Detalle` (pág. 49) dice *«Se debe de indicar la descripción del cargo»* sin establecer longitud mínima. La implementación de 5D aplicaba `min(3)` sin respaldo normativo. Corregido a `min(1)` (campo obligatorio no vacío).
+
+### Archivos modificados
+
+| Archivo | Cambio |
+| :--- | :--- |
+| `src/application/services/document-summary.service.ts` | `detalle: z.string().min(3)` → `min(1)` |
+| `src/domain/document-summary/document-summary.types.ts` | Comentario de `detalle` corregido |
+| `docs/normativa/ambiguedades.md` | AMB-5D-01 reescrita: fórmula verificada, dependencia bloqueante identificada, contrato mínimo requerido |
+| `docs/arquitectura/calculo-documental.md` | Descripción de AMB-5D-01 actualizada, duplicación eliminada |
+| `docs/estado-proyecto.md` | Conteos actualizados (744 pruebas), descripción AMB-5D-01 corregida |
+| `tests/unit/application/document-summary-5d.test.ts` | Suite 16 agregada (5 pruebas para `detalle` sin mínimo normativo) |
+
+### Verificación de calidad
+
+- Build: exitoso.
+- Typecheck: exitoso.
+- Lint: exitoso.
+- Formato: exitoso.
+- Pruebas: 744 pruebas, 100% pass, 25 suites. 97.29% Stmts, 94.02% Branch, 100% Funcs, 98.39% Lines.
+
+---
+
+## Spike Normativo AMB-5D-01: Catálogo CAByS de Servicios Médicos (2026-11-20)
+
+**Resultado:** AMB-5D-01 permanece bloqueada. Regla de elegibilidad derivada. Dos preguntas pendientes de confirmación.
+
+**PDF verificado:** SHA-256 `6e093226b29b38c5c8de825f70c1b1cb8ed81e2f4a6eb0b3ff52708fc1eb2769` — sin cambios.
+
+### Fuentes consultadas
+
+1. **Anexo 1 v4.4, págs. 54–56 y Nota 16** — fórmula y condiciones de TotalIVADevuelto.
+2. **Anexo 1 v4.4, pág. 26 y Nota 17 (pág. 80)** — referencia al catálogo BCCR como fuente oficial de validación de códigos CAByS.
+3. **Nota 8.1 (pág. 72)** — código 04 = "Tarifa reducida 4%", sin nota al pie explicativa ni restricción de uso.
+4. **API pública `api.hacienda.go.cr/fe/cabys`** — expone campo `impuesto` (tarifa IVA) por código CAByS. Dominio `hacienda.go.cr` confirma origen oficial.
+5. **Portal BCCR** — no accesible en las URLs probadas (HTTP 404/503).
+
+### Hallazgos
+
+**La tarifa IVA no es uniforme por familia CAByS.** Dentro de la familia 93 (servicios de salud), coexisten códigos con `impuesto = 4` y códigos con `impuesto = 13`. No existe regla de prefijo que identifique los elegibles.
+
+Ejemplos verificados:
+
+| Código | Descripción | `impuesto` |
+| :--- | :--- | :--- |
+| `9310100000100` | Consulta de médico general | 4 |
+| `9310206050807` | Oclusión quirúrgica de la aorta | 4 |
+| `9319999000000` | Servicios de salud humana, n.c.p. | 4 |
+| `9310300009900` | Servicios adicionales relacionados con intervenciones, n.c.p. | **13** |
+| `9112200000000` | Administración pública relacionada con la salud | **13** |
+| `7132200000000` | Servicios de seguros de salud | **2** |
+
+### Regla de elegibilidad derivada
+
+Un código CAByS es elegible para `TotalIVADevuelto` si y solo si:
+1. La línea usa `CodigoTarifaIVA = "04"` (verificable en Fase 1).
+2. El código CAByS tiene `impuesto = 4` en la API de Hacienda.
+
+La condición (1) es suficiente para identificar las líneas en los resultados de Fase 1 sin propagar el código CAByS al resultado de línea. La condición (2) es la que requiere confirmación.
+
+### Preguntas pendientes
+
+1. ¿Es `CodigoTarifaIVA = "04"` condición suficiente (sin verificar el CAByS), o se requiere adicionalmente `impuesto = 4` en la API?
+2. ¿El caso simple (solo servicios de salud, un único medio de pago tarjeta) usa `Σ IVA` directamente o también aplica el cociente `montoPagadoTarjeta / TotalVentaNeta`?
+
+### Sin cambios en código productivo
+
+No se modificó código productivo. AMB-5D-01 permanece bloqueada. Documentación actualizada en `docs/normativa/ambiguedades.md`.
+
+---
+
+## Corrección del Spike AMB-5D-01: Elegibilidad CAByS Médica (2026-11-20)
+
+**Resultado:** Corrección de error en la regla de elegibilidad propuesta. AMB-5D-01 permanece bloqueada. Sin cambios en código productivo.
+
+**PDF verificado:** SHA-256 `6e093226b29b38c5c8de825f70c1b1cb8ed81e2f4a6eb0b3ff52708fc1eb2769` — sin cambios.
+
+### Error corregido
+
+El spike anterior concluía que `CodigoTarifaIVA = "04"` era condición suficiente para identificar líneas elegibles. Esta conclusión no está respaldada por el Anexo 1 v4.4.
+
+La pág. 55 establece **dos condiciones acumulativas e independientes**:
+
+- **Condición A**: *«líneas de detalle con códigos CAByS de servicios médicos»* — requiere verificar el CAByS.
+- **Condición B**: *«tarifa al 4%»* (Nota 16) — requiere `CodigoTarifaIVA = "04"`.
+
+`CodigoTarifaIVA = "04"` solo no es suficiente porque un emisor podría declarar tarifa 4% en un código CAByS que no sea servicio médico. Hacienda valida explícitamente el CAByS.
+
+### Ambigüedad normativa menor identificada
+
+La Nota 16 dice *«IVA calculado»*, que corresponde al campo `Monto` (IVA bruto, pág. 42). Cuando una línea elegible tiene exoneración, `ImpuestoNeto = Monto − MontoExoneracion`. El Anexo 1 no especifica si se usa `Monto` o `ImpuestoNeto` en `Σ IVA(líneas elegibles)`. Esta ambigüedad solo se activa con líneas médicas exoneradas.
+
+### Reutilización de `lineasConCABYS`
+
+`lineasConCABYS` (Incremento 5B) ya provee la asociación `numeroLinea → codigoCABYS` necesaria para verificar la condición A. No se requiere propagar `codigoCABYS` a `LineCalculationResult` ni crear un nuevo campo de entrada para los CAByS.
+
+### Contrato mínimo propuesto
+
+Un único campo nuevo en `DocumentSummaryInput`:
+
+```typescript
+montoPagadoTarjeta?: string | undefined  // Decimal(18,5), > 0
+```
+
+`lineasConCABYS` se reutiliza sin cambios. El contrato existente no se modifica.
+
+### Estrategia de catálogo
+
+Catálogo local versionado en `src/domain/catalogs/` derivado de la API de Hacienda en el momento de construcción. Sin llamadas HTTP en tiempo de cálculo. Actualización controlada cuando Hacienda actualice el catálogo CAByS.
+
+### Información requerida para desbloqueo
+
+1. Confirmación de que `impuesto = 4` en la API `api.hacienda.go.cr/fe/cabys` es el criterio oficial de elegibilidad CAByS para `TotalIVADevuelto`.
+2. Tratamiento de IVA bruto vs. neto cuando una línea elegible tiene exoneración.
+
+### Documentación actualizada
+
+- `docs/normativa/ambiguedades.md`: AMB-5D-01 reescrita con dos condiciones acumulativas, ambigüedad bruto/neto, reutilización de `lineasConCABYS`, contrato mínimo y estrategia de catálogo.
+- `docs/estado-proyecto.md`: descripción AMB-5D-01 corregida.
+- `docs/contratos/servicios-calculo.md`: descripción de `totalIVADevuelto` actualizada.
