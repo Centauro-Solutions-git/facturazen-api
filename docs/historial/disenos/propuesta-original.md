@@ -1,3 +1,15 @@
+# [DOCUMENTO HISTÓRICO] Propuesta Arquitectónica — `facturazen-api`
+
+> **Documento histórico.** Este archivo preserva la propuesta arquitectónica original y el diseño del pipeline de Fase 1.
+>
+> Contiene diagramas de infraestructura futura (Lambda, API Gateway) que aún no están implementados.
+> La arquitectura vigente está en [`docs/arquitectura/vision-general.md`](../../arquitectura/vision-general.md).
+> El pipeline de cálculo por línea está documentado en [`docs/arquitectura/calculo-por-linea.md`](../../arquitectura/calculo-por-linea.md).
+>
+> No actualizar este documento para que coincida con el código actual.
+
+---
+
 # Propuesta Arquitectónica — `facturazen-api` (Factura Zen 3.0)
 
 ## 1. Principios Rectores y Restricciones de Diseño
@@ -115,7 +127,7 @@ sequenceDiagram
 
 ## 5. Estructura de Directorios del Proyecto
 
-Esta es la estructura real del repositorio al cierre del Incremento 5A:
+Esta es la estructura real del repositorio al cierre del Incremento 5B:
 
 ```text
 facturazen-api/
@@ -124,6 +136,7 @@ facturazen-api/
 ├── src/
 │   ├── domain/                          # Núcleo puro (sin dependencias de AWS ni HTTP)
 │   │   ├── catalogs/                    # Tablas de decisión inmutables (Notas 5, 8, 8.1, 9, 10, 20, 21)
+│   │   │   ├── cabys-classification.ts      # Incremento 5B: clasificación servicio/mercancía
 │   │   │   ├── condicion-venta.ts
 │   │   │   ├── discount-and-factory-codes.ts
 │   │   │   ├── document-types.ts        # 7 comprobantes y matriz de condiciones 1/2/3/4
@@ -132,6 +145,7 @@ facturazen-api/
 │   │   │   └── tax-codes.ts             # Nota 8: códigos de impuesto con estado normativo
 │   │   ├── document-summary/            # Fase 2: calculador de ResumenFactura
 │   │   │   ├── document-summary-calculator.ts
+│   │   │   ├── document-summary-categories.ts  # Incremento 5B: clasificación CAByS
 │   │   │   └── document-summary.types.ts
 │   │   ├── errors/
 │   │   │   └── domain.error.ts          # DomainError y NormativePendingValidationError

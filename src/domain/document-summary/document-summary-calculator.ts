@@ -10,10 +10,15 @@ import {
   OFFICIAL_DECIMAL_SCALES,
   RoundingPolicy,
 } from '../value-objects/rounding-policy.js';
+import {
+  calcularTotalesCategorias,
+  calcularTotalVentaDesdeCategorias,
+} from './document-summary-categories.js';
 import type {
   DocumentSummaryInput,
   DocumentSummaryResult,
   ImpuestoDesglose,
+  TotalesCategorias,
 } from './document-summary.types.js';
 
 /**
@@ -103,35 +108,36 @@ function validarEntrada(input: DocumentSummaryInput): void {
 }
 
 /**
- * R-RES-05 (parcial, 5A): TotalVenta = Σ MontoTotal de todas las líneas.
+ * R-RES-05: TotalVenta.
  *
- * Fundamento normativo: El Anexo 1 (pág. 52–53) define TotalVenta como
- * TotalGravado + TotalExento + TotalExonerado + TotalNoSujeto para FE/FEE/FEC/TE/NC/ND,
- * y como Σ MontoTotalLinea para REP. En 5A, sin clasificación por CAByS, se usa
- * Σ MontoTotal para todos los tipos no-REP. MontoTotal es la venta bruta antes de
- * descuentos e impuestos, que es la magnitud semánticamente correcta para TotalVenta.
- * Usar Σ MontoTotalLinea sería incorrecto porque MontoTotalLinea = SubTotal + ImpuestoNeto,
- * lo que incluiría impuestos en el total de venta.
- * Decisión de contrato interno (INFERIDA, aprobada). La fórmula oficial por categorías
- * se implementará en el Incremento 5B.
- *
- * Para REP: Σ MontoTotalLinea (pág. 52–53, excepción explícita).
+ * - Con CAByS (5B): TotalGravado + TotalExento + TotalNoSujeto (fórmula oficial, VERIFICADA).
+ *   Cuando 5C esté implementado se sumará TotalExonerado.
+ * - Sin CAByS (5A): Σ MontoTotal para FE/FEE/FEC/TE/NC/ND (INFERIDA, aprobada).
+ * - REP: Σ MontoTotalLinea (excepción explícita, pág. 52–53, VERIFICADA).
  */
 function calcularTotalVenta(
   lineas: readonly LineCalculationResult[],
   tipoDocumento: DocumentType,
+  categorias: TotalesCategorias | undefined,
 ): DecimalMoney {
-  let acum: FiscalDecimalInstance = new FiscalDecimal(0);
+  // REP: excepción explícita del Anexo 1 pág. 52–53.
   if (tipoDocumento === 'REP') {
-    // REP: excepción explícita del Anexo 1 pág. 52–53.
+    let acum: FiscalDecimalInstance = new FiscalDecimal(0);
     for (const linea of lineas) {
       acum = acum.plus(linea.montoTotalLinea.toRawDecimal());
     }
-  } else {
-    // FE/FEE/FEC/TE/NC/ND: Σ MontoTotal (venta bruta antes de descuentos e impuestos).
-    for (const linea of lineas) {
-      acum = acum.plus(linea.montoTotal.toRawDecimal());
-    }
+    return materializarTotal(acum);
+  }
+
+  // Con CAByS (5B): fórmula oficial por categorías.
+  if (categorias !== undefined) {
+    return calcularTotalVentaDesdeCategorias(categorias);
+  }
+
+  // Sin CAByS (5A): Σ MontoTotal (INFERIDA, aprobada).
+  let acum: FiscalDecimalInstance = new FiscalDecimal(0);
+  for (const linea of lineas) {
+    acum = acum.plus(linea.montoTotal.toRawDecimal());
   }
   return materializarTotal(acum);
 }
@@ -311,9 +317,15 @@ function calcularTotalComprobante(
 export function calcularResumenDocumental(input: DocumentSummaryInput): DocumentSummaryResult {
   validarEntrada(input);
 
-  const { tipoDocumento, lineasCalculadas } = input;
+  const { tipoDocumento, lineasCalculadas, lineasConCABYS } = input;
 
-  const totalVenta = calcularTotalVenta(lineasCalculadas, tipoDocumento);
+  // Incremento 5B: calcular categorías cuando se proveen CAByS y el tipo no es REP.
+  const categorias =
+    lineasConCABYS !== undefined && tipoDocumento !== 'REP'
+      ? calcularTotalesCategorias(lineasCalculadas, lineasConCABYS, tipoDocumento)
+      : undefined;
+
+  const totalVenta = calcularTotalVenta(lineasCalculadas, tipoDocumento, categorias);
   const totalDescuentos = calcularTotalDescuentos(lineasCalculadas, tipoDocumento);
   const totalVentaNeta = calcularTotalVentaNeta(lineasCalculadas, tipoDocumento, totalVenta);
   const totalDesgloseImpuesto = calcularTotalDesgloseImpuesto(lineasCalculadas);
@@ -329,6 +341,16 @@ export function calcularResumenDocumental(input: DocumentSummaryInput): Document
     totalImpuesto,
   );
 
+  const reglasAplicadas = [
+    categorias !== undefined ? 'R-RES-05-5B' : 'R-RES-05-PARCIAL-5A',
+    'R-RES-06',
+    'R-RES-07',
+    'R-RES-08',
+    'R-RES-09',
+    'R-RES-10',
+    'R-RES-11',
+  ];
+
   return Object.freeze({
     tipoDocumento,
     totalVenta,
@@ -338,15 +360,8 @@ export function calcularResumenDocumental(input: DocumentSummaryInput): Document
     totalImpuesto,
     totalImpAsumEmisorFabrica,
     totalComprobante,
-    reglasAplicadas: Object.freeze([
-      'R-RES-05-PARCIAL-5A',
-      'R-RES-06',
-      'R-RES-07',
-      'R-RES-08',
-      'R-RES-09',
-      'R-RES-10',
-      'R-RES-11',
-    ]),
+    reglasAplicadas: Object.freeze(reglasAplicadas),
+    categorias: categorias !== undefined ? Object.freeze(categorias) : undefined,
   });
 }
 
@@ -354,4 +369,6 @@ export type {
   DocumentSummaryInput,
   DocumentSummaryResult,
   ImpuestoDesglose,
+  LineaConCABYS,
+  TotalesCategorias,
 } from './document-summary.types.js';

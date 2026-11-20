@@ -124,10 +124,17 @@ export {
 // Fachada de cálculo (punto de entrada único al pipeline de dominio)
 export { LineCalculationService } from './application/services/line-calculation.service.js';
 
-// Fase 2 — Incremento 5A: cálculo documental (ResumenFactura)
+// Fase 2 — Incrementos 5A y 5B: cálculo documental (ResumenFactura)
 export { DocumentSummaryService } from './application/services/document-summary.service.js';
 export type {
   DocumentSummaryInput,
   DocumentSummaryResult,
   ImpuestoDesglose,
+  LineaConCABYS,
+  TotalesCategorias,
 } from './domain/document-summary/document-summary.types.js';
+export {
+  clasificarCABYS,
+  type ClasificacionCABYS,
+  esCodigoCABYSValido,
+} from './domain/catalogs/cabys-classification.js';

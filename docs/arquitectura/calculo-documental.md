@@ -1,0 +1,145 @@
+# Cálculo Documental — Fase 2 (`ResumenFactura`)
+
+## Responsabilidad
+
+`DocumentSummaryService.calcularResumen()` agrega los resultados de Fase 1 para producir los totales del `ResumenFactura` del comprobante electrónico.
+
+**Punto de entrada:** `src/application/services/document-summary.service.ts`
+
+---
+
+## Flujo de datos
+
+```
+LineCalculationResult[]  (resultados de Fase 1)
+        │
+        ▼
+DocumentSummaryService.calcularResumen(tipoDocumento, lineasCalculadas, lineasConCABYS?)
+        │
+        ├─ Sin lineasConCABYS → modalidad 5A (totales básicos)
+        └─ Con lineasConCABYS → modalidad 5B (totales + categorías CAByS)
+        │
+        ▼
+DocumentSummaryResult
+```
+
+No hay recálculo de líneas. El servicio solo agrega resultados ya calculados por Fase 1.
+
+---
+
+## Modalidad 5A — Totales básicos (sin CAByS)
+
+Cuando se llama sin `lineasConCABYS`:
+
+| Campo | Fórmula | Condición |
+| :--- | :--- | :--- |
+| `totalVenta` | Σ MontoTotal (FE/FEE/FEC/TE/NC/ND); Σ MontoTotalLinea (REP) | Siempre |
+| `totalDescuentos` | Σ MontoDescuento | Condición 4 en REP |
+| `totalVentaNeta` | TotalVenta − TotalDescuentos | Siempre |
+| `totalDesgloseImpuesto` | Agrupado por (Codigo, CodigoTarifaIVA) | Siempre |
+| `totalImpuesto` | Σ ImpuestoNeto | Condición 4 en REP |
+| `totalImpAsumEmisorFabrica` | Σ ImpuestoAsumidoEmisorFabrica | Condición 4 en FEE, FEC, REP |
+| `totalComprobante` | TotalVentaNeta + TotalImpuesto; REP: = TotalVenta | Siempre |
+| `categorias` | `undefined` | — |
+
+Compatible con líneas exoneradas.
+
+---
+
+## Modalidad 5B — Totales por categoría CAByS
+
+Cuando se provee `lineasConCABYS`, se calculan adicionalmente los totales por categoría:
+
+| Campo | Descripción |
+| :--- | :--- |
+| `totalServGravados` | Σ MontoTotal de líneas servicio con IVA > 0% y sin exoneración |
+| `totalMercanciasGravadas` | Σ MontoTotal de líneas mercancía con IVA > 0% y sin exoneración |
+| `totalServExentos` | Σ MontoTotal de líneas servicio con `CodigoTarifaIVA = "10"` |
+| `totalMercanciasExentas` | Σ MontoTotal de líneas mercancía con `CodigoTarifaIVA = "10"` |
+| `totalServNoSujeto` | Σ MontoTotal de líneas servicio con `CodigoTarifaIVA ∈ {"01", "11"}` |
+| `totalMercNoSujeta` | Σ MontoTotal de líneas mercancía con `CodigoTarifaIVA ∈ {"01", "11"}` |
+| `totalGravado` | TotalServGravados + TotalMercanciasGravadas |
+| `totalExento` | TotalServExentos + TotalMercanciasExentas |
+| `totalNoSujeto` | TotalServNoSujeto + TotalMercNoSujeta |
+
+En la modalidad 5B, **solo para documentos sin líneas exoneradas**, se aplica `TotalVenta = TotalGravado + TotalExento + TotalNoSujeto`. Esta es la fórmula restringida al alcance implementado; la fórmula oficial completa del Anexo 1 también incluye `TotalExonerado`. Si hay líneas exoneradas y se solicita clasificación CAByS, la agregación se bloquea con `AMB-5C-01` hasta completar 5C.
+
+---
+
+## Clasificación CAByS
+
+La clasificación servicio/mercancía se determina por el primer dígito del `codigoCABYS`:
+
+| Primer dígito | Clasificación | Fundamento |
+| :--- | :--- | :--- |
+| 5, 6, 7, 8, 9 | SERVICIO | Anexo 1 v4.4, págs. 50–52 |
+| 0, 1, 2, 3, 4 | MERCANCIA | Anexo 1 v4.4, págs. 50–52 |
+
+La asociación entre líneas y códigos CAByS se hace por `numeroLinea`, no por posición de arreglo.
+
+---
+
+## Bloqueo AMB-5C-01
+
+Cuando se provee `lineasConCABYS` y alguna línea tiene exoneración (`montoExoneracion` presente), el servicio lanza `NormativePendingValidationError` con `ambiguityId: 'AMB-5C-01'`.
+
+**Razón:** La fórmula del Anexo 1 para categorías exoneradas incluye una división cuya escala no está definida:
+
+```
+Porcentaje de exoneración = Σ MontoExonerado / Σ MontoImpuesto
+TotalServExonerado = (1 − PorcentajeExoneración) × MontoTotalVentaServicios
+```
+
+El cociente intermedio puede ser no exacto y el Anexo 1 no especifica el redondeo. Implementar esta fórmula sin confirmación produciría resultados no verificados.
+
+**Alternativa disponible:** Omitir `lineasConCABYS` y usar la modalidad 5A, que calcula `TotalVenta = Σ MontoTotal` correctamente incluso con líneas exoneradas.
+
+---
+
+## REP con lineasConCABYS
+
+En REP, `categorias` siempre es `undefined` (los campos de categoría son Condición 4 en REP). Proveer `lineasConCABYS` con un REP no produce error pero tampoco genera categorías.
+
+---
+
+## Invariantes garantizadas
+
+```
+TotalVentaNeta = TotalVenta − TotalDescuentos          (todos excepto REP)
+TotalVentaNeta + TotalImpuesto = TotalComprobante      (todos excepto REP)
+TotalGravado + TotalExento + TotalNoSujeto = TotalVenta  (5B sin exoneradas)
+```
+
+La calculadora nunca devuelve un `TotalVenta` incorrecto ni categorías parciales presentadas como definitivas.
+
+---
+
+## Límites actuales y funcionalidades pendientes
+
+| Funcionalidad | Estado | Bloqueo |
+| :--- | :--- | :--- |
+| Categorías exoneradas (`TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`) | 🔒 Bloqueado | AMB-5C-01 |
+| `TotalOtrosCargos` | 🔒 Bloqueado | Requiere diseño del nodo `OtrosCargos` |
+| `TotalIVADevuelto` | 🔒 Bloqueado | Requiere `MedioPago` y CAByS de servicios de salud |
+
+---
+
+## Ubicación del código
+
+| Componente | Archivo |
+| :--- | :--- |
+| Punto de entrada público | `src/application/services/document-summary.service.ts` |
+| Orquestador del agregador | `src/domain/document-summary/document-summary-calculator.ts` |
+| Totales por categoría CAByS | `src/domain/document-summary/document-summary-categories.ts` |
+| Tipos de resultado | `src/domain/document-summary/document-summary.types.ts` |
+| Clasificación CAByS | `src/domain/catalogs/cabys-classification.ts` |
+
+Las pruebas están en `tests/unit/application/document-summary-5a.test.ts` y `tests/unit/application/document-summary-5b.test.ts`.
+
+---
+
+## Navegación
+
+- [Contrato completo de DocumentSummaryService](../contratos/servicios-calculo.md#documentSummaryService)
+- [Ambigüedad AMB-5C-01](../normativa/ambiguedades.md)
+- [Historial de Fase 2](../historial/fase-2.md)

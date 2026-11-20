@@ -3,7 +3,7 @@
 **Estado:** Aceptado
 **Fecha:** 2026-11-19
 **Autores:** Equipo facturazen-api
-**Relacionado con:** ADR-001 (Arquitectura General), `docs/arquitectura/evaluacion-gorules-zen.md`
+**Relacionado con:** ADR-001 (Arquitectura General), [`docs/historial/evaluaciones/evaluacion-gorules-zen.md`](../historial/evaluaciones/evaluacion-gorules-zen.md)
 
 ---
 
@@ -177,6 +177,6 @@ Esta decisión debe revisarse si se cumple **alguna** de las siguientes condicio
 | `experiments/gorules-zen/package.json` | Dependencias del experimento aislado |
 | `experiments/gorules-zen/tax-rule-selector.json` | JDM con 14 reglas tributarias reales |
 | `experiments/gorules-zen/experiment.js` | Script de prueba con 5 secciones de evaluación |
-| `docs/arquitectura/evaluacion-gorules-zen.md` | Análisis técnico detallado con resultados |
+| [`docs/historial/evaluaciones/evaluacion-gorules-zen.md`](../historial/evaluaciones/evaluacion-gorules-zen.md) | Análisis técnico detallado con resultados |
 
 El experimento es reproducible: `cd experiments/gorules-zen && npm install && node experiment.js`.

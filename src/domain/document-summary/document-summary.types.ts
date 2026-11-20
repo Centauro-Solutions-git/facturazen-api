@@ -5,10 +5,41 @@ import type { LineCalculationResult } from '../pipeline/line-calculation.types.j
 import type { DecimalMoney } from '../value-objects/decimal-values.js';
 
 /**
- * Entrada del servicio de cálculo documental (Fase 2 — Incremento 5A).
+ * Asociación explícita entre un resultado de línea calculado (Fase 1) y su código CAByS.
+ *
+ * Diseño: registro vinculado explícitamente (no dos arreglos paralelos por posición).
+ * El `numeroLinea` debe coincidir con el `numeroLinea` del `LineCalculationResult`
+ * correspondiente. La unicidad de `numeroLinea` se valida en el servicio de aplicación.
+ *
+ * Fundamento: Decisión arquitectónica aprobada — `codigoCABYS` no se propaga en
+ * `LineCalculationResult`; la clasificación servicio/mercancía pertenece a la
+ * agregación documental de Fase 2.
+ *
+ * Referencia normativa: Anexo 1 v4.4, pág. 26 — CodigoCABYS String(13).
+ */
+export interface LineaConCABYS {
+  /**
+   * Número de línea. Debe coincidir con el `numeroLinea` del `LineCalculationResult`
+   * correspondiente en `lineasCalculadas`.
+   */
+  readonly numeroLinea: number;
+  /**
+   * Código CAByS de la línea (String 1–13 dígitos numéricos).
+   * El primer dígito determina la clasificación servicio/mercancía.
+   * Fundamento: Anexo 1 v4.4, págs. 26 y 50–52.
+   */
+  readonly codigoCABYS: string;
+}
+
+/**
+ * Entrada del servicio de cálculo documental (Fase 2).
  *
  * Recibe los resultados ya calculados por `LineCalculationService` (Fase 1)
  * y los agrega para producir los totales del `ResumenFactura`.
+ *
+ * El campo `lineasConCABYS` es opcional. Cuando se provee:
+ * - Habilita el cálculo de totales por categoría (5B).
+ * - Debe contener exactamente una entrada por cada línea en `lineasCalculadas`.
  *
  * Fundamento: Anexo 1 v4.4, págs. 49–56.
  */
@@ -20,6 +51,116 @@ export interface DocumentSummaryInput {
    * No puede estar vacío.
    */
   readonly lineasCalculadas: readonly LineCalculationResult[];
+  /**
+   * Asociación explícita de código CAByS por línea (Incremento 5B).
+   * Opcional. Cuando se provee, habilita los totales por categoría.
+   * Debe contener exactamente una entrada por cada `numeroLinea` en `lineasCalculadas`.
+   */
+  readonly lineasConCABYS?: readonly LineaConCABYS[] | undefined;
+}
+
+/**
+ * Totales por categoría de venta (Incremento 5B).
+ *
+ * Campos calculados cuando se provee `lineasConCABYS` en la entrada.
+ * Todos son Condición 2 (Condicional) — se emiten solo cuando aplica la condición.
+ * Condición 4 (Inexistente) en REP para todos estos campos (págs. 50–52).
+ *
+ * Fundamento: Anexo 1 v4.4, págs. 50–52.
+ */
+export interface TotalesCategorias {
+  /**
+   * Total servicios gravados con IVA.
+   * Condición 2 en FE/FEE/FEC/TE/NC/ND; 4 en REP.
+   * Fundamento: pág. 50 — "cuando se seleccionen códigos CAByS que correspondan
+   * a un servicio y el servicio este gravado con IVA".
+   * Fórmula (sin exoneración): Σ MontoTotal de líneas servicio con IVA > 0%,
+   * menos líneas con IVACobradoFabrica=02.
+   */
+  readonly totalServGravados?: DecimalMoney | undefined;
+
+  /**
+   * Total servicios exentos de IVA.
+   * Condición 2 en FE/FEE/FEC/TE/NC/ND; 4 en REP.
+   * Fundamento: pág. 51 — "cuando se seleccionen códigos CAByS que correspondan
+   * a un servicio y el servicio este exento de IVA (código 10 de tarifa exenta)".
+   */
+  readonly totalServExentos?: DecimalMoney | undefined;
+
+  /**
+   * Total servicios exonerados del IVA.
+   * PENDIENTE (AMB-5C-01): fórmula con división de escala no definida.
+   * No se calcula en 5B; se implementará en 5C.
+   */
+  readonly totalServExonerado?: DecimalMoney | undefined;
+
+  /**
+   * Total servicios no sujetos de IVA.
+   * Condición 2 en FE/FEE/FEC/TE/NC/ND; 4 en REP.
+   * Fundamento: pág. 51 — "cuando se seleccionen códigos CAByS que correspondan
+   * a un servicio y el servicio sea No Sujeto de IVA (códigos 01 y 11 de la nota 8.1)".
+   */
+  readonly totalServNoSujeto?: DecimalMoney | undefined;
+
+  /**
+   * Total mercancías gravadas con IVA.
+   * Condición 2 en FE/FEE/FEC/TE/NC/ND; 4 en REP.
+   * Fundamento: pág. 51 — "cuando se seleccionen códigos CAByS que correspondan
+   * a una mercancía y la mercancía este gravada con IVA, con excepción de las
+   * mercancías que indiquen 'IVA cobrado a nivel de fábrica' código 02".
+   */
+  readonly totalMercanciasGravadas?: DecimalMoney | undefined;
+
+  /**
+   * Total mercancías exentas de IVA.
+   * Condición 2 en FE/FEE/FEC/TE/NC/ND; 4 en REP.
+   * Fundamento: pág. 52 — "cuando se seleccionen códigos CAByS que correspondan
+   * a una mercancía y la mercancía este exenta de IVA (código 10)".
+   */
+  readonly totalMercanciasExentas?: DecimalMoney | undefined;
+
+  /**
+   * Total mercancías exoneradas del IVA.
+   * PENDIENTE (AMB-5C-01): fórmula con división de escala no definida.
+   * No se calcula en 5B; se implementará en 5C.
+   */
+  readonly totalMercExonerada?: DecimalMoney | undefined;
+
+  /**
+   * Total mercancías no sujetas de IVA.
+   * Condición 2 en FE/FEE/FEC/TE/NC/ND; 4 en REP.
+   * Fundamento: pág. 52 — "cuando se seleccionen códigos CAByS que correspondan
+   * a una mercancía y la mercancía sea No Sujeta de IVA (códigos 01 y 11)".
+   */
+  readonly totalMercNoSujeta?: DecimalMoney | undefined;
+
+  /**
+   * Total gravado = TotalServGravados + TotalMercanciasGravadas.
+   * Condición 2 en FE/FEE/FEC/TE/NC/ND; 4 en REP.
+   * Fundamento: pág. 52 — "Se obtiene de la suma de los campos 'total servicios
+   * gravados con IVA' mas 'total de mercancías gravadas con IVA'".
+   */
+  readonly totalGravado?: DecimalMoney | undefined;
+
+  /**
+   * Total exento = TotalServExentos + TotalMercanciasExentas.
+   * Condición 2 en FE/FEE/FEC/TE/NC/ND; 4 en REP.
+   * Fundamento: pág. 52.
+   */
+  readonly totalExento?: DecimalMoney | undefined;
+
+  /**
+   * Total exonerado = TotalServExonerado + TotalMercExonerada.
+   * PENDIENTE (AMB-5C-01): no se calcula en 5B.
+   */
+  readonly totalExonerado?: DecimalMoney | undefined;
+
+  /**
+   * Total no sujeto = TotalServNoSujeto + TotalMercNoSujeta.
+   * Condición 2 en FE/FEE/FEC/TE/NC/ND; 4 en REP.
+   * Fundamento: pág. 52.
+   */
+  readonly totalNoSujeto?: DecimalMoney | undefined;
 }
 
 /**
@@ -47,19 +188,18 @@ export interface ImpuestoDesglose {
 }
 
 /**
- * Resultado del cálculo documental (Fase 2 — Incremento 5A).
+ * Resultado del cálculo documental (Fase 2 — Incrementos 5A y 5B).
  *
- * Contiene los totales del `ResumenFactura` calculables sin clasificación
- * por servicio/mercancía (sin `codigoCABYS`).
+ * Contiene los totales del `ResumenFactura`.
  *
  * Campos con Condición 4 (Inexistente) para ciertos `tipoDocumento` se omiten (undefined):
  * - `totalDescuentos`: Condición 4 en REP (pág. 53).
  * - `totalImpuesto`: Condición 4 en REP (pág. 54).
  * - `totalImpAsumEmisorFabrica`: Condición 4 en FEE, FEC y REP (pág. 54).
+ * - Todos los campos de `categorias`: Condición 4 en REP (págs. 50–52).
  *
- * Campos pendientes de implementación (Incrementos 5B–5D):
- * - `TotalServGravados`, `TotalMercanciasGravadas` y variantes: requieren `codigoCABYS` (5B).
- * - `TotalGravado`, `TotalExento`, `TotalExonerado`, `TotalNoSujeto`: derivados de 5B.
+ * Campos pendientes de implementación (Incrementos 5C–5D):
+ * - `TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`: AMB-5C-01 (5C).
  * - `TotalOtrosCargos`: requiere nodo `OtrosCargos` (5D).
  * - `TotalIVADevuelto`: requiere `MedioPago` y CAByS de servicios de salud (5D).
  *
@@ -69,15 +209,12 @@ export interface DocumentSummaryResult {
   readonly tipoDocumento: DocumentType;
 
   /**
-   * R-RES-05 (parcial, 5A): Suma de MontoTotal de todas las líneas (venta bruta).
+   * R-RES-05: Total de venta.
    *
-   * Nota de implementación (5A): El Anexo 1 (pág. 52–53) define TotalVenta como
-   * TotalGravado + TotalExento + TotalExonerado + TotalNoSujeto para FE/FEE/FEC/TE/NC/ND,
-   * y como Σ MontoTotalLinea para REP. En 5A, sin clasificación por CAByS, se usa
-   * Σ MontoTotal para FE/FEE/FEC/TE/NC/ND (venta bruta antes de descuentos e impuestos)
-   * y Σ MontoTotalLinea para REP (excepción explícita del Anexo). Esta es una decisión
-   * de contrato interno (INFERIDA, aprobada). La fórmula oficial por categorías se
-   * implementará en el Incremento 5B.
+   * - Sin `lineasConCABYS` (5A): Σ MontoTotal para FE/FEE/FEC/TE/NC/ND (INFERIDA, aprobada).
+   * - Con `lineasConCABYS` (5B), sin exoneración: TotalGravado + TotalExento + TotalNoSujeto
+   *   (VERIFICADA). Cuando 5C esté implementado se sumará TotalExonerado.
+   * - REP: Σ MontoTotalLinea (excepción explícita, pág. 52–53, VERIFICADA).
    *
    * Condición: 1 (Obligatorio) en todos los comprobantes.
    */
@@ -147,4 +284,12 @@ export interface DocumentSummaryResult {
 
   /** Reglas aplicadas en el cálculo documental (trazabilidad). */
   readonly reglasAplicadas: readonly string[];
+
+  /**
+   * Totales por categoría de venta (Incremento 5B).
+   * Presente solo cuando se provee `lineasConCABYS` en la entrada y
+   * `tipoDocumento` no es REP (Condición 4 en REP para todos estos campos).
+   * Undefined cuando no se proveen CAByS o el comprobante es REP.
+   */
+  readonly categorias?: TotalesCategorias | undefined;
 }

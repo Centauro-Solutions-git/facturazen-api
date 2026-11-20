@@ -1,9 +1,15 @@
-# Diseño de Fase 2 — Cálculo Documental (`ResumenFactura`)
+# [DOCUMENTO HISTÓRICO] Diseño de Fase 2 — Cálculo Documental
 
-**Estado:** Incremento 5A corregido y verificado. Incrementos 5B–5D pendientes de autorización.
-**Fase funcional:** Fase 2 (cálculo documental). Fase 1 (cálculo por línea) está completada al cierre del Incremento 3.2D.
-**Próximo incremento:** Incremento 5B — requiere autorización para propagar `codigoCABYS` en `LineCalculationResult`.
-**Fecha:** 2026-11-19
+> **Documento histórico.** Este archivo preserva el diseño previo a la implementación de los Incrementos 5A y 5B.
+>
+> Algunos contratos y estructuras propuestos aquí difieren de la implementación actual:
+> - La arquitectura vigente está en [`docs/arquitectura/calculo-documental.md`](../../arquitectura/calculo-documental.md).
+> - El contrato vigente de `DocumentSummaryService` está en [`docs/contratos/servicios-calculo.md`](../../contratos/servicios-calculo.md).
+>
+> No actualizar este documento para que coincida con el código actual. Su valor es la trazabilidad del proceso de diseño.
+
+---
+
 **Versión normativa:** Anexo y Estructuras v4.4 (SHA-256: `6e093226b29b38c5c8de825f70c1b1cb8ed81e2f4a6eb0b3ff52708fc1eb2769`)
 **Páginas consultadas:** 49–56 (ResumenFactura), 37, 42, 46–47 (LineaDetalle)
 
@@ -593,22 +599,34 @@ Esperado:
 
 **Cobertura:** 67 pruebas (16 suites), 100% pass. 97.29% Stmts, 94.21% Branch, 100% Funcs, 98.22% Lines.
 
-### Incremento 5B — Categorías por servicio/mercancía (requiere CAByS)
+### Incremento 5B — Clasificación CAByS y totales por categoría ✅ Completado
 
-**Alcance:** Implementar los campos que requieren clasificación:
+**Alcance implementado:**
 
-- `TotalServGravados`, `TotalServExentos`, `TotalServNoSujeto`
-- `TotalMercanciasGravadas`, `TotalMercanciasExentas`, `TotalMercNoSujeta`
-- `TotalGravado`, `TotalExento`, `TotalNoSujeto`
-- Recalcular `TotalVenta` como suma de categorías (en lugar de `Σ MontoTotalLinea`)
+- Clasificación CAByS: primer dígito 5–9 → SERVICIO; 0–4 → MERCANCIA (VERIFICADA, págs. 50–52).
+- Contrato `LineaConCABYS`: asociación explícita `{ numeroLinea, codigoCABYS }` (no arreglos paralelos).
+- `TotalServGravados`, `TotalMercanciasGravadas`, `TotalServExentos`, `TotalMercanciasExentas`,
+  `TotalServNoSujeto`, `TotalMercNoSujeta`, `TotalGravado`, `TotalExento`, `TotalNoSujeto`.
+- Fórmula oficial `TotalVenta` (5B): `TotalGravado + TotalExento + TotalNoSujeto` (sin TotalExonerado hasta 5C).
+- Validación Zod: formato CAByS, unicidad de `numeroLinea`, correspondencia completa entre líneas.
+- `lineasConCABYS` es opcional: sin él, el comportamiento de 5A se preserva exactamente.
 
-**Decisión previa requerida:** Autorización para propagar `codigoCABYS` en `LineCalculationResult`.
+**Pospuestos (AMB-5C-01):** `TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`.
+Fórmula: `(1 - ΣMontoExonerado/ΣMontoImpuesto) × MontoTotalVenta`. Escala del cociente intermedio no definida.
+
+**Punto de entrada:** `DocumentSummaryService.calcularResumen(tipoDocumento, lineasCalculadas, lineasConCABYS)`.
+
+**Cobertura:** 88 pruebas nuevas (19 suites), 683 total (incluyendo auditoría de invariantes), 100% pass. 97.20% Stmts, 93.71% Branch, 100% Funcs, 98.34% Lines.
 
 ### Incremento 5C — Campos exonerados (requiere confirmación normativa)
 
 **Alcance:**
 - `TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`
 - Fórmula con división de porcentaje de exoneración
+
+**Ambigüedad registrada (AMB-5C-01):** La fórmula del Anexo 1 (págs. 50–52) es:
+`(1 - ΣMontoExonerado/ΣMontoImpuesto) × MontoTotalVentaCategoria`.
+Esta división puede producir un cociente no exacto. El Anexo 1 no especifica la escala ni el redondeo del cociente intermedio.
 
 **Decisión previa requerida:** Confirmación de la escala y redondeo del cociente intermedio.
 
@@ -645,9 +663,7 @@ Esperado:
 
 ## 14. Decisiones que requieren autorización antes de implementar
 
-1. **Propagar `codigoCABYS` en `LineCalculationResult`** (Incremento 5B) — modifica el tipo de resultado de Fase 1.
-2. **Confirmar política de redondeo del cociente intermedio** en fórmulas de `TotalServExonerado`/`TotalMercExonerada` (Incremento 5C).
-3. **Confirmar manejo de valores negativos** en `ResumenFactura` para NC/ND.
-4. **Confirmar alcance de `TotalIVADevuelto`** — si aplica solo a servicios de salud con tarjeta o tiene otros escenarios.
-5. **Confirmar si `MedioPago` es XML_ONLY** para la calculadora o si algún campo de `MedioPago` es operando de una fórmula de cálculo.
-6. **Autorizar el Incremento 5A** como primer paso implementable sin dependencias externas.
+1. **Confirmar política de redondeo del cociente intermedio** en fórmulas de `TotalServExonerado`/`TotalMercExonerada` (Incremento 5C — AMB-5C-01).
+2. **Confirmar manejo de valores negativos** en `ResumenFactura` para NC/ND.
+3. **Confirmar alcance de `TotalIVADevuelto`** — si aplica solo a servicios de salud con tarjeta o tiene otros escenarios.
+4. **Confirmar si `MedioPago` es XML_ONLY** para la calculadora o si algún campo de `MedioPago` es operando de una fórmula de cálculo.
