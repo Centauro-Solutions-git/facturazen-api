@@ -5,4 +5,5 @@ coverage/
 .env.*
 !.env.example
 .idea/
-.DS_Storeskills/
+.DS_Store/
+skills/
