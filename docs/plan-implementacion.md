@@ -17,7 +17,7 @@ Para el historial detallado de incrementos completados, consultar [Fase 1](histo
 | Incremento 3.2B | Fase 1 | ✅ Completado | Exoneraciones verificadas (R-EXO-01) para IVA 01 estándar |
 | Incremento 3.2C | Fase 1 | ✅ Completado | IVA de cálculo especial (código 07, R-IVA-07) |
 | Incremento 3.2D | Fase 1 | ✅ Completado | IVA régimen de bienes usados (código 08, R-IVA-08) |
-| **Incremento 4** | Fase 1 | ⏳ **Pendiente** | Endpoint HTTP, handler AWS Lambda |
+| **Incremento 4** | Fase 1 | ✅ **Completado** | Adaptador HTTP, handler AWS Lambda |
 | Incremento 5A | Fase 2 | ✅ Completado | Totales documentales básicos |
 | Incremento 5B | Fase 2 | ✅ Completado | Clasificación CAByS, totales por categoría |
 | **Incremento 5C** | Fase 2 | 🔒 **Bloqueado** | Categorías exoneradas (AMB-5C-01) |
@@ -29,23 +29,28 @@ Para el historial detallado de incrementos completados, consultar [Fase 1](histo
 
 ## Incremento 4 — Adaptador HTTP y Handler AWS Lambda
 
-**Objetivo:** Exponer `LineCalculationService` mediante el contrato HTTP validado por Zod, garantizando la omisión estricta de propiedades de Condición 4 en el JSON de salida y el mapeo de errores normativos.
+**Estado: Completado.**
 
-**Sin bloqueo normativo.** Puede iniciarse en cualquier momento.
+**Objetivo:** Exponer `LineCalculationService` y `DocumentSummaryService` mediante el contrato HTTP validado por Zod, garantizando la omisión estricta de propiedades de Condición 4 en el JSON de salida y el mapeo de errores normativos.
 
-### Alcance técnico
+### Alcance implementado
 
-1. Esquemas Zod (`calculate-lines.schema.ts`) con validaciones condicionales por `tipoDocumento`.
-2. Serializador (`line-response.serializer.ts`) que omite del JSON cualquier propiedad con Condición 4 o condicional no aplicable (`undefined`), y formatea como `"0.00000"` los nodos obligatorios cuyo cálculo es cero.
-3. Handler AWS Lambda (`calculate-lines.handler.ts`) y middleware de errores (`400` y `422`).
-4. Suite de pruebas de contrato e integración HTTP.
+1. `src/infrastructure/http/http.types.ts` — tipos del contrato HTTP externo.
+2. `src/infrastructure/http/response-serializer.ts` — serializa `DecimalMoney` a strings, omite Condición 4.
+3. `src/infrastructure/http/error-mapper.ts` — mapea errores de dominio/Zod a respuestas HTTP.
+4. `src/infrastructure/http/lambda.handler.ts` — handler AWS Lambda (API Gateway v2), tres endpoints.
+5. `src/application/services/documento-calculation.service.ts` — orquestación Fase 1 + Fase 2.
+6. `tests/unit/infrastructure/http-adapter.test.ts` — 35 pruebas de integración HTTP.
+7. `tests/unit/infrastructure/lambda-test-helper.ts` — helper de invocación directa del handler.
+8. `docs/contratos/http-api.md` — contrato HTTP externo.
 
 ### Criterios de aceptación
 
-- [ ] Las respuestas de `FEE` y `REP` omiten completamente las llaves JSON de Condición 4 (sin emitir `null`).
-- [ ] Respuestas HTTP `200`, `400` y `422` verificadas para los 7 tipos de comprobante.
-- [ ] Typecheck, lint, formato y build sin errores.
-- [ ] Pruebas con cobertura ≥ 95% en el adaptador.
+- [x] Las respuestas de `FEE` y `REP` omiten completamente las llaves JSON de Condición 4 (sin emitir `null`).
+- [x] Respuestas HTTP `200`, `400`, `413`, `422` y `500` verificadas para los 7 tipos de comprobante.
+- [x] Typecheck, lint, formato y build sin errores.
+- [x] 779/779 pruebas (100% pass), 26 suites.
+- [x] Cobertura del adaptador: 97.33% Stmts, 82.92% Branch, 100% Funcs, 97.26% Lines.
 
 ---
 

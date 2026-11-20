@@ -37,7 +37,7 @@ facturazen-api               ← calcula importes por línea y ResumenFactura
 Servicio de emisión          ← construye XML, firma, envía a Hacienda
 ```
 
-El adaptador HTTP (`POST /v1/calculos/lineas`) y el handler AWS Lambda son **futuros** (Incremento 4). Actualmente el punto de entrada es la API de TypeScript directamente.
+El adaptador HTTP (`POST /v1/calculos/lineas`, `POST /v1/calculos/documento`, `GET /health`) y el handler AWS Lambda están implementados en `src/infrastructure/http/` (Incremento 4).
 
 ---
 
@@ -62,18 +62,18 @@ El adaptador HTTP (`POST /v1/calculos/lineas`) y el handler AWS Lambda son **fut
 src/
 ├── application/          ← Validación de entrada (Zod) y fachadas públicas
 │   ├── schemas/          ← Esquemas Zod con condiciones por tipoDocumento
-│   └── services/         ← LineCalculationService, DocumentSummaryService
-└── domain/               ← Núcleo puro — sin dependencias de AWS ni HTTP
-    ├── catalogs/         ← Tablas de decisión normativas (Notas 5, 8, 8.1, 9, 10, 20, 21)
-    ├── document-summary/ ← Fase 2: calculador de ResumenFactura
-    ├── errors/           ← DomainError, NormativePendingValidationError
-    ├── pipeline/         ← Pipeline DAG de Fase 1 (etapas 1–6)
-    ├── rules/            ← Guardia Normativa y validador de condiciones
-    ├── types/            ← Tipos de contexto y estado normativo
-    └── value-objects/    ← DecimalMoney, DecimalRate, política de redondeo
+│   └── services/         ← LineCalculationService, DocumentSummaryService, DocumentoCalculationService
+├── domain/               ← Núcleo puro — sin dependencias de AWS ni HTTP
+│   ├── catalogs/         ← Tablas de decisión normativas (Notas 5, 8, 8.1, 9, 10, 20, 21)
+│   ├── document-summary/ ← Fase 2: calculador de ResumenFactura
+│   ├── errors/           ← DomainError, NormativePendingValidationError
+│   ├── pipeline/         ← Pipeline DAG de Fase 1 (etapas 1–6)
+│   ├── rules/            ← Guardia Normativa y validador de condiciones
+│   ├── types/            ← Tipos de contexto y estado normativo
+│   └── value-objects/    ← DecimalMoney, DecimalRate, política de redondeo
+└── infrastructure/
+    └── http/             ← Adaptador HTTP: handler Lambda, serializador, mapeador de errores
 ```
-
-`src/infrastructure/` no existe aún. Se creará en el Incremento 4.
 
 ---
 
@@ -94,6 +94,24 @@ Ver [`calculo-por-linea.md`](calculo-por-linea.md) para el detalle del pipeline.
 Punto de entrada público de Fase 2. Recibe los resultados de `LineCalculationService` y produce los totales del `ResumenFactura`.
 
 Ver [`calculo-documental.md`](calculo-documental.md) para el detalle del agregador.
+
+### DocumentoCalculationService
+
+Servicio de orquestación de aplicación para el endpoint documental. Combina `LineCalculationService` y `DocumentSummaryService` en una sola operación. Garantiza que el consumidor no pueda inyectar resultados fiscales arbitrarios sin pasar por la validación del dominio.
+
+### Adaptador HTTP (`src/infrastructure/http/`)
+
+Capa delgada que expone las capacidades de cálculo mediante tres endpoints:
+
+- `POST /v1/calculos/lineas` → `LineCalculationService` (Fase 1)
+- `POST /v1/calculos/documento` → `DocumentoCalculationService` (Fase 1 + Fase 2)
+- `GET /health` → salud del proceso
+
+Componentes:
+- `lambda.handler.ts`: handler AWS Lambda (API Gateway v2), enrutamiento, validación de transporte
+- `response-serializer.ts`: convierte tipos internos al contrato HTTP externo (strings decimales, omisión de Condición 4)
+- `error-mapper.ts`: traduce errores de dominio a respuestas HTTP coherentes (400/413/422/500)
+- `http.types.ts`: tipos del contrato HTTP externo, independientes del dominio
 
 ### Guardia Normativa (`normative-guard.ts`)
 
@@ -149,7 +167,7 @@ Queda prohibido el uso de `number` IEEE 754 para cualquier operación monetaria 
 | `DocumentSummaryService` — categorías CAByS (5B) | ✅ Implementado |
 | Categorías exoneradas (5C) | 🔒 Bloqueado — AMB-5C-01 |
 | `OtrosCargos` y `TotalIVADevuelto` (5D) | 🔒 Bloqueado |
-| Adaptador HTTP + handler Lambda (Incremento 4) | ⏳ Pendiente |
+| Adaptador HTTP + handler Lambda (Incremento 4) | ✅ Implementado |
 
 Ver [`docs/estado-proyecto.md`](../estado-proyecto.md) para el estado completo.
 

@@ -27,6 +27,7 @@
 | Documento | Contenido |
 | :--- | :--- |
 | [`contratos/servicios-calculo.md`](contratos/servicios-calculo.md) | Entradas, salidas, validaciones y errores de `LineCalculationService` y `DocumentSummaryService` |
+| [`contratos/http-api.md`](contratos/http-api.md) | Contrato HTTP externo: endpoints, request/response, errores, seguridad |
 
 ### Normativa
 

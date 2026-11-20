@@ -1,0 +1,234 @@
+# Contrato HTTP — `facturazen-api`
+
+Contrato externo del adaptador HTTP implementado en el Incremento 4.
+
+El handler Lambda se encuentra en `src/infrastructure/http/lambda.handler.ts`.
+
+---
+
+## Tipo de evento AWS requerido
+
+El handler espera el formato **API Gateway HTTP API (v2)** (`APIGatewayProxyEventV2`), no el formato REST API (v1). Los campos relevantes son:
+
+- `requestContext.http.method` — método HTTP en mayúsculas
+- `requestContext.http.path` — ruta sin stage prefix
+- `requestContext.requestId` — identificador de solicitud para logs de error
+- `headers` — mapa de encabezados (case-insensitive en API Gateway; el handler acepta `content-type` y `Content-Type`)
+- `body` — string del cuerpo (puede ser `undefined` cuando no hay payload)
+- `isBase64Encoded` — el handler no decodifica base64; API Gateway debe configurarse para pasar el body como texto
+
+---
+
+## Endpoints
+
+| Método | Ruta | Descripción |
+| :--- | :--- | :--- |
+| `POST` | `/v1/calculos/lineas` | Cálculo por línea (Fase 1) |
+| `POST` | `/v1/calculos/documento` | Cálculo documental completo (Fase 1 + Fase 2) |
+| `GET` | `/health` | Salud del proceso |
+
+---
+
+## Convenciones generales
+
+- **Content-Type:** `application/json` obligatorio en todos los `POST`.
+- **Montos:** strings decimales a 5 decimales (`"1234.56000"`). Nunca `number` IEEE 754.
+- **Campos Condición 4:** omitidos del JSON (nunca `null`).
+- **Campos obligatorios con valor cero:** incluidos como `"0.00000"`.
+- **Propiedades desconocidas:** rechazadas con `400 INVALID_REQUEST`.
+- **Límite de payload:** 1 MiB.
+- **Versión normativa:** `"versionNormativa": "4.4"` en todas las respuestas exitosas.
+
+---
+
+## GET /health
+
+### Response 200
+
+```json
+{ "status": "ok", "versionNormativa": "4.4" }
+```
+
+`versionNormativa` identifica la versión del Anexo y Estructuras de Hacienda que implementa el servicio. No es la versión de la API ni del software.
+
+---
+
+## POST /v1/calculos/lineas
+
+Expone `LineCalculationService`. El contrato de entrada es idéntico al de `LineCalculationService.calcularLineas()`.
+
+Ver [`servicios-calculo.md`](servicios-calculo.md) §1 para el detalle completo de campos.
+
+### Request
+
+```json
+{
+  "tipoDocumento": "FE",
+  "lineas": [
+    {
+      "numeroLinea": 1,
+      "cantidad": "2",
+      "precioUnitario": "500000",
+      "impuestos": [
+        { "codigo": "01", "codigoTarifaIVA": "08", "tarifa": "13.00" }
+      ]
+    }
+  ]
+}
+```
+
+### Response 200
+
+```json
+{
+  "tipoDocumento": "FE",
+  "versionNormativa": "4.4",
+  "lineas": [
+    {
+      "numeroLinea": 1,
+      "montoTotal": "1000000.00000",
+      "descuentos": [],
+      "subTotal": "1000000.00000",
+      "baseImponible": "1000000.00000",
+      "impuestos": [
+        {
+          "codigo": "01",
+          "codigoTarifaIVA": "08",
+          "monto": "130000.00000",
+          "esAsumidoPorEmisor": false
+        }
+      ],
+      "impuestoAsumidoEmisorFabrica": "0.00000",
+      "impuestoNeto": "130000.00000",
+      "montoTotalLinea": "1130000.00000",
+      "reglasAplicadas": ["R-LIN-01", "R-LIN-03", "R-BAS-01", "R-IVA-03", "R-ASU-01", "R-NET-01", "R-TOT-01"]
+    }
+  ]
+}
+```
+
+**Campos omitidos por Condición 4:**
+- `FEE`: `baseImponible`, `impuestoNeto`, `impuestoAsumidoEmisorFabrica`
+- `REP`: `baseImponible`, `impuestoAsumidoEmisorFabrica`
+- `FEC`, `REP`: `impuestoAsumidoEmisorFabrica`
+
+---
+
+## POST /v1/calculos/documento
+
+Orquesta `LineCalculationService` → `DocumentSummaryService` internamente. El consumidor no puede inyectar resultados de Fase 1 precalculados.
+
+### Request
+
+```json
+{
+  "tipoDocumento": "FE",
+  "lineas": [ ... ],
+  "lineasConCABYS": [
+    { "numeroLinea": 1, "codigoCABYS": "9000000000000" }
+  ],
+  "otrosCargos": [
+    { "tipoDocumentoOC": "01", "detalle": "Cargo", "montoCargo": "500" }
+  ]
+}
+```
+
+`lineasConCABYS` y `otrosCargos` son opcionales. Ver [`servicios-calculo.md`](servicios-calculo.md) §2 para restricciones.
+
+### Response 200
+
+```json
+{
+  "tipoDocumento": "FE",
+  "versionNormativa": "4.4",
+  "lineas": [ ... ],
+  "resumen": {
+    "totalVenta": "1000000.00000",
+    "totalDescuentos": "0.00000",
+    "totalVentaNeta": "1000000.00000",
+    "totalDesgloseImpuesto": [
+      { "codigo": "01", "codigoTarifaIVA": "08", "totalMontoImpuesto": "130000.00000" }
+    ],
+    "totalImpuesto": "130000.00000",
+    "totalImpAsumEmisorFabrica": "0.00000",
+    "totalOtrosCargos": "500.00000",
+    "totalComprobante": "1630000.00000",
+    "categorias": {
+      "totalServGravados": "1000000.00000",
+      "totalGravado": "1000000.00000"
+    },
+    "reglasAplicadas": ["R-RES-05", "R-RES-06", "R-RES-07", "R-RES-08", "R-RES-09", "R-RES-10", "R-RES-11", "R-RES-OC"]
+  }
+}
+```
+
+**Campos omitidos por Condición 4 en `resumen`:**
+- `REP`: `totalDescuentos`, `totalImpuesto`, `totalImpAsumEmisorFabrica`, `totalOtrosCargos`, `categorias`
+- `FEE`, `FEC`: `totalImpAsumEmisorFabrica`
+- Sin `otrosCargos`: `totalOtrosCargos`
+- Sin `lineasConCABYS` o tipo REP: `categorias`
+- `totalIVADevuelto`: siempre ausente (AMB-5D-01 pendiente)
+
+---
+
+## Contrato de errores
+
+Todas las respuestas de error tienen la misma estructura:
+
+```json
+{
+  "error": "INVALID_REQUEST",
+  "message": "La solicitud no cumple con el esquema esperado.",
+  "detalles": [
+    { "campo": "tipoDocumento", "mensaje": "Invalid enum value" }
+  ]
+}
+```
+
+`detalles` solo aparece en `INVALID_REQUEST`. `ambiguityId` solo aparece en errores normativos.
+
+| HTTP | `error` | Causa |
+| :--- | :--- | :--- |
+| `400` | `INVALID_JSON` | Body no es JSON válido |
+| `400` | `INVALID_CONTENT_TYPE` | Content-Type ≠ `application/json` |
+| `400` | `INVALID_REQUEST` | Falla de validación Zod (campo faltante, tipo inválido, propiedad desconocida) |
+| `413` | `PAYLOAD_TOO_LARGE` | Body supera 1 MiB |
+| `422` | `UNPROCESSABLE_REQUEST` | Error de dominio o regla normativa bloqueada |
+| `500` | `INTERNAL_ERROR` | Error inesperado (sin detalles internos) |
+
+### Errores normativos con `ambiguityId`
+
+```json
+{
+  "error": "UNPROCESSABLE_REQUEST",
+  "message": "...",
+  "ambiguityId": "AMB-5C-01"
+}
+```
+
+| `ambiguityId` | Escenario |
+| :--- | :--- |
+| `AMB-01` | Impuesto código `04` (bebidas alcohólicas) |
+| `AMB-02` | Impuesto código `02` (selectivo de consumo) |
+| `AMB-03` | `CodigoTarifaIVA = "07"` en NC/ND |
+| `AMB-05` | Exoneración en bienes usados, regalías o específicos |
+| `AMB-06` | Descuento `"02"` o mezcla `"01"`/`"03"` con otros |
+| `AMB-5C-01` | `lineasConCABYS` con líneas exoneradas |
+
+---
+
+## Seguridad
+
+**Implementado en el handler:**
+- Validación de Content-Type
+- Límite de payload (1 MiB)
+- Sin exposición de stack traces en errores 500
+- Identificador de solicitud (`requestId`) en logs de error internos
+
+**Pendiente de infraestructura (API Gateway):**
+- Autenticación y autorización (IAM, JWT, API Key)
+- TLS
+- CORS
+- Rate limiting
+
+El servicio no debe exponerse públicamente sin protección de acceso configurada en API Gateway.

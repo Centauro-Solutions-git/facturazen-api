@@ -56,7 +56,7 @@ Agrega los resultados de Fase 1 para producir el `ResumenFactura`:
 - **Incremento 5A** (completado): `TotalVenta`, `TotalDescuentos`, `TotalVentaNeta`, `TotalDesgloseImpuesto`, `TotalImpuesto`, `TotalImpAsumEmisorFabrica`, `TotalComprobante`
 - **Incremento 5B** (completado): clasificación CAByS (servicio/mercancía), totales por categoría (`TotalServGravados`, `TotalMercanciasGravadas`, `TotalServExentos`, `TotalMercanciasExentas`, `TotalServNoSujeto`, `TotalMercNoSujeta`, `TotalGravado`, `TotalExento`, `TotalNoSujeto`)
 - **Incremento 5C** (pendiente): categorías exoneradas — bloqueado por AMB-5C-01
-- **Incremento 4** (pendiente): adaptador HTTP (`POST /v1/calculos/lineas`), handler AWS Lambda
+- **Incremento 4** (completado): adaptador HTTP (`POST /v1/calculos/lineas`, `POST /v1/calculos/documento`, `GET /health`), handler AWS Lambda
 
 ### Escenarios bloqueados
 
@@ -92,7 +92,46 @@ npm run test:coverage  # Pruebas con reporte de cobertura v8
 npm run test:watch     # Pruebas en modo observador
 ```
 
-> No existe servidor HTTP ejecutable. El Incremento 4 implementará el handler Lambda.
+> El handler Lambda se encuentra en `src/infrastructure/http/lambda.handler.ts`. No existe servidor HTTP ejecutable local; el despliegue es mediante AWS Lambda + API Gateway.
+
+---
+
+## Uso HTTP (Incremento 4)
+
+### POST /v1/calculos/lineas
+
+```bash
+curl -X POST https://<api-gateway>/v1/calculos/lineas \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "tipoDocumento": "FE",
+    "lineas": [{
+      "numeroLinea": 1,
+      "cantidad": "2",
+      "precioUnitario": "500000",
+      "impuestos": [{ "codigo": "01", "codigoTarifaIVA": "08", "tarifa": "13.00" }]
+    }]
+  }'
+```
+
+### POST /v1/calculos/documento
+
+```bash
+curl -X POST https://<api-gateway>/v1/calculos/documento \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "tipoDocumento": "FE",
+    "lineas": [{
+      "numeroLinea": 1,
+      "cantidad": "1",
+      "precioUnitario": "1000",
+      "impuestos": [{ "codigo": "01", "codigoTarifaIVA": "08", "tarifa": "13.00" }]
+    }],
+    "lineasConCABYS": [{ "numeroLinea": 1, "codigoCABYS": "9000000000000" }]
+  }'
+```
+
+Ver [`docs/contratos/http-api.md`](docs/contratos/http-api.md) para el contrato HTTP completo.
 
 ---
 
@@ -165,7 +204,9 @@ facturazen-api/
 │   │   └── value-objects/     # DecimalMoney, DecimalRate, etc.
 │   ├── application/
 │   │   ├── schemas/     # Esquemas Zod de validación de entrada
-│   │   └── services/    # LineCalculationService, DocumentSummaryService
+│   │   └── services/    # LineCalculationService, DocumentSummaryService, DocumentoCalculationService
+│   ├── infrastructure/
+│   │   └── http/        # Adaptador HTTP: handler Lambda, serializador, mapeador de errores
 │   └── index.ts         # Exportaciones públicas del paquete
 ├── tests/unit/          # Pruebas unitarias y de integración
 ├── docs/                # Documentación técnica — ver docs/README.md
@@ -183,7 +224,8 @@ Ver [`docs/README.md`](docs/README.md) para el índice completo y rutas de naveg
 | [`docs/estado-proyecto.md`](docs/estado-proyecto.md) | Estado vigente, capacidades y próximos pasos |
 | [`docs/plan-implementacion.md`](docs/plan-implementacion.md) | Hoja de ruta e incrementos |
 | [`docs/arquitectura/vision-general.md`](docs/arquitectura/vision-general.md) | Arquitectura, capas y componentes |
-| [`docs/contratos/servicios-calculo.md`](docs/contratos/servicios-calculo.md) | Contrato detallado de entrada y salida |
+| [`docs/contratos/servicios-calculo.md`](docs/contratos/servicios-calculo.md) | Contrato detallado de entrada y salida (API TypeScript) |
+| [`docs/contratos/http-api.md`](docs/contratos/http-api.md) | Contrato HTTP externo (endpoints, errores, seguridad) |
 | [`docs/normativa/matriz-reglas.md`](docs/normativa/matriz-reglas.md) | Catálogo de reglas tributarias |
 | [`docs/normativa/ambiguedades.md`](docs/normativa/ambiguedades.md) | Escenarios bloqueados y ambigüedades |
 | [`docs/decisiones/ADR-001-arquitectura.md`](docs/decisiones/ADR-001-arquitectura.md) | Decisiones arquitectónicas |

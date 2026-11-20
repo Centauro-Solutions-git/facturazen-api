@@ -499,3 +499,88 @@ Catálogo local versionado en `src/domain/catalogs/` derivado de la API de Hacie
 - `docs/normativa/ambiguedades.md`: AMB-5D-01 reescrita con dos condiciones acumulativas, ambigüedad bruto/neto, reutilización de `lineasConCABYS`, contrato mínimo y estrategia de catálogo.
 - `docs/estado-proyecto.md`: descripción AMB-5D-01 corregida.
 - `docs/contratos/servicios-calculo.md`: descripción de `totalIVADevuelto` actualizada.
+
+---
+
+## Incremento 4 — Adaptador HTTP y Handler AWS Lambda
+
+**Fecha:** 2026-11-22
+**SHA-256 PDF:** `6e093226b29b38c5c8de825f70c1b1cb8ed81e2f4a6eb0b3ff52708fc1eb2769` — sin cambios.
+
+### Decisión de framework HTTP
+
+Se evaluaron tres opciones: handler Lambda puro, Express/Fastify, Hono. Se adoptó **handler Lambda puro** (sin framework HTTP adicional), conforme a ADR-001 (AWS Lambda + API Gateway) y ADR-002 (sin dependencias innecesarias). Para pruebas de integración HTTP reales dentro del proceso se usa invocación directa del handler, sin servidor HTTP externo.
+
+### Endpoints implementados
+
+| Método | Ruta | Servicio |
+| :--- | :--- | :--- |
+| `POST` | `/v1/calculos/lineas` | `LineCalculationService` |
+| `POST` | `/v1/calculos/documento` | `DocumentoCalculationService` (Fase 1 + Fase 2) |
+| `GET` | `/health` | Salud del proceso |
+
+### Decisión sobre endpoint documental
+
+`POST /v1/calculos/documento` orquesta internamente `LineCalculationService` → `DocumentSummaryService`. El consumidor no puede inyectar resultados fiscales precalculados. La orquestación vive en `DocumentoCalculationService` (capa de aplicación), no en el handler HTTP.
+
+### Archivos creados
+
+| Archivo | Descripción |
+| :--- | :--- |
+| `src/infrastructure/http/http.types.ts` | Tipos del contrato HTTP externo |
+| `src/infrastructure/http/response-serializer.ts` | Serialización decimal, omisión Condición 4 |
+| `src/infrastructure/http/error-mapper.ts` | Mapeo de errores a respuestas HTTP |
+| `src/infrastructure/http/lambda.handler.ts` | Handler AWS Lambda (API Gateway v2) |
+| `src/application/services/documento-calculation.service.ts` | Orquestación Fase 1 + Fase 2 |
+| `tests/unit/infrastructure/http-adapter.test.ts` | 35 pruebas de integración HTTP |
+| `tests/unit/infrastructure/lambda-test-helper.ts` | Helper de invocación directa |
+| `docs/contratos/http-api.md` | Contrato HTTP externo |
+
+### Archivos modificados
+
+`tsconfig.build.json` (agregado `types: ["node"]`), `docs/arquitectura/vision-general.md`, `docs/contratos/servicios-calculo.md`, `docs/estado-proyecto.md`, `docs/plan-implementacion.md`, `README.md`.
+
+### Resultados
+
+- 779/779 pruebas (100% pass), 26 suites
+- Cobertura total: 96.81% Stmts, 91.61% Branch, 100% Funcs, 97.77% Lines
+- Cobertura `src/infrastructure/http/`: 97.33% Stmts, 82.92% Branch, 100% Funcs, 97.26% Lines
+- Typecheck, lint, formato y build sin errores
+
+---
+
+## QA Final — Incremento 4
+
+**Fecha:** 2026-11-22
+**SHA-256 PDF:** `6e093226b29b38c5c8de825f70c1b1cb8ed81e2f4a6eb0b3ff52708fc1eb2769` — sin cambios.
+
+### Defectos confirmados y corregidos
+
+| # | Defecto | Corrección |
+| :--- | :--- | :--- |
+| 1 | `GET /health` retornaba `version: "4.4"` confundiendo versión normativa con versión de API | Cambiado a `versionNormativa: "4.4"`. Tipo `HealthResponse` agregado a `http.types.ts` |
+| 2 | Prueba de error 500 era un caso exitoso disfrazado | Reemplazada por prueba real de `mapearError` con `TypeError` genérico |
+| 3 | Rama `requestId ?? 'sin-id'` en `error-mapper.ts` sin cubrir | Cubierta con prueba que llama `mapearError` sin `requestId` |
+| 4 | Ramas de categorías opcionales en `serializarCategorias` sin cubrir (exentos, no sujetos) | Cubiertas con pruebas de servicios exentos, mercancías exentas, servicios no sujetos, mercancías no sujetas |
+| 5 | Validaciones de OtroCargo código `99` y `04` no ejercitadas desde HTTP | Cubiertas con pruebas de endpoint documental |
+| 6 | Content-Type con parámetros no probado | Cubierto con prueba `application/json; charset=utf-8` |
+| 7 | Body ausente/vacío en POST no probado | Cubierto: `JSON.parse('')` → `SyntaxError` → 400 INVALID_JSON |
+| 8 | Métodos HTTP no admitidos no probados | Cubiertos: PUT en ruta conocida, DELETE en /health → 404 |
+| 9 | Tipo de evento AWS no documentado | Documentado en `docs/contratos/http-api.md` |
+
+### Archivos modificados
+
+- `src/infrastructure/http/lambda.handler.ts` — `version` → `versionNormativa`, import `HealthResponse`
+- `src/infrastructure/http/http.types.ts` — tipo `HealthResponse` agregado
+- `tests/unit/infrastructure/http-adapter.test.ts` — 13 pruebas nuevas (35 → 48)
+- `docs/contratos/http-api.md` — sección de tipo de evento AWS, corrección de `/health`
+- `docs/estado-proyecto.md` — métricas actualizadas
+
+### Resultados finales
+
+- 792/792 pruebas (100% pass), 26 suites
+- Cobertura total: 97.34% Stmts, 93.78% Branch, 100% Funcs, 98.33% Lines
+- Cobertura `src/infrastructure/http/`: 98.66% Stmts, 93.9% Branch, 100% Funcs, 98.63% Lines
+- `error-mapper.ts`: 100% en todas las métricas
+- `response-serializer.ts`: 100% en todas las métricas
+- Rama sin cubrir restante: `extractTipoDocumento` fallback `''` (L165 lambda.handler) — defensiva, Zod rechaza antes de llegar ahí

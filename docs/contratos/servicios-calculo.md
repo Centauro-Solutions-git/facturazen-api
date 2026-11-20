@@ -2,7 +2,7 @@
 
 Este documento especifica los contratos de los dos servicios de aplicación implementados.
 
-> **Nota sobre HTTP:** No existe un endpoint HTTP implementado. El adaptador `POST /v1/calculos/lineas` y el handler AWS Lambda son futuros (Incremento 4). Los contratos aquí descritos son de la API TypeScript directa.
+> **Nota sobre HTTP:** El adaptador HTTP está implementado en `src/infrastructure/http/`. Ver [`docs/contratos/http-api.md`](http-api.md) para el contrato HTTP externo. Los contratos aquí descritos son de la API TypeScript directa.
 
 ---
 
@@ -259,13 +259,15 @@ Ver catálogo completo en [`docs/normativa/ambiguedades.md`](../normativa/ambigu
 
 ---
 
-## 4. Endpoint HTTP futuro
+## 4. Endpoint HTTP
 
-El Incremento 4 implementará:
+El Incremento 4 implementó:
 
 - `POST /v1/calculos/lineas` — expone `LineCalculationService` mediante handler AWS Lambda
+- `POST /v1/calculos/documento` — orquesta `LineCalculationService` + `DocumentSummaryService`
+- `GET /health` — salud del proceso
 - Validación Zod con condiciones por `tipoDocumento`
 - Serialización que omite propiedades de Condición 4 del JSON de salida
-- Mapeo de errores a `400` y `422`
+- Mapeo de errores a `400`, `413`, `422` y `500`
 
-No existe `src/infrastructure/` en el repositorio actual.
+Ver [`docs/contratos/http-api.md`](http-api.md) para el contrato HTTP externo completo.

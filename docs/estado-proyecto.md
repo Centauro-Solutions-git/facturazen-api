@@ -1,8 +1,8 @@
 # Estado del Proyecto — `facturazen-api`
 
 - **Fase actual:** Fase 2 — en desarrollo
-- **Último incremento completado:** Incremento 5D (OtrosCargos y TotalOtrosCargos) — TotalIVADevuelto bloqueado (AMB-5D-01: dependencia de catálogo externo de CAByS médicos)
-- **Siguiente incremento:** Incremento 4 (Adaptador HTTP y Handler AWS Lambda) — sin bloqueo normativo
+- **Último incremento completado:** Incremento 4 (Adaptador HTTP y Handler AWS Lambda) — QA final completado
+- **Siguiente incremento:** Incremento 5C (bloqueado por AMB-5C-01) o Incremento 5D/TotalIVADevuelto (bloqueado por AMB-5D-01)
 - **Última actualización:** 2026-11-22
 
 ---
@@ -29,7 +29,7 @@ Cambios vs anterior: ninguno (verificado en análisis de Incremento 5C)
 | Incremento 3.2B | Fase 1 | ✅ Completado | Exoneraciones verificadas (R-EXO-01) para IVA 01 estándar |
 | Incremento 3.2C | Fase 1 | ✅ Completado | IVA de cálculo especial (código 07, R-IVA-07) |
 | Incremento 3.2D | Fase 1 | ✅ Completado | IVA régimen de bienes usados (código 08, R-IVA-08) |
-| Incremento 4 | Fase 1 | ⏳ Pendiente | Endpoint HTTP (`POST /v1/calculos/lineas`), handler AWS Lambda |
+| Incremento 4 | Fase 1 | ✅ Completado | Adaptador HTTP (`POST /v1/calculos/lineas`, `POST /v1/calculos/documento`, `GET /health`), handler AWS Lambda |
 | Incremento 5A | Fase 2 | ✅ Completado | Totales documentales básicos: TotalVenta, TotalDescuentos, TotalVentaNeta, TotalDesgloseImpuesto, TotalImpuesto, TotalImpAsumEmisorFabrica, TotalComprobante |
 | Incremento 5B | Fase 2 | ✅ Completado | Clasificación CAByS, totales por categoría, bloqueo AMB-5C-01 con exoneradas |
 | Incremento 5C | Fase 2 | 🔒 Bloqueado | Categorías exoneradas — requiere confirmación de fórmula (AMB-5C-01) |
@@ -86,8 +86,8 @@ Punto de entrada: `DocumentSummaryService.calcularResumen(tipoDocumento, lineasC
 
 | Capacidad | Incremento | Bloqueo |
 | :--- | :--- | :--- |
-| Adaptador HTTP (`POST /v1/calculos/lineas`) | 4 | Sin bloqueo normativo — pendiente de implementación |
-| Handler AWS Lambda | 4 | Sin bloqueo normativo — pendiente de implementación |
+| Adaptador HTTP (`POST /v1/calculos/lineas`, `POST /v1/calculos/documento`) | 4 | ✅ Implementado |
+| Handler AWS Lambda | 4 | ✅ Implementado |
 | Categorías exoneradas (`TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`) | 5C | AMB-5C-01: dos ambigüedades materiales — nivel de agregación del porcentaje y escala del cociente intermedio (ver `normativa/ambiguedades.md`) |
 | `TotalIVADevuelto` | 5D | AMB-5D-01: requiere catálogo de CAByS de servicios médicos (no listado en el Anexo 1) y `montoPagadoTarjeta` como entrada |
 | `TotalOtrosCargos` | 5D | ✅ Implementado |
@@ -124,19 +124,19 @@ Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
 
 | Métrica | Valor |
 | :--- | :--- |
-| Suites | 25 |
-| Pruebas | 744 / 744 (100% pass) |
-| Statements | 97.29% |
-| Branches | 94.02% |
+| Suites | 26 |
+| Pruebas | 792 / 792 (100% pass) |
+| Statements | 97.34% |
+| Branches | 93.78% |
 | Functions | 100% |
-| Lines | 98.39% |
+| Lines | 98.33% |
 
 ---
 
 ## Próximos pasos
 
-1. **Incremento 4** — Implementar el adaptador HTTP y el handler AWS Lambda para exponer `LineCalculationService` mediante `POST /v1/calculos/lineas`. Sin bloqueo normativo.
-2. **Incremento 5C** — Requiere resolución de AMB-5C-01.
+1. **Incremento 5C** — Requiere resolución de AMB-5C-01.
+2. **Incremento 5D/TotalIVADevuelto** — Requiere resolución de AMB-5D-01.
 
 ---
 
