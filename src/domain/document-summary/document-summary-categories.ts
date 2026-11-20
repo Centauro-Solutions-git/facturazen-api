@@ -25,6 +25,9 @@ function materializar(acum: FiscalDecimalInstance): DecimalMoney {
   return DecimalMoney.of(rounded, 'totalCategoria');
 }
 
+/** Códigos de impuesto IVA que determinan la clasificación tributaria en 5B. */
+const IVA_CODES: ReadonlySet<string> = new Set(['01', '07', '08']);
+
 /**
  * Detecta si alguna línea calculada tiene exoneración en alguno de sus impuestos.
  * Cuando hay líneas exoneradas, la agregación categorizada no puede producir
@@ -33,6 +36,29 @@ function materializar(acum: FiscalDecimalInstance): DecimalMoney {
 function hayLineasExoneradas(lineasCalculadas: readonly LineCalculationResult[]): boolean {
   return lineasCalculadas.some((linea) =>
     linea.impuestos.some((imp) => imp.montoExoneracion !== undefined),
+  );
+}
+
+/**
+ * Detecta si alguna línea calculada no tiene impuesto IVA (solo impuestos específicos
+ * o sin impuestos). Estas líneas son SIN_IVA y no pueden clasificarse en ninguna
+ * categoría de 5B (AMB-SIN-IVA-01).
+ */
+function hayLineasSinIVA(lineasCalculadas: readonly LineCalculationResult[]): boolean {
+  return lineasCalculadas.some(
+    (linea) => !linea.impuestos.some((imp) => IVA_CODES.has(imp.codigo)),
+  );
+}
+
+/**
+ * Detecta si alguna línea calculada tiene más de un impuesto IVA (códigos 01, 07, 08).
+ * Con múltiples IVA, la clasificación tributaria depende del orden del arreglo (find()),
+ * lo que produce resultados no deterministas desde la perspectiva del contrato.
+ * Fundamento: el Anexo 1 v4.4 no define cómo clasificar una línea con dos IVA distintos.
+ */
+function hayLineasConMultiplesIVA(lineasCalculadas: readonly LineCalculationResult[]): boolean {
+  return lineasCalculadas.some(
+    (linea) => linea.impuestos.filter((imp) => IVA_CODES.has(imp.codigo)).length > 1,
   );
 }
 
@@ -147,9 +173,7 @@ type ClasificacionTributaria = 'GRAVADA' | 'EXENTA' | 'NO_SUJETA' | 'EXONERADA' 
 function clasificarTributariamente(linea: LineCalculationResult): ClasificacionTributaria {
   // Buscar el impuesto IVA (código 01, 07 u 08) en los resultados de la línea.
   // Los impuestos específicos (03, 05, 06, 12) no determinan la clasificación tributaria.
-  const impuestoIVA = linea.impuestos.find(
-    (imp) => imp.codigo === '01' || imp.codigo === '07' || imp.codigo === '08',
-  );
+  const impuestoIVA = linea.impuestos.find((imp) => IVA_CODES.has(imp.codigo));
 
   if (impuestoIVA === undefined) return 'SIN_IVA';
 
@@ -235,6 +259,73 @@ export function calcularTotalesCategorias(
               'TotalServExonerado/TotalMercExonerada: fórmula con división de escala no definida.',
             status: 'PENDIENTE',
             ambiguityId: 'AMB-5C-01',
+          },
+        },
+      ],
+    );
+  }
+
+  // Bloqueo AMB-SIN-IVA-01: si hay líneas sin impuesto IVA (solo específicos o sin
+  // impuestos), no existe categoría normativa para clasificarlas en 5B.
+  // El Anexo 1 v4.4 págs. 50–52 define las categorías exclusivamente para líneas
+  // con IVA (gravadas, exentas, exoneradas, no sujetas). Una línea con solo
+  // impuesto específico (03, 05, 06, 12) o sin impuestos no encaja en ninguna
+  // categoría, por lo que TotalVenta calculado desde categorías quedaría incompleto.
+  if (hayLineasSinIVA(lineasCalculadas)) {
+    throw new NormativePendingValidationError(
+      'La agregación categorizada (5B) no puede calcularse cuando hay líneas sin impuesto IVA ' +
+        '(solo impuestos específicos o sin impuestos). El Anexo 1 v4.4 págs. 50–52 define las ' +
+        'categorías únicamente para líneas con IVA. Sin categoría asignada, TotalVenta ' +
+        'quedaría incompleto (AMB-SIN-IVA-01). ' +
+        'Omita lineasConCABYS para obtener TotalVenta mediante la fórmula 5A (Σ MontoTotal).',
+      [
+        {
+          campo: 'lineasConCABYS',
+          regla: 'R-5B-SIN-IVA-BLOQUEADO',
+          descripcion:
+            'Líneas sin impuesto IVA detectadas. No existe categoría normativa para clasificarlas en 5B (AMB-SIN-IVA-01).',
+          estadoNormativo: 'PENDIENTE',
+          referenciaNormativa: {
+            document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
+            pages: [50, 51, 52],
+            sectionOrNote:
+              'Págs. 50–52 — TotalServGravados, TotalServExentos, TotalServNoSujeto, ' +
+              'TotalMercanciasGravadas, TotalMercanciasExentas, TotalMercNoSujeta: ' +
+              'todas las categorías requieren IVA. Sin categoría para líneas con solo ' +
+              'impuestos específicos (03, 05, 06, 12) o sin impuestos.',
+            status: 'PENDIENTE',
+            ambiguityId: 'AMB-SIN-IVA-01',
+          },
+        },
+      ],
+    );
+  }
+
+  // Bloqueo R-02: si hay líneas con más de un impuesto IVA (01, 07, 08),
+  // la clasificación tributaria depende del orden del arreglo (find()), lo que
+  // produce resultados no deterministas. El Anexo 1 v4.4 no define cómo clasificar
+  // una línea con dos IVA distintos en las categorías de 5B.
+  if (hayLineasConMultiplesIVA(lineasCalculadas)) {
+    throw new NormativePendingValidationError(
+      'La agregación categorizada (5B) no puede calcularse cuando una línea tiene más de un ' +
+        'impuesto IVA (códigos 01, 07, 08). El Anexo 1 v4.4 no define cómo clasificar una ' +
+        'línea con dos IVA distintos en las categorías de 5B (AMB-MULTI-IVA-01). ' +
+        'Omita lineasConCABYS para obtener TotalVenta mediante la fórmula 5A (Σ MontoTotal).',
+      [
+        {
+          campo: 'lineasConCABYS',
+          regla: 'R-5B-MULTI-IVA-BLOQUEADO',
+          descripcion:
+            'Línea con más de un impuesto IVA detectada. Clasificación tributaria en 5B no determinista (AMB-MULTI-IVA-01).',
+          estadoNormativo: 'PENDIENTE',
+          referenciaNormativa: {
+            document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
+            pages: [50, 51, 52],
+            sectionOrNote:
+              'Págs. 50–52 — las categorías de 5B clasifican cada línea por su tratamiento IVA. ' +
+              'El Anexo 1 no define cómo clasificar una línea con dos impuestos IVA distintos.',
+            status: 'PENDIENTE',
+            ambiguityId: 'AMB-MULTI-IVA-01',
           },
         },
       ],

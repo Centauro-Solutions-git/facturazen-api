@@ -858,3 +858,171 @@ describe('Validaciones OtroCargo desde endpoint HTTP', () => {
     expect((res.body as Record<string, unknown>)['error']).toBe('INVALID_REQUEST');
   });
 });
+
+// ─── Suite 13: Bloqueos R-01, R-02 y R-03 desde endpoint HTTP ───────────────
+
+describe('Bloqueos R-01, R-02 y R-03 desde endpoint HTTP', () => {
+  it('AMB-SIN-IVA-01: linea con solo codigo 03 + lineasConCABYS → 422 con ambiguityId', () => {
+    const res = post('/v1/calculos/documento', {
+      tipoDocumento: 'FE',
+      lineas: [
+        {
+          numeroLinea: 1,
+          cantidad: '10',
+          precioUnitario: '100',
+          impuestos: [
+            {
+              codigo: '03',
+              datosImpuestoEspecifico: {
+                cantidadUnidadMedida: '500.00',
+                impuestoUnidad: '2.00000',
+              },
+            },
+          ],
+        },
+      ],
+      lineasConCABYS: [{ numeroLinea: 1, codigoCABYS: '9000000000000' }],
+    });
+    expect(res.statusCode).toBe(422);
+    const body = res.body as Record<string, unknown>;
+    expect(body['error']).toBe('UNPROCESSABLE_REQUEST');
+    expect(body['ambiguityId']).toBe('AMB-SIN-IVA-01');
+    // No se devuelve resumen exitoso
+    expect('resumen' in body).toBe(false);
+  });
+
+  it('AMB-SIN-IVA-01: linea sin impuestos + lineasConCABYS → 422 con ambiguityId', () => {
+    const res = post('/v1/calculos/documento', {
+      tipoDocumento: 'FE',
+      lineas: [{ numeroLinea: 1, cantidad: '1', precioUnitario: '500' }],
+      lineasConCABYS: [{ numeroLinea: 1, codigoCABYS: '9000000000000' }],
+    });
+    expect(res.statusCode).toBe(422);
+    const body = res.body as Record<string, unknown>;
+    expect(body['error']).toBe('UNPROCESSABLE_REQUEST');
+    expect(body['ambiguityId']).toBe('AMB-SIN-IVA-01');
+  });
+
+  it('AMB-SIN-IVA-01: modalidad 5A con linea SIN_IVA → 200 (bloqueo solo en 5B)', () => {
+    const res = post('/v1/calculos/documento', {
+      tipoDocumento: 'FE',
+      lineas: [
+        {
+          numeroLinea: 1,
+          cantidad: '10',
+          precioUnitario: '100',
+          impuestos: [
+            {
+              codigo: '03',
+              datosImpuestoEspecifico: {
+                cantidadUnidadMedida: '500.00',
+                impuestoUnidad: '2.00000',
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(res.statusCode).toBe(200);
+    const resumen = (res.body as Record<string, unknown>)['resumen'] as Record<string, unknown>;
+    // TotalVenta = MontoTotal = 1000 (correcto en 5A)
+    expect(resumen['totalVenta']).toBe('1000.00000');
+    expect('categorias' in resumen).toBe(false);
+  });
+
+  it('AMB-MULTI-IVA-01: linea con IVA 01 + IVA 07 + lineasConCABYS → 422 con ambiguityId', () => {
+    const res = post('/v1/calculos/documento', {
+      tipoDocumento: 'FE',
+      lineas: [
+        {
+          numeroLinea: 1,
+          cantidad: '1',
+          precioUnitario: '1000',
+          baseImponibleEspecial: '800',
+          impuestos: [
+            { codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' },
+            { codigo: '07', codigoTarifaIVA: '08', tarifa: '13.00' },
+          ],
+        },
+      ],
+      lineasConCABYS: [{ numeroLinea: 1, codigoCABYS: '9000000000000' }],
+    });
+    expect(res.statusCode).toBe(422);
+    const body = res.body as Record<string, unknown>;
+    expect(body['error']).toBe('UNPROCESSABLE_REQUEST');
+    expect(body['ambiguityId']).toBe('AMB-MULTI-IVA-01');
+    expect('resumen' in body).toBe(false);
+  });
+
+  it('AMB-MULTI-IVA-01: modalidad 5A con multiples IVA → 200 (bloqueo solo en 5B)', () => {
+    const res = post('/v1/calculos/documento', {
+      tipoDocumento: 'FE',
+      lineas: [
+        {
+          numeroLinea: 1,
+          cantidad: '1',
+          precioUnitario: '1000',
+          baseImponibleEspecial: '800',
+          impuestos: [
+            { codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' },
+            { codigo: '07', codigoTarifaIVA: '08', tarifa: '13.00' },
+          ],
+        },
+      ],
+    });
+    expect(res.statusCode).toBe(200);
+    const resumen = (res.body as Record<string, unknown>)['resumen'] as Record<string, unknown>;
+    expect(resumen['totalVenta']).toBe('1000.00000');
+    expect('categorias' in resumen).toBe(false);
+  });
+
+  it('R-03: numeroLinea duplicado en lineas[] → 422 UNPROCESSABLE_REQUEST sin ambiguityId', () => {
+    // DomainError ordinario (no NormativePendingValidationError): no lleva ambiguityId.
+    const res = post('/v1/calculos/documento', {
+      tipoDocumento: 'FE',
+      lineas: [
+        {
+          numeroLinea: 1,
+          cantidad: '1',
+          precioUnitario: '100',
+          impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
+        },
+        {
+          numeroLinea: 1,
+          cantidad: '2',
+          precioUnitario: '200',
+          impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
+        },
+      ],
+    });
+    expect(res.statusCode).toBe(422);
+    const body = res.body as Record<string, unknown>;
+    expect(body['error']).toBe('UNPROCESSABLE_REQUEST');
+    // DomainError ordinario: no lleva ambiguityId
+    expect('ambiguityId' in body).toBe(false);
+    expect('resumen' in body).toBe(false);
+  });
+
+  it('R-03: numeroLinea unico → 200 (caso de control)', () => {
+    const res = post('/v1/calculos/documento', {
+      tipoDocumento: 'FE',
+      lineas: [
+        {
+          numeroLinea: 1,
+          cantidad: '1',
+          precioUnitario: '100',
+          impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
+        },
+        {
+          numeroLinea: 2,
+          cantidad: '1',
+          precioUnitario: '200',
+          impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
+        },
+      ],
+    });
+    expect(res.statusCode).toBe(200);
+    const resumen = (res.body as Record<string, unknown>)['resumen'] as Record<string, unknown>;
+    expect(resumen['totalVenta']).toBe('300.00000');
+  });
+});

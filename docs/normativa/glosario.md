@@ -15,6 +15,8 @@ Las reglas tributarias tienen identificadores con prefijo que indica su categor�
 | `R-DES` | Descuentos: estructura, cascada y restricciones | `R-DES-01` (validación), `R-DES-02` (cascada), `R-DES-03` (porcentaje) |
 | `R-BAS` | `BaseImponible`: cálculo estándar, editable e inexistente | `R-BAS-01` (estándar), `R-BAS-02` (editable), `R-BAS-03` (FEE/REP) |
 | `R-IMP` | Impuestos específicos (códigos 02, 03, 04, 05, 06, 12, 99) | `R-IMP-03` (combustibles), `R-IMP-05A` (bebidas), `R-IMP-12` (cemento) |
+
+> **Nota de equivalencia R-IMP / R-ESP:** Los identificadores `R-IMP-*` son los identificadores documentales usados en `docs/normativa/matriz-reglas.md`. El código fuente y el campo `reglasAplicadas` de la salida pública usan `R-ESP-*` (p. ej. `R-ESP-03`, `R-ESP-05A`, `R-ESP-12`). Ambos identificadores son equivalentes y se refieren a las mismas reglas. Los identificadores públicos (`R-ESP-*`) no se renombran para no romper consumidores existentes.
 | `R-IVA` | Impuesto al Valor Agregado (códigos 01, 07, 08) | `R-IVA-03` (IVA estándar), `R-IVA-07` (especial), `R-IVA-08` (bienes usados) |
 | `R-EXO` | Exoneraciones de impuesto | `R-EXO-01` (cálculo verificado), `R-EXO-02` (bloqueo de escenarios ambiguos) |
 | `R-ASU` | `ImpuestoAsumidoEmisorFabrica` | `R-ASU-01` |

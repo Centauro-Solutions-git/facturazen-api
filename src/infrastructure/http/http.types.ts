@@ -8,6 +8,13 @@
  * delgados para AWS Lambda + API Gateway y mapeo de errores de dominio.
  */
 
+/**
+ * Versión del Anexo y Estructuras de Hacienda implementada por este servicio.
+ * No es la versión de la API ni del software.
+ */
+export const NORMATIVA_VERSION = '4.4' as const;
+export type NormativaVersion = typeof NORMATIVA_VERSION;
+
 // ─── Tipos de error HTTP ────────────────────────────────────────────────────
 
 /**
@@ -70,7 +77,7 @@ export interface CalcularDocumentoRequest {
  */
 export interface HealthResponse {
   readonly status: 'ok';
-  readonly versionNormativa: '4.4';
+  readonly versionNormativa: NormativaVersion;
 }
 
 /**
@@ -80,7 +87,7 @@ export interface HealthResponse {
  */
 export interface CalcularLineasResponse {
   readonly tipoDocumento: string;
-  readonly versionNormativa: '4.4';
+  readonly versionNormativa: NormativaVersion;
   readonly lineas: readonly LineaResponse[];
 }
 
@@ -117,7 +124,7 @@ export interface ImpuestoResponse {
  */
 export interface CalcularDocumentoResponse {
   readonly tipoDocumento: string;
-  readonly versionNormativa: '4.4';
+  readonly versionNormativa: NormativaVersion;
   readonly lineas: readonly LineaResponse[];
   readonly resumen: ResumenResponse;
 }

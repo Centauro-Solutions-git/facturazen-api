@@ -220,7 +220,7 @@ function calcularIVAParaREP(
  *   Requiere `factorCalculoIVA` > 0 (Decimal 5,4, pág. 39).
  *   No requiere CodigoTarifaIVA ni Tarifa (pág. 38: solo obligatorio para códigos 01 y 07).
  *   No integra BaseImponible (pág. 37).
- *   Prohibido en FEE (ImpuestoNeto Condición 4) y REP (Codigo Condición 4).
+ *   Prohibido en FEE (ImpuestoNeto Condición 4) y REP (AMB-REP-08: fórmula no definida para factor en REP).
  *   Exoneración bloqueada (AMB-05 Escenario 3).
  *   Fundamento: Anexo 1 v4.4, págs. 37, 39 y 42; Nota 8 pág. 70.
  *

@@ -105,7 +105,8 @@ export interface OtroCargo {
  *
  * Diseño: registro vinculado explícitamente (no dos arreglos paralelos por posición).
  * El `numeroLinea` debe coincidir con el `numeroLinea` del `LineCalculationResult`
- * correspondiente. La unicidad de `numeroLinea` se valida en el servicio de aplicación.
+ * correspondiente. La unicidad de `numeroLinea` en `lineasCalculadas` se valida
+ * en el dominio (`calcularResumenDocumental`) antes de cualquier modalidad de cálculo.
  *
  * Fundamento: Decisión arquitectónica aprobada — `codigoCABYS` no se propaga en
  * `LineCalculationResult`; la clasificación servicio/mercancía pertenece a la

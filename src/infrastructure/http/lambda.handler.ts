@@ -40,6 +40,7 @@ import {
 } from './error-mapper.js';
 import { serializarDocumento, serializarLineas } from './response-serializer.js';
 import type { HttpErrorResponse, HealthResponse } from './http.types.js';
+import { NORMATIVA_VERSION } from './http.types.js';
 
 // ─── Tipos mínimos de API Gateway v2 (sin SDK de AWS) ───────────────────────
 
@@ -73,7 +74,10 @@ export function handler(event: APIGatewayProxyEventV2): APIGatewayProxyResultV2 
 
   // GET /health
   if (method === 'GET' && path === '/health') {
-    return jsonResponse(200, { status: 'ok', versionNormativa: '4.4' } satisfies HealthResponse);
+    return jsonResponse(200, {
+      status: 'ok',
+      versionNormativa: NORMATIVA_VERSION,
+    } satisfies HealthResponse);
   }
 
   // POST /v1/calculos/lineas

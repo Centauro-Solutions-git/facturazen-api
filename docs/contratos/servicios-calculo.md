@@ -247,10 +247,13 @@ La asociación es por `numeroLinea`, no por posición de arreglo.
 | `lineasCalculadas` vacío | `DomainError(MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE)` |
 | `tipoDocumento` inconsistente entre líneas | `DomainError(INVALID_DOCUMENT_TYPE)` |
 | `codigoCABYS` con formato inválido | `ZodError` |
+| `numeroLinea` duplicado en `lineasCalculadas` | `DomainError(INVALID_DOCUMENT_TYPE)` — regla `R-RES-LINEA-UNICA` (invariante de contrato interno, `INFERIDA`) |
 | `numeroLinea` duplicado en `lineasConCABYS` | `DomainError(INVALID_DOCUMENT_TYPE)` |
 | `numeroLinea` en `lineasConCABYS` sin correspondencia en `lineasCalculadas` | `DomainError(INVALID_DOCUMENT_TYPE)` |
 | Línea en `lineasCalculadas` sin entrada en `lineasConCABYS` | `DomainError(MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE)` |
 | Líneas con exoneración cuando se provee `lineasConCABYS` | `NormativePendingValidationError(AMB-5C-01)` |
+| Líneas sin impuesto IVA cuando se provee `lineasConCABYS` | `NormativePendingValidationError(AMB-SIN-IVA-01)` |
+| Línea con más de un impuesto IVA cuando se provee `lineasConCABYS` | `NormativePendingValidationError(AMB-MULTI-IVA-01)` |
 | `otrosCargos` con `tipoDocumento = REP` | `DomainError(FIELD_NOT_ALLOWED_FOR_DOCUMENT_TYPE)` |
 | `montoCargo ≤ 0` en algún cargo | `ZodError` |
 | `tipoDocumentoOC` inválido | `ZodError` |

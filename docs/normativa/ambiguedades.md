@@ -235,7 +235,63 @@ Cada regla o decisión tributaria del proyecto se clasifica en uno de cuatro est
   - En el Incremento 2, `R-IVA-05` se implementa únicamente para el caso en que el descuento `"01"`/`"03"` es el único descuento de la línea. Si `MontoDescuento < MontoTotal` (regalía o bonificación parcial con descuento único), se retorna `422 NORMATIVE_RULE_PENDING_VALIDATION` (`ambiguedadId: "AMB-07"`) hasta confirmar el tratamiento de `ImpuestoAsumidoEmisorFabrica` en ese escenario.
 ---
 
-### `AMB-5C-01` — Fórmula de Categorías Exoneradas: Nivel de Agregación y Escala del Cociente Intermedio
+### `AMB-SIN-IVA-01` — Clasificación Categórica de Líneas sin Impuesto IVA en 5B
+
+- **Estado:** `PENDIENTE` — bloqueado para producción.
+- **Incremento afectado:** 5B.
+
+#### Descripción del vacío normativo
+
+El Anexo 1 v4.4 págs. 50–52 define seis categorías de venta para el `ResumenFactura`:
+
+| Campo | Condición de activación |
+| :--- | :--- |
+| `TotalServGravados` | Línea servicio con IVA > 0% sin exoneración |
+| `TotalServExentos` | Línea servicio con `CodigoTarifaIVA = "10"` |
+| `TotalServNoSujeto` | Línea servicio con `CodigoTarifaIVA ∈ {"01", "11"}` |
+| `TotalMercanciasGravadas` | Línea mercancía con IVA > 0% sin exoneración |
+| `TotalMercanciasExentas` | Línea mercancía con `CodigoTarifaIVA = "10"` |
+| `TotalMercNoSujeta` | Línea mercancía con `CodigoTarifaIVA ∈ {"01", "11"}` |
+
+Todas las categorías requieren la presencia de un impuesto IVA (`Codigo` Nota 8: `01`, `07` u `08`). El Anexo 1 no define ninguna categoría para líneas que solo tienen impuestos específicos (`03`, `05`, `06`, `12`) o que no tienen impuestos.
+
+#### Impacto
+
+En la modalidad 5B, `TotalVenta` se calcula como `TotalGravado + TotalExento + TotalNoSujeto` (fórmula oficial pág. 52–53). Si una línea es SIN_IVA, no acumula en ninguna categoría y queda excluida de `TotalVenta`, rompiendo la invariante `TotalVenta = Σ MontoTotal`.
+
+#### Comportamiento del sistema
+
+Cuando se provee `lineasConCABYS` y alguna línea no tiene impuesto IVA, `calcularTotalesCategorias` lanza `NormativePendingValidationError` con `ambiguityId: 'AMB-SIN-IVA-01'`. La modalidad 5A (sin `lineasConCABYS`) permanece disponible y calcula `TotalVenta = Σ MontoTotal` correctamente incluso con líneas SIN_IVA.
+
+#### Información normativa adicional requerida
+
+Confirmación de Hacienda sobre cómo clasificar en el `ResumenFactura` una línea que solo tiene impuesto específico (p. ej. combustibles código `03`) sin IVA asociado.
+
+---
+
+### `AMB-MULTI-IVA-01` — Clasificación Categórica de Líneas con Múltiples Impuestos IVA en 5B
+
+- **Estado:** `PENDIENTE` — bloqueado para producción.
+- **Incremento afectado:** 5B.
+
+#### Descripción del vacío normativo
+
+El Anexo 1 v4.4 págs. 50–52 clasifica cada línea en una única categoría según su tratamiento IVA. No define cómo clasificar una línea que tiene dos impuestos IVA distintos (p. ej. `Codigo = "01"` y `Codigo = "07"` en la misma línea).
+
+#### Impacto
+
+Con múltiples IVA por línea, la clasificación tributaria depende del orden del arreglo de impuestos en el resultado de Fase 1. Esto produce resultados no deterministas desde la perspectiva del contrato de 5B.
+
+#### Comportamiento del sistema
+
+Cuando se provee `lineasConCABYS` y alguna línea tiene más de un impuesto IVA, `calcularTotalesCategorias` lanza `NormativePendingValidationError` con `ambiguityId: 'AMB-MULTI-IVA-01'`. La modalidad 5A permanece disponible.
+
+#### Información normativa adicional requerida
+
+Confirmación de Hacienda sobre si una línea puede tener más de un impuesto IVA y, en ese caso, cómo determinar la categoría de venta en el `ResumenFactura`.
+
+---
+ — Fórmula de Categorías Exoneradas: Nivel de Agregación y Escala del Cociente Intermedio
 
 - **Estado:** `PENDIENTE` — bloqueado para producción.
 - **Incremento afectado:** 5C.

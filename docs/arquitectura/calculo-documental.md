@@ -99,12 +99,35 @@ Cuando se provee `lineasConCABYS` y alguna línea tiene exoneración (`montoExon
 
 ```
 Porcentaje de exoneración = Σ MontoExonerado / Σ MontoImpuesto
-TotalServExonerado = (1 − PorcentajeExoneración) × MontoTotalVentaServicios
+TotalServExonerado  = PorcentajeExoneración × MontoTotalVentaServicios
+TotalServGravados   = (1 − PorcentajeExoneración) × MontoTotalVentaServicios
 ```
+
+> Fuente: Anexo 1 v4.4, págs. 50–52. `TotalServExonerado` es el producto del porcentaje por la venta; `TotalServGravados` usa el complemento `(1 − porcentaje)`. Ver análisis completo en [`normativa/ambiguedades.md — AMB-5C-01`](../normativa/ambiguedades.md).
 
 El cociente intermedio puede ser no exacto y el Anexo 1 no especifica el redondeo. Implementar esta fórmula sin confirmación produciría resultados no verificados.
 
 **Alternativa disponible:** Omitir `lineasConCABYS` y usar la modalidad 5A, que calcula `TotalVenta = Σ MontoTotal` correctamente incluso con líneas exoneradas.
+
+---
+
+## Bloqueo AMB-SIN-IVA-01
+
+Cuando se provee `lineasConCABYS` y alguna línea no tiene impuesto IVA (solo impuestos específicos como código `03`, `06`, etc., o sin impuestos), el servicio lanza `NormativePendingValidationError` con `ambiguityId: 'AMB-SIN-IVA-01'`.
+
+**Razón:** El Anexo 1 v4.4 págs. 50–52 define las categorías de venta exclusivamente para líneas con IVA. No existe categoría para líneas sin IVA. Sin categoría asignada, `TotalVenta` calculado desde categorías quedaría incompleto.
+
+**Alternativa disponible:** Omitir `lineasConCABYS` y usar la modalidad 5A.
+
+---
+
+## Bloqueo AMB-MULTI-IVA-01
+
+Cuando se provee `lineasConCABYS` y alguna línea tiene más de un impuesto IVA (códigos `01`, `07`, `08`), el servicio lanza `NormativePendingValidationError` con `ambiguityId: 'AMB-MULTI-IVA-01'`.
+
+**Razón:** El Anexo 1 v4.4 no define cómo clasificar una línea con dos impuestos IVA distintos en las categorías de 5B. La clasificación sería dependiente del orden del arreglo, produciendo resultados no deterministas.
+
+**Alternativa disponible:** Omitir `lineasConCABYS` y usar la modalidad 5A.
 
 ---
 
@@ -117,9 +140,10 @@ En REP, `categorias` siempre es `undefined` (los campos de categoría son Condic
 ## Invariantes garantizadas
 
 ```
+numeroLinea único en lineasCalculadas                  (todas las modalidades — invariante de contrato interno, INFERIDA)
 TotalVentaNeta = TotalVenta − TotalDescuentos          (todos excepto REP)
 TotalVentaNeta + TotalImpuesto + TotalOtrosCargos = TotalComprobante  (todos excepto REP)
-TotalGravado + TotalExento + TotalNoSujeto = TotalVenta  (5B sin exoneradas)
+TotalGravado + TotalExento + TotalNoSujeto = TotalVenta  (5B sin exoneradas, sin SIN_IVA, sin multi-IVA)
 ```
 
 Cuando no se proveen `otrosCargos`, `TotalOtrosCargos` es `undefined` y no se suma a `TotalComprobante`.
@@ -133,6 +157,8 @@ La calculadora nunca devuelve un `TotalVenta` incorrecto ni categorías parciale
 | Funcionalidad | Estado | Bloqueo |
 | :--- | :--- | :--- |
 | Categorías exoneradas (`TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`) | 🔒 Bloqueado | AMB-5C-01 |
+| Líneas SIN_IVA con `lineasConCABYS` | 🔒 Bloqueado | AMB-SIN-IVA-01: sin categoría normativa para líneas sin IVA en 5B |
+| Múltiples IVA por línea con `lineasConCABYS` | 🔒 Bloqueado | AMB-MULTI-IVA-01: clasificación no determinista |
 | `TotalOtrosCargos` | ✅ Implementado (5D) | — |
 | `TotalIVADevuelto` | 🔒 Bloqueado | AMB-5D-01: fórmula verificada; requiere catálogo de CAByS de servicios médicos (no listado en el Anexo 1) y `montoPagadoTarjeta` como entrada |
 
@@ -148,12 +174,12 @@ La calculadora nunca devuelve un `TotalVenta` incorrecto ni categorías parciale
 | Tipos de resultado | `src/domain/document-summary/document-summary.types.ts` |
 | Clasificación CAByS | `src/domain/catalogs/cabys-classification.ts` |
 
-Las pruebas están en `tests/unit/application/document-summary-5a.test.ts`, `tests/unit/application/document-summary-5b.test.ts` y `tests/unit/application/document-summary-5d.test.ts`.
+Las pruebas están en `tests/unit/application/document-summary.test.ts`, `tests/unit/application/document-summary-5b.test.ts` y `tests/unit/application/document-summary-5d.test.ts`.
 
 ---
 
 ## Navegación
 
-- [Contrato completo de DocumentSummaryService](../contratos/servicios-calculo.md#documentSummaryService)
+- [Contrato completo de DocumentSummaryService](../contratos/servicios-calculo.md#2-documentsummaryservice)
 - [Ambigüedad AMB-5C-01](../normativa/ambiguedades.md)
 - [Historial de Fase 2](../historial/fase-2.md)

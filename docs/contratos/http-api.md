@@ -262,6 +262,10 @@ Todas las respuestas de error tienen la misma estructura:
 | `AMB-06` | Descuento `"02"` o mezcla `"01"`/`"03"` con otros |
 | `AMB-07` | Regalía/bonificación parcial (descuento único `"01"`/`"03"` que no cubre el 100% de MontoTotal) |
 | `AMB-5C-01` | `lineasConCABYS` con líneas exoneradas |
+| `AMB-SIN-IVA-01` | `lineasConCABYS` con líneas sin impuesto IVA (solo específicos o sin impuestos) |
+| `AMB-MULTI-IVA-01` | `lineasConCABYS` con línea que tiene más de un impuesto IVA |
+
+> Los errores de dominio ordinarios (`DomainError`) como `numeroLinea` duplicado en `lineasCalculadas` producen `422 UNPROCESSABLE_REQUEST` sin `ambiguityId`.
 
 Ver descripción completa de cada bloqueo en [`normativa/ambiguedades.md`](../normativa/ambiguedades.md).
 

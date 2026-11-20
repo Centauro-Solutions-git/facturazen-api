@@ -34,5 +34,7 @@ export interface NormativeReference {
     | 'AMB-07'
     | 'AMB-FEE-01'
     | 'AMB-5C-01'
-    | 'AMB-5D-01';
+    | 'AMB-5D-01'
+    | 'AMB-SIN-IVA-01'
+    | 'AMB-MULTI-IVA-01';
 }

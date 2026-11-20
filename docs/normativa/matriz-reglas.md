@@ -66,6 +66,8 @@ flowchart TD
 
 ### 3.3. Reglas de Impuestos Específicos (`02, 03, 04, 05, 06, 12, 99`) y `BaseImponible`
 
+> **Nota de equivalencia de identificadores:** Los identificadores de esta tabla usan el prefijo `R-IMP-*` (identificador documental). El código fuente y el campo `reglasAplicadas` de la salida pública usan `R-ESP-*` (p. ej. `R-ESP-03`, `R-ESP-05A`, `R-ESP-12`). Ambos son equivalentes. Ver [`normativa/glosario.md`](glosario.md) para la explicación completa.
+
 | ID Regla | Nombre de la Regla | Condición de Activación | Fórmula / Especificación | Alimenta `BaseImponible` IVA | Referencia Oficial Hacienda v4.4 | Estado |
 |---|---|---|---|---|---|---|
 | `R-IMP-02` | Impuesto Selectivo de Consumo (`Codigo = "02"`) | Nodo `Impuesto` con `Codigo == "02"`. | El Anexo 1 pág. 43 indica: *"Se debe calcular conforme a la norma que regule este impuesto indicándose el monto correspondiente"* (no fija `SubTotal * Tarifa / 100` en el Anexo 1, a diferencia del cemento). **Bloqueado en producción (`422 NORMATIVE_RULE_PENDING_VALIDATION`, `AMB-02`)** hasta que se confirme la regla legal/contable aplicable. | **Sí** (pág. 37) | Anexo 1, págs. 37, 38 y 43 | `PENDIENTE` *(fórmula del Excel es `INFERIDA` no verificada; ver `AMB-02`)* |

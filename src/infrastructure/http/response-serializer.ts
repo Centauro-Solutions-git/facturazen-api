@@ -22,6 +22,7 @@ import type {
   LineaResponse,
   ResumenResponse,
 } from './http.types.js';
+import { NORMATIVA_VERSION } from './http.types.js';
 
 export function serializarLineas(
   tipoDocumento: string,
@@ -29,7 +30,7 @@ export function serializarLineas(
 ): CalcularLineasResponse {
   return {
     tipoDocumento,
-    versionNormativa: '4.4',
+    versionNormativa: NORMATIVA_VERSION,
     lineas: resultados.map(serializarLinea),
   };
 }
@@ -41,7 +42,7 @@ export function serializarDocumento(
 ): CalcularDocumentoResponse {
   return {
     tipoDocumento,
-    versionNormativa: '4.4',
+    versionNormativa: NORMATIVA_VERSION,
     lineas: lineas.map(serializarLinea),
     resumen: serializarResumen(resumen),
   };

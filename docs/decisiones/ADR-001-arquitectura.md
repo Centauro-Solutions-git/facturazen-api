@@ -36,7 +36,7 @@ Durante la auditoría normativa de Fase 0 se identificaron cinco hechos crítico
 - **`src/infrastructure/`**: Adaptadores delgados para AWS Lambda + API Gateway y mapeo de errores de dominio a respuestas HTTP (`400` / `422`).
 
 ### Decisión 4: Patrón de Guardia Normativa (`Normative Guardrail`) para Reglas No Verificadas
-- Cada regla tributaria en el código de dominio llevará asociada su clasificación normativa explícita: `VERIFICADA`, `INFERIDA`, `CONFLICTIVA` o `PENDIENTE` (en correspondencia exacta con [`matriz-reglas.md`](file:///home/eduardo/git/centauro/facturazen-api/docs/normativa/matriz-reglas.md) y [`ambiguedades.md`](file:///home/eduardo/git/centauro/facturazen-api/docs/normativa/ambiguedades.md)).
+- Cada regla tributaria en el código de dominio llevará asociada su clasificación normativa explícita: `VERIFICADA`, `INFERIDA`, `CONFLICTIVA` o `PENDIENTE` (en correspondencia exacta con [`matriz-reglas.md`](../normativa/matriz-reglas.md) y [`ambiguedades.md`](../normativa/ambiguedades.md)).
 - Solo las reglas con estado **`VERIFICADA`** (y las reglas de contrato **`INFERIDA`** explícitamente aprobadas) tienen permitida su ejecución en producción.
 - Si una petición intenta invocar una regla en estado **`CONFLICTIVA`** o **`PENDIENTE`** (`AMB-01` código `04`, `AMB-02` código `02`, `AMB-03` `CodigoTarifaIVA = "07"`, `AMB-05` exoneraciones no estándar, `AMB-06` descuento `02` o mezcla de regalías, o impuesto `99`), la Guardia Normativa aborta el cálculo y retorna `422 Unprocessable Entity` con código `NORMATIVE_RULE_PENDING_VALIDATION`, indicando la referencia exacta de la ambigüedad.
 

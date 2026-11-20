@@ -114,6 +114,41 @@ function validarEntrada(input: DocumentSummaryInput): void {
     );
   }
 
+  // Unicidad de numeroLinea en lineasCalculadas.
+  // Fundamento: invariante de integridad del contrato interno.
+  // El Anexo 1 v4.4, pág. 26, define NumeroLinea como PositiveInteger (1–1000)
+  // pero no usa la palabra "único" de forma explícita. La unicidad es necesaria
+  // para que la asociación por numeroLinea en lineasConCABYS sea determinista
+  // y para que los totales documentales sean coherentes. Estado: INFERIDA.
+  const numerosLinea = new Set<number>();
+  for (const linea of input.lineasCalculadas) {
+    if (numerosLinea.has(linea.numeroLinea)) {
+      throw new DomainError(
+        'INVALID_DOCUMENT_TYPE',
+        `numeroLinea ${linea.numeroLinea} aparece más de una vez en lineasCalculadas. Cada línea debe tener un número único dentro del comprobante.`,
+        [
+          {
+            numeroLinea: linea.numeroLinea,
+            campo: 'lineasCalculadas',
+            regla: 'R-RES-LINEA-UNICA',
+            descripcion: `numeroLinea ${linea.numeroLinea} duplicado en lineasCalculadas.`,
+            estadoNormativo: 'INFERIDA',
+            referenciaNormativa: {
+              document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
+              pages: [26],
+              sectionOrNote:
+                'LineaDetalle — NumeroLinea: PositiveInteger 1–1000 (pág. 26). ' +
+                'La unicidad no está enunciada literalmente; es una invariante de integridad ' +
+                'del contrato interno necesaria para la asociación determinista por numeroLinea.',
+              status: 'INFERIDA',
+            },
+          },
+        ],
+      );
+    }
+    numerosLinea.add(linea.numeroLinea);
+  }
+
   for (const linea of input.lineasCalculadas) {
     if (linea.tipoDocumento !== input.tipoDocumento) {
       throw new DomainError(
