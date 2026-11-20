@@ -150,3 +150,52 @@ Cambios vs anterior: ninguno
 - Lint: exitoso.
 - Formato: exitoso.
 - Pruebas: 683 pruebas, 100% pass. 97.20% Stmts, 93.71% Branch, 100% Funcs, 98.34% Lines.
+
+---
+
+## Análisis Normativo del Incremento 5C (2026-11-22)
+
+**Resultado:** AMB-5C-01 permanece bloqueado. No se implementó código productivo.
+
+**PDF verificado:** SHA-256 `6e093226b29b38c5c8de825f70c1b1cb8ed81e2f4a6eb0b3ff52708fc1eb2769` — sin cambios.
+
+### Hallazgos del análisis
+
+El análisis del texto literal de las páginas 50–52 del Anexo 1 v4.4 identificó **dos ambigüedades materiales** en la fórmula de categorías exoneradas, no una sola como se registró en 5B:
+
+**Ambigüedad 1 — Nivel de agregación del porcentaje de exoneración:**
+
+El texto de pág. 51 dice *"Porcentaje de exoneración: (Suma de los montos exonerados / Suma de los montos de impuesto)"* sin especificar si la suma incluye solo las líneas de la categoría (servicios) o todas las líneas del comprobante. En documentos mixtos (servicios y mercancías ambos exonerados con distintos porcentajes), las dos interpretaciones producen diferencias de hasta ±1025 en `TotalServExonerado`.
+
+Ejemplo verificado numéricamente:
+- Servicio: montoTotal=100000, monto IVA=13000, montoExoneracion=5000 (exo 5%)
+- Mercancía: montoTotal=200000, monto IVA=26000, montoExoneracion=10400 (exo 8%)
+- Interpretación A (por categoría): TotalServExonerado = 38461.53846
+- Interpretación B (global): TotalServExonerado = 39487.17949
+- Diferencia: 1025.64103
+
+**Ambigüedad 2 — Escala del cociente intermedio:**
+
+El cociente `Σ MontoExonerado / Σ MontoImpuesto` no es un campo monetario ni una tarifa. El Anexo 1 no especifica su escala. Ejemplo con 5000/13000:
+- Sin redondeo: TotalServExonerado = 38461.53846
+- Redondeado a 5 dec: TotalServExonerado = 38462.00000 (diferencia: 0.46154)
+- Redondeado a 4 dec: TotalServExonerado = 38460.00000 (diferencia: 1.53846)
+- Redondeado a 2 dec: TotalServExonerado = 38000.00000 (diferencia: 461.53846)
+
+### Invariante algebraica verificada
+
+Independientemente de la interpretación, se cumple:
+```
+TotalServGravados + TotalServExonerado = MontoTotalVentaServicios
+```
+Esta invariante se cumple con cualquier escala del cociente, siempre que se use el mismo cociente para ambos campos de la misma categoría.
+
+### Decisión
+
+AMB-5C-01 permanece bloqueado. Se requiere confirmación de Hacienda sobre:
+1. Si el porcentaje se calcula por categoría o globalmente.
+2. La escala del cociente intermedio.
+
+Alternativamente: un comprobante XML real aceptado con líneas de servicio y mercancía ambas exoneradas.
+
+El registro completo de AMB-5C-01 fue actualizado en `docs/normativa/ambiguedades.md`.

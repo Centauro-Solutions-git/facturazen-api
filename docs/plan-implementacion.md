@@ -53,30 +53,35 @@ Para el historial detallado de incrementos completados, consultar [Fase 1](histo
 
 **Objetivo:** Implementar `TotalServExonerado`, `TotalMercExonerada` y `TotalExonerado`.
 
-**Bloqueado por AMB-5C-01.** No puede iniciarse sin la decisión previa.
+**Bloqueado por AMB-5C-01.** No puede iniciarse sin las decisiones previas.
 
-### Ambigüedad registrada (AMB-5C-01)
+### Ambigüedades registradas (AMB-5C-01)
 
-La fórmula del Anexo 1 (págs. 50–52) para campos exonerados es:
+El análisis normativo del Incremento 5C (verificado contra el PDF SHA-256 `6e093226...`) identificó dos ambigüedades materiales en las fórmulas de las págs. 50–52:
 
-```
-Porcentaje de exoneración = Σ MontoExonerado / Σ MontoImpuesto
-TotalServExonerado = (1 - PorcentajeExoneración) × MontoTotalVentaServicios
-```
+**Ambigüedad 1 — Nivel de agregación del porcentaje:**
 
-Esta división puede producir un cociente no exacto. El Anexo 1 no especifica la escala ni el redondeo del cociente intermedio.
+El texto dice *"Porcentaje de exoneración: (Suma de los montos exonerados / Suma de los montos de impuesto)"* sin especificar si la suma incluye solo las líneas de la categoría (servicios o mercancías) o todas las líneas del comprobante. En documentos mixtos (servicios y mercancías ambos exonerados), las dos interpretaciones producen diferencias de hasta ±1025 en `TotalServExonerado`.
 
-### Decisión previa requerida
+**Ambigüedad 2 — Escala del cociente intermedio:**
 
-Confirmar con Hacienda o mediante un comprobante real aceptado la escala y el redondeo del cociente intermedio `Σ MontoExonerado / Σ MontoImpuesto`.
+El cociente `Σ MontoExonerado / Σ MontoImpuesto` no es un campo monetario ni una tarifa. El Anexo 1 no especifica su escala. Las diferencias entre opciones van de 0.46 (5 decimales) a 461 (2 decimales) en casos con cocientes no exactos.
+
+Ver análisis completo en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
+
+### Decisiones previas requeridas
+
+1. Confirmar si el porcentaje de exoneración se calcula por categoría (solo servicios para `TotalServExonerado`) o globalmente (todos los impuestos del comprobante).
+2. Confirmar la escala del cociente intermedio `Σ MontoExonerado / Σ MontoImpuesto` (sin redondeo, 5 decimales, u otra).
+3. Alternativamente: proveer un comprobante XML real aceptado por Hacienda con líneas de servicio y mercancía ambas exoneradas.
 
 ### Criterios de aceptación (una vez desbloqueado)
 
 - [ ] `TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado` calculados con fórmula verificada.
 - [ ] `TotalVenta` (5C) = TotalGravado + TotalExento + TotalExonerado + TotalNoSujeto.
 - [ ] Invariante `TotalVentaNeta = TotalVenta − TotalDescuentos` preservada con exoneradas.
-- [ ] Bloqueo AMB-5C-01 eliminado del `NormativeGuard` para los escenarios habilitados.
-- [ ] Pruebas con casos numéricos independientes del código bajo prueba.
+- [ ] Bloqueo AMB-5C-01 eliminado o refinado para los escenarios habilitados.
+- [ ] Pruebas con casos numéricos independientes del código bajo prueba, incluyendo documentos mixtos.
 
 ---
 

@@ -2,8 +2,8 @@
 
 - **Fase actual:** Fase 2 — en desarrollo
 - **Último incremento completado:** Incremento 5B (Clasificación CAByS y Totales por Categoría) — con invariantes protegidas
-- **Siguiente incremento:** Incremento 5C — requiere confirmación de fórmula (AMB-5C-01)
-- **Última actualización:** 2026-11-21
+- **Siguiente incremento:** Incremento 5C — bloqueado por AMB-5C-01 (dos ambigüedades materiales identificadas en análisis de 5C)
+- **Última actualización:** 2026-11-22
 
 ---
 
@@ -13,7 +13,7 @@
 PDF verificado : ANEXOS_Y_ESTRUCTURAS_V4.4.pdf
 SHA-256        : 6e093226b29b38c5c8de825f70c1b1cb8ed81e2f4a6eb0b3ff52708fc1eb2769
 Fecha vigencia : Rige a partir del 01 de setiembre del 2025
-Cambios vs anterior: ninguno
+Cambios vs anterior: ninguno (verificado en análisis de Incremento 5C)
 ```
 
 ---
@@ -87,7 +87,7 @@ Punto de entrada: `DocumentSummaryService.calcularResumen(tipoDocumento, lineasC
 | :--- | :--- | :--- |
 | Adaptador HTTP (`POST /v1/calculos/lineas`) | 4 | Sin bloqueo normativo — pendiente de implementación |
 | Handler AWS Lambda | 4 | Sin bloqueo normativo — pendiente de implementación |
-| Categorías exoneradas (`TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`) | 5C | AMB-5C-01: escala del cociente intermedio no definida en el Anexo 1 |
+| Categorías exoneradas (`TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`) | 5C | AMB-5C-01: dos ambigüedades materiales — nivel de agregación del porcentaje y escala del cociente intermedio (ver `normativa/ambiguedades.md`) |
 | `TotalOtrosCargos` | 5D | Requiere diseño del nodo `OtrosCargos` |
 | `TotalIVADevuelto` | 5D | Requiere `MedioPago` y CAByS de servicios de salud |
 
@@ -133,7 +133,7 @@ Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
 
 ## Próximos pasos
 
-1. **Incremento 5C** — Confirmar con Hacienda la escala y redondeo del cociente intermedio en la fórmula de `TotalServExonerado`/`TotalMercExonerada` (AMB-5C-01). Sin esta confirmación, el incremento no puede iniciarse.
+1. **Incremento 5C** — Requiere resolución de AMB-5C-01. El análisis normativo del Incremento 5C identificó dos ambigüedades materiales: (1) el nivel de agregación del porcentaje de exoneración (por categoría vs. global, diferencia de hasta ±1025 en documentos mixtos) y (2) la escala del cociente intermedio (diferencia de hasta 461 entre opciones). Se requiere confirmación de Hacienda o un comprobante real aceptado con líneas de servicio y mercancía ambas exoneradas. Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
 2. **Incremento 4** — Implementar el adaptador HTTP y el handler AWS Lambda para exponer `LineCalculationService` mediante `POST /v1/calculos/lineas`. Sin bloqueo normativo.
 
 ---
