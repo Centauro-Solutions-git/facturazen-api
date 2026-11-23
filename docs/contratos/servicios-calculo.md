@@ -87,7 +87,7 @@ Ejecuta tres capas de validación antes de invocar el dominio:
 | `descuentos` | Opcional (máx 5) | **Inexistente** | Ver tabla de descuentos |
 | `impuestos` | Obligatorio/Condicional | Condicional | Ver tabla de impuestos |
 | `baseImponibleEspecial` | Condicional | **Inexistente** | Decimal > 0. Requerido con `codigo="07"` o `ivaCobradoFabrica="01"` |
-| `ivaCobradoFabrica` | Condicional | **Inexistente** | `"01"` o `"02"` (Nota 21). `"01"` bloqueado (R-ASU-01 pendiente) |
+| `ivaCobradoFabrica` | Condicional | **Inexistente** | `"01"` o `"02"` (Nota 21). `"01"` implementado (R-ASU-01): IVA va a `ImpuestoAsumidoEmisorFabrica` |
 
 #### Nivel `descuentos[]`
 

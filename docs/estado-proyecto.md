@@ -114,7 +114,6 @@ Escenarios rechazados por la Guardia Normativa con `422 NORMATIVE_RULE_PENDING_V
 | AMB-SIN-IVA-01 | `lineasConCABYS` con líneas sin IVA | Sin categoría normativa para líneas con solo impuestos específicos o sin impuestos |
 | AMB-MULTI-IVA-01 | `lineasConCABYS` con línea con más de un IVA | Clasificación tributaria no determinista en 5B |
 | AMB-5D-01 | `TotalIVADevuelto` | Dos condiciones acumulativas: CAByS de servicio médico (condición A) y `CodigoTarifaIVA="04"` (condición B). Pendiente: confirmación del criterio oficial de elegibilidad CAByS y tratamiento IVA bruto/neto con exoneración |
-| R-ASU-01 | `ivaCobradoFabrica = "01"` | Propagación de `esAsumidoPorEmisor` no implementada |
 | R-ESP-99 | Otros impuestos (código 99) | Sin fórmula normativa definida |
 
 Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
@@ -127,8 +126,8 @@ Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
 
 | Métrica | Valor |
 | :--- | :--- |
-| Suites | 28 |
-| Pruebas | 848 / 848 (100% pass) |
+| Suites | 29 |
+| Pruebas | 880 / 880 (100% pass) |
 | Statements | 97.46% |
 | Branches | 94.17% |
 | Functions | 100% |

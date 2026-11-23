@@ -81,18 +81,20 @@ export function calcularLinea(input: LineCalculationInput): LineCalculationResul
     subTotal,
     montoTotal,
     codigosDescuento,
+    input.ivaCobradoFabrica,
   );
 
   // Combinar impuestos específicos + IVA en orden: específicos primero, luego IVA
   const taxResultsPreExo = [...especificosResults, ...ivaResults];
 
-  // Etapa 6: Exoneraciones (R-EXO-01) — solo para IVA General (código 01) estándar
+  // Etapa 6: Exoneraciones (R-EXO-01) — IVA General (01) e IVA Especial (07)
   const { taxResultsConExoneracion, reglas: reglasExo } = calcularExoneraciones(
     tipoDocumento,
     numeroLinea,
     input.impuestos,
     taxResultsPreExo,
     baseImponible,
+    input.ivaCobradoFabrica,
   );
 
   // Etapa 5 (ahora Etapa 7): Totales finales

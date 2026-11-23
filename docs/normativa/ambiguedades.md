@@ -435,7 +435,7 @@ Cuando se provee `lineasConCABYS` y hay líneas con exoneración, `calcularTotal
 
 ### `R-ASU-01` — `IVACobradoFabrica = "01"`: Propagación de `esAsumidoPorEmisor` en el Pipeline
 
-- **Estado:** `PENDIENTE` en el pipeline actual — bloqueado por `NormativeGuard` (`R-ASU-01 / IVA-FABRICA-01-PENDIENTE`). **RESOLUBLE** con evidencia suficiente.
+- **Estado:** `VERIFICADA` — implementado en DT-03B. Bloqueo eliminado de `NormativeGuard`.
 - **Incremento afectado:** Fase 1.
 
 #### Descripción del bloqueo

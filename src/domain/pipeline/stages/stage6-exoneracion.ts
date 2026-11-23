@@ -14,7 +14,7 @@ const R_EXO_01_REF = Object.freeze({
 /**
  * Etapa 6 del pipeline de línea: cálculo de MontoExoneracion (R-EXO-01).
  *
- * Aplica exclusivamente a IVA General (Codigo = "01") estándar en
+ * Aplica a IVA General (Codigo = "01") e IVA Especial (Codigo = "07") en
  * {FE, FEC, TE, NC, ND} — los únicos comprobantes donde Exoneracion
  * tiene Condición 2 (Condicional) y BaseImponible existe (Condición 1).
  *
@@ -30,8 +30,11 @@ const R_EXO_01_REF = Object.freeze({
  * Condiciones por tipoDocumento:
  *   - Exoneracion Condición 4 en FEE y REP (pág. 44) → bloqueado por
  *     validateDocumentConditions antes de llegar aquí.
- *   - Solo se procesa cuando el impuesto tiene codigo = "01" y no es
- *     regalía/bonificación (esAsumidoPorEmisor = false).
+ *   - Aplica a códigos "01" y "07" con o sin esAsumidoPorEmisor.
+ *   - Regalías/bonificaciones con exoneración (AMB-05 Escenario 4) son bloqueadas
+ *     por NormativeGuard antes de llegar aquí, por lo que si esAsumidoPorEmisor=true
+ *     y hay exoneración, corresponde a IVACobradoFabrica='01' (AMB-05 Escenario 2,
+ *     VERIFICADO).
  *
  * Fundamento: Anexo 1 v4.4, págs. 7 (ítem 92), 10 (cambio 21/05/2020),
  * 45–46 (MontoExoneracion, ImpuestoAsumidoEmisorFabrica).
@@ -42,6 +45,7 @@ export function calcularExoneraciones(
   impuestosInput: readonly TaxInput[] | null | undefined,
   taxResults: readonly TaxResult[],
   baseImponible: DecimalMoney | undefined,
+  ivaCobradoFabrica?: '01' | '02' | null,
 ): {
   readonly taxResultsConExoneracion: readonly TaxResult[];
   readonly reglas: readonly string[];
@@ -86,9 +90,14 @@ export function calcularExoneraciones(
 
     const impInput = impuestosInput[i];
 
-    // Solo procesar exoneracion si el impuesto de entrada la tiene
-    // Aplica a IVA General (01) e IVA Especial (07) — AMB-05 Escenarios 1 y 2
-    if (impInput?.exoneracion == null || taxResult.esAsumidoPorEmisor) {
+    // Solo procesar exoneracion si el impuesto de entrada la tiene.
+    // Aplica a IVA General (01) e IVA Especial (07) — AMB-05 Escenarios 1 y 2.
+    // Regalías/bonificaciones (esAsumidoPorEmisor=true por R-IVA-05) con exoneración
+    // son bloqueadas por NormativeGuard (AMB-05 Escenario 4) antes de llegar aquí.
+    // IVACobradoFabrica='01' (esAsumidoPorEmisor=true por R-ASU-01) sí admite
+    // exoneración (AMB-05 Escenario 2, VERIFICADO). Se distingue por ivaCobradoFabrica.
+    const esRegalia = taxResult.esAsumidoPorEmisor && ivaCobradoFabrica !== '01';
+    if (impInput?.exoneracion == null || esRegalia) {
       updatedResults.push(taxResult);
       continue;
     }

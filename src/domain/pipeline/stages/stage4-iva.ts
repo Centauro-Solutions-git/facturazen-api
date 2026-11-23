@@ -257,6 +257,7 @@ export function calcularIVA(
   subTotal: DecimalMoney,
   montoTotal: DecimalMoney,
   codigosDescuento: readonly DiscountCode[],
+  ivaCobradoFabrica?: '01' | '02' | null,
 ): {
   readonly taxResults: readonly TaxResult[];
   readonly reglas: readonly string[];
@@ -521,11 +522,13 @@ export function calcularIVA(
 
     const montoIVARaw = baseImponible.toRawDecimal().times(tarifa.asUnitFraction());
     const montoIVA = DecimalMoney.fromCheckpoint(montoIVARaw, 'STAGE_5_MONTO_IVA');
+    // R-ASU-01: cuando IVACobradoFabrica='01', el IVA calculado va a ImpuestoAsumidoEmisorFabrica
+    // y no a ImpuestoNeto (Anexo 1 v4.4, pág. 46 y Nota 21 pág. 82).
     taxResults.push({
       codigo: '01',
       codigoTarifaIVA: imp.codigoTarifaIVA,
       monto: montoIVA,
-      esAsumidoPorEmisor: false,
+      esAsumidoPorEmisor: ivaCobradoFabrica === '01',
     });
     reglas.add('R-IVA-03');
   }

@@ -8,11 +8,10 @@
  *    - SubTotal y BaseImponibleEspecial son independientes entre sí.
  *    - Preservación del cálculo normal de código 01 sin código 07.
  *
- * 2. IVACobradoFabrica='01' — ruta incompleta bloqueada:
- *    - El pipeline calcula Monto sobre BaseImponible editable (correcto),
- *      pero no propaga esAsumidoPorEmisor=true (incompleto, pág. 46).
- *    - Bloqueado por NormativeGuard hasta implementar la propagación completa.
- *    - IVACobradoFabrica='02' sí está implementado (R-IVA-04, Monto=0).
+ * 2. IVACobradoFabrica='01' — implementado (R-ASU-01):
+ *    - El pipeline calcula Monto sobre BaseImponible editable (R-BAS-02 + R-IVA-03).
+ *    - esAsumidoPorEmisor=true traslada el IVA a ImpuestoAsumidoEmisorFabrica (pág. 46).
+ *    - IVACobradoFabrica='02' sigue implementado (R-IVA-04, Monto=0).
  *
  * Fundamento normativo: Anexo 1 v4.4, págs. 37, 42, 46 y 82 (Nota 21).
  *
@@ -20,10 +19,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { LineCalculationService } from '../../../src/application/services/line-calculation.service.js';
-import {
-  DomainError,
-  NormativePendingValidationError,
-} from '../../../src/domain/errors/domain.error.js';
+import { DomainError } from '../../../src/domain/errors/domain.error.js';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -229,69 +225,67 @@ describe('3. Preservación del cálculo normal de código 01 sin código 07', ()
   });
 });
 
-// ── 4. IVACobradoFabrica='01' — ruta incompleta bloqueada ────────────────────
+// ── 4. IVACobradoFabrica='01' — implementado (R-ASU-01) ──────────────────────
 
-describe("4. IVACobradoFabrica='01' — ruta incompleta bloqueada por NormativeGuard", () => {
-  it("FE con ivaCobradoFabrica='01': rechazado por NormativeGuard (ruta incompleta)", () => {
-    // El pipeline calcula Monto sobre BaseImponible editable (correcto),
-    // pero no propaga esAsumidoPorEmisor=true → IVA iría a ImpuestoNeto en lugar
-    // de ImpuestoAsumidoEmisorFabrica (incorrecto, pág. 46).
-    // Bloqueado hasta implementar la propagación completa.
-    expect(() =>
-      LineCalculationService.calcularLineas({
-        tipoDocumento: 'FE',
-        lineas: [
-          {
-            numeroLinea: 1,
-            cantidad: '1.000',
-            precioUnitario: '100000.00000',
-            baseImponibleEspecial: '80000.00000',
-            ivaCobradoFabrica: '01',
-            impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
-          },
-        ],
-      }),
-    ).toThrow(NormativePendingValidationError);
+describe("4. IVACobradoFabrica='01' — implementado: IVA va a ImpuestoAsumidoEmisorFabrica", () => {
+  it("FE con ivaCobradoFabrica='01': ImpuestoAsumidoEmisorFabrica=10400, ImpuestoNeto=0", () => {
+    // BaseImponible = 80000; Monto = 80000 × 0.13 = 10400; esAsumidoPorEmisor = true
+    // ImpuestoAsumidoEmisorFabrica = 10400; ImpuestoNeto = 0; MontoTotalLinea = 100000
+    const result = LineCalculationService.calcularLineas({
+      tipoDocumento: 'FE',
+      lineas: [
+        {
+          numeroLinea: 1,
+          cantidad: '1.000',
+          precioUnitario: '100000.00000',
+          baseImponibleEspecial: '80000.00000',
+          ivaCobradoFabrica: '01',
+          impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
+        },
+      ],
+    });
+    expect(result[0]?.impuestos[0]?.esAsumidoPorEmisor).toBe(true);
+    expect(result[0]?.impuestoAsumidoEmisorFabrica?.toFixedString()).toBe('10400.00000');
+    expect(result[0]?.impuestoNeto?.toFixedString()).toBe('0.00000');
+    expect(result[0]?.montoTotalLinea.toFixedString()).toBe('100000.00000');
   });
 
-  it("TE con ivaCobradoFabrica='01': rechazado por NormativeGuard", () => {
-    expect(() =>
-      LineCalculationService.calcularLineas({
-        tipoDocumento: 'TE',
-        lineas: [
-          {
-            numeroLinea: 1,
-            cantidad: '1.000',
-            precioUnitario: '50000.00000',
-            baseImponibleEspecial: '40000.00000',
-            ivaCobradoFabrica: '01',
-            impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
-          },
-        ],
-      }),
-    ).toThrow(NormativePendingValidationError);
+  it("TE con ivaCobradoFabrica='01': ImpuestoAsumidoEmisorFabrica=1600, ImpuestoNeto=0", () => {
+    // BaseImponible = 40000; Monto = 40000 × 0.04 = 1600; ImpuestoAsumidoEmisorFabrica = 1600
+    const result = LineCalculationService.calcularLineas({
+      tipoDocumento: 'TE',
+      lineas: [
+        {
+          numeroLinea: 1,
+          cantidad: '1.000',
+          precioUnitario: '50000.00000',
+          baseImponibleEspecial: '40000.00000',
+          ivaCobradoFabrica: '01',
+          impuestos: [{ codigo: '01', codigoTarifaIVA: '04', tarifa: '4.00' }],
+        },
+      ],
+    });
+    expect(result[0]?.impuestos[0]?.esAsumidoPorEmisor).toBe(true);
+    expect(result[0]?.impuestoAsumidoEmisorFabrica?.toFixedString()).toBe('1600.00000');
+    expect(result[0]?.impuestoNeto?.toFixedString()).toBe('0.00000');
   });
 
-  it("ivaCobradoFabrica='01' no devuelve resultados financieros", () => {
-    let resultado: unknown = null;
-    try {
-      resultado = LineCalculationService.calcularLineas({
-        tipoDocumento: 'FE',
-        lineas: [
-          {
-            numeroLinea: 1,
-            cantidad: '1.000',
-            precioUnitario: '100000.00000',
-            baseImponibleEspecial: '80000.00000',
-            ivaCobradoFabrica: '01',
-            impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
-          },
-        ],
-      });
-    } catch {
-      // esperado
-    }
-    expect(resultado).toBeNull();
+  it("ivaCobradoFabrica='01' devuelve resultados financieros correctos", () => {
+    const resultado = LineCalculationService.calcularLineas({
+      tipoDocumento: 'FE',
+      lineas: [
+        {
+          numeroLinea: 1,
+          cantidad: '1.000',
+          precioUnitario: '100000.00000',
+          baseImponibleEspecial: '80000.00000',
+          ivaCobradoFabrica: '01',
+          impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
+        },
+      ],
+    });
+    expect(resultado).toHaveLength(1);
+    expect(resultado[0]?.impuestoAsumidoEmisorFabrica?.toFixedString()).toBe('10400.00000');
   });
 
   it("ivaCobradoFabrica='02' (R-IVA-04): permitido — CodigoTarifaIVA=10, Monto=0", () => {
