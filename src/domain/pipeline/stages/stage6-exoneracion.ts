@@ -18,6 +18,13 @@ const R_EXO_01_REF = Object.freeze({
  * {FE, FEC, TE, NC, ND} — los únicos comprobantes donde Exoneracion
  * tiene Condición 2 (Condicional) y BaseImponible existe (Condición 1).
  *
+ * Precondición de correlación (FZ-AUD-01):
+ *   `impuestosInput` debe contener únicamente los impuestos IVA (01/07/08)
+ *   en el mismo orden que `taxResults`. `line-calculator.ts` garantiza esto
+ *   filtrando `input.impuestos` antes de llamar a esta función. Los impuestos
+ *   específicos (03/05/06/12) nunca tienen exoneración (NormativeGuard AMB-05
+ *   Escenario 5 los bloquea) y no deben incluirse en `impuestosInput`.
+ *
  * Fórmula verificada (Anexo 1 v4.4, pág. 46):
  *   MontoExoneracion = round₅(BaseImponible × (TarifaExonerada / 100))
  *

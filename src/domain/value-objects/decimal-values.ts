@@ -330,6 +330,49 @@ export class DecimalMoney {
 }
 
 /**
+ * Value Object inmutable para `CantidadUnidadMedida` en impuestos específicos
+ * (códigos 03, 05, 06): Decimal(7,2) — hasta 5 dígitos enteros y 2 decimales.
+ *
+ * Fundamento: Anexo 1 v4.4, pág. 39 — `DatosImpuestoEspecifico > CantidadUnidadMedida`.
+ * Distinto de `DecimalQuantity` (Decimal 16,3) que aplica a `Cantidad` de la línea.
+ */
+export class DecimalSpecificQuantity {
+  private readonly value: FiscalDecimalInstance;
+
+  private static readonly SPECIFIC_QUANTITY_REFERENCE: NormativeReference = Object.freeze({
+    document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
+    pages: [39],
+    sectionOrNote:
+      'Sección 4.2 — DatosImpuestoEspecifico > CantidadUnidadMedida (Decimal 7,2: hasta 5 enteros y 2 decimales)',
+    status: 'VERIFICADA',
+  });
+
+  private constructor(rawInput: string, fieldName: string) {
+    this.value = parseAndValidateDecimal(rawInput, {
+      fieldName,
+      maxIntegerDigits: 5,
+      maxFractionDigits: OFFICIAL_DECIMAL_SCALES.PERCENTAGE_RATE,
+      allowZero: false,
+      allowNegative: false,
+      normativeReference: DecimalSpecificQuantity.SPECIFIC_QUANTITY_REFERENCE,
+    });
+    Object.freeze(this);
+  }
+
+  public static of(rawInput: string, fieldName = 'cantidadUnidadMedida'): DecimalSpecificQuantity {
+    return new DecimalSpecificQuantity(rawInput, fieldName);
+  }
+
+  public toRawDecimal(): FiscalDecimalInstance {
+    return this.value;
+  }
+
+  public toFixedString(): string {
+    return RoundingPolicy.formatToScale(this.value, OFFICIAL_DECIMAL_SCALES.PERCENTAGE_RATE);
+  }
+}
+
+/**
  * Value Object inmutable para cantidades comerciales (`Cantidad` y `CantidadUnidadMedida`):
  * estrictamente mayor que cero, hasta 13 dígitos enteros y 3 posiciones decimales.
  */

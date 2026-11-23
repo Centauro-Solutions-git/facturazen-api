@@ -35,7 +35,12 @@ export const LineDiscountSchema = z
 
 export const SpecificTaxDataSchema = z
   .object({
-    cantidadUnidadMedida: z.string().regex(DECIMAL_STRING_REGEX).nullable().optional(),
+    /**
+     * CantidadUnidadMedida: Decimal(7,2) — hasta 5 enteros y máximo 2 decimales.
+     * Pág. 39 del Anexo 1 v4.4. Usado en códigos 03 (litros), 05 (mL/g) y 06 (unidades).
+     * FZ-AUD-02: corregido de DECIMAL_STRING_REGEX a DECIMAL_7_2_REGEX.
+     */
+    cantidadUnidadMedida: z.string().regex(DECIMAL_7_2_REGEX).nullable().optional(),
     porcentaje: z.number().int().positive().nullable().optional(),
     proporcion: z.string().regex(DECIMAL_STRING_REGEX).nullable().optional(),
     /**
@@ -63,7 +68,11 @@ export const TaxExonerationSchema = z
 
 export const LineTaxSchema = z
   .object({
-    codigo: z.enum(TAX_CODES).nullable().optional(),
+    /**
+     * Impuesto > Codigo: Condición 1 (Obligatorio) cuando existe el nodo Impuesto.
+     * Fundamento: Anexo 1 v4.4, pág. 37. FZ-AUD-03: cambiado de nullable/optional a obligatorio.
+     */
+    codigo: z.enum(TAX_CODES),
     codigoImpuestoOTRO: z.string().min(5).max(100).nullable().optional(),
     codigoTarifaIVA: z.enum(IVA_TARIFF_CODES).nullable().optional(),
     tarifa: z.string().regex(DECIMAL_STRING_REGEX).nullable().optional(),

@@ -576,3 +576,64 @@ El dominio debe permanecer independiente de servicios externos (ADR-001, Decisi�
 
 1. **Confirmación de elegibilidad CAByS**: ¿El criterio oficial para identificar “códigos CAByS de servicios médicos” es `impuesto = 4` en la API `api.hacienda.go.cr/fe/cabys`? ¿O existe una lista explícita en normativa externa (LIVA, RLIVA u otra)?
 2. **IVA bruto vs. neto**: cuando una línea elegible tiene exoneración, ¿se usa `Monto` (IVA calculado bruto) o `ImpuestoNeto` (IVA efectivamente cobrado) en `Σ IVA(líneas elegibles)`?
+
+---
+
+### `AMB-08` — Combinación simultánea de Regalía/Bonificación (`CodigoDescuento = "01"/"03"`) e `IVACobradoFabrica = "01"`
+
+- **Estado:** `PENDIENTE` — aceptado temporalmente sin bloqueo (ver decisión de riesgo).
+- **Incremento afectado:** Fase 1.
+- **Registrado en:** QA-API-01 (verificación de precedencia DT-03B).
+
+#### Descripción del escenario
+
+Una línea presenta simultáneamente:
+- `CodigoDescuento = "01"` (Regalía) o `"03"` (Bonificación) al 100% de `MontoTotal`.
+- `IVACobradoFabrica = "01"`.
+
+Ambos mecanismos producen `esAsumidoPorEmisor = true` en `TaxResult`, pero por causas y fórmulas distintas:
+
+| Causa | Regla | Base interna del IVA | Fundamento |
+|:---|:---|:---|:---|
+| Regalía/Bonificación | R-IVA-05 | `MontoTotal` | Nota 20, pág. 81 |
+| IVA cobrado en fábrica | R-ASU-01 | `BaseImponible` editable | Nota 21, pág. 82 |
+
+#### Comportamiento actual del pipeline
+
+En `stage4-iva.ts`, la rama `if (esRegalia)` se evalúa **antes** que `ivaCobradoFabrica === '01'`. Cuando ambas condiciones están presentes, R-IVA-05 toma precedencia y el IVA se calcula sobre `MontoTotal`. El `TaxResult` resultante es indistinguible del producido por R-ASU-01 (ambos tienen `esAsumidoPorEmisor: true`), pero la base de cálculo es `MontoTotal` (no `BaseImponible` editable).
+
+#### Defecto latente en stage6-exoneracion.ts
+
+La guarda actual:
+```typescript
+const esRegalia = taxResult.esAsumidoPorEmisor && ivaCobradoFabrica !== '01';
+```
+Cuando la causa real es R-IVA-05 pero `ivaCobradoFabrica='01'` está presente, `esRegalia` resulta `false`. Si el pipeline llegara a stage6 con exoneración en este escenario, la exoneración se aplicaría sobre un impuesto calculado por R-IVA-05 — lo cual viola AMB-05 Escenario 4.
+
+**¿Por qué no es un defecto activo?** `NormativeGuard.inspectLine` detecta `hasRoyaltyOrBonusDiscount=true` + `exoneracion` presente y lanza `NormativePendingValidationError(AMB-05)` antes de que el pipeline se ejecute. El escenario con exoneración nunca llega a stage6.
+
+#### Tensión con la política de AGENTS.md
+
+AGENTS.md §6 establece: «no ejecutes escenarios CONFLICTIVOS o PENDIENTES como si estuvieran verificados». La combinación sin exoneración es actualmente aceptada y procesada por R-IVA-05. Esto constituye una excepción temporal a la política, justificada por:
+
+1. El resultado financiero es coherente (R-IVA-05 produce `esAsumidoPorEmisor=true` con base `MontoTotal`).
+2. El escenario con exoneración está bloqueado por NormativeGuard (AMB-05 Escenario 4).
+3. La corrección estructural requiere agregar un campo `causa` a `TaxResult`, lo que modifica el contrato interno del pipeline y excede el alcance de QA-API-01.
+
+#### Opciones de decisión
+
+| Opción | Descripción | Impacto |
+|:---|:---|:---|
+| **A — Bloqueo preventivo** | Agregar verificación en `NormativeGuard` para rechazar la combinación | Rompe compatibilidad con escenarios actualmente aceptados. Requiere autorización explícita. |
+| **B — Excepción temporal documentada** | Mantener el comportamiento actual (R-IVA-05 toma precedencia) con esta ambigüedad registrada | Riesgo residual: si se levanta AMB-05 Escenario 4 sin corregir stage6, el defecto latente se activa. |
+| **C — Corrección estructural** | Agregar campo `causa` a `TaxResult` para que stage6 distinga correctamente | Modifica contrato interno del pipeline. Requiere incremento dedicado. |
+
+**Decisión actual:** Opción B (excepción temporal). No se introduce bloqueo ni corrección estructural en QA-API-01 sin aprobación explícita.
+
+#### Pruebas de caracterización
+
+Ver `tests/unit/application/regalia-fabrica-combinacion.test.ts` (35 pruebas, 7 suites A–F2).
+
+#### Información normativa adicional requerida
+
+Confirmación de Hacienda sobre si una línea puede tener simultáneamente un descuento de regalía/bonificación (`"01"`/`"03"`) e `IVACobradoFabrica = "01"`, y en ese caso cuál mecanismo tiene precedencia para determinar la base interna del IVA.

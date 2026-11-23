@@ -1,7 +1,11 @@
 import type { DocumentType } from '../../catalogs/document-types.js';
 import { TAX_CODE_CATALOG } from '../../catalogs/tax-codes.js';
 import { DomainError } from '../../errors/domain.error.js';
-import { DecimalMoney, DecimalQuantity } from '../../value-objects/decimal-values.js';
+import {
+  DecimalMoney,
+  DecimalQuantity,
+  DecimalSpecificQuantity,
+} from '../../value-objects/decimal-values.js';
 import { FiscalDecimal } from '../../value-objects/rounding-policy.js';
 import type { TaxInput, TaxResult } from '../line-calculation.types.js';
 
@@ -33,7 +37,7 @@ function calcularEsp03(
   cantidadUnidadMedida: string,
   impuestoUnidad: string,
 ): DecimalMoney {
-  const cantUm = DecimalQuantity.of(
+  const cantUm = DecimalSpecificQuantity.of(
     cantidadUnidadMedida,
     `impuestos[${impIdx}].datosImpuestoEspecifico.cantidadUnidadMedida`,
   );
@@ -68,7 +72,7 @@ function calcularEsp05Bebida(
   impuestoUnidad: string,
 ): DecimalMoney {
   const cant = DecimalQuantity.of(cantidad, `línea ${numeroLinea} cantidad`);
-  const cantUm = DecimalQuantity.of(
+  const cantUm = DecimalSpecificQuantity.of(
     cantidadUnidadMedida,
     `impuestos[${impIdx}].datosImpuestoEspecifico.cantidadUnidadMedida`,
   );
@@ -169,7 +173,7 @@ function calcularEsp06(
   impuestoUnidad: string,
 ): DecimalMoney {
   const cant = DecimalQuantity.of(cantidad, `línea ${numeroLinea} cantidad`);
-  const cantUm = DecimalQuantity.of(
+  const cantUm = DecimalSpecificQuantity.of(
     cantidadUnidadMedida,
     `impuestos[${impIdx}].datosImpuestoEspecifico.cantidadUnidadMedida`,
   );

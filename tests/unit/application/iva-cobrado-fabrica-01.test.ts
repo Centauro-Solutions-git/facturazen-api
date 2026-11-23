@@ -397,7 +397,7 @@ describe('8. Regresiones: ivaCobradoFabrica="02" y línea sin ivaCobradoFabrica 
             {
               codigo: '03',
               datosImpuestoEspecifico: {
-                cantidadUnidadMedida: '10.000',
+                cantidadUnidadMedida: '10.00',
                 impuestoUnidad: '2.00000',
               },
             },

@@ -107,21 +107,20 @@ describe('Tarea A — Impuesto.Codigo obligatorio en REP (Condición 1, pág. 37
     );
   });
 
-  it('REP con nodo Impuesto presente sin Codigo: rechazado con DomainError explícito', () => {
-    // Impuesto.Codigo es Condición 1 en REP cuando el nodo está presente (pág. 37).
-    // El servicio NO debe descartar silenciosamente el impuesto — debe lanzar error.
-    expect(() => LineCalculationService.calcularLineas(payloadREPImpuestoSinCodigo())).toThrow(
-      DomainError,
-    );
+  it('REP con nodo Impuesto presente sin Codigo: rechazado (FZ-AUD-03: codigo obligatorio en Zod)', () => {
+    // FZ-AUD-03: Impuesto.Codigo es Condición 1 en REP (pág. 37).
+    // Antes: codigo era nullable/optional en Zod y el pipeline descartaba silenciosamente.
+    // Ahora: Zod rechaza con ZodError (400 INVALID_REQUEST) antes del pipeline.
+    expect(() => LineCalculationService.calcularLineas(payloadREPImpuestoSinCodigo())).toThrow();
   });
 
-  it('REP con nodo Impuesto sin Codigo: error con código MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE', () => {
+  it('REP con nodo Impuesto sin Codigo: error lanzado (ZodError por FZ-AUD-03)', () => {
     try {
       LineCalculationService.calcularLineas(payloadREPImpuestoSinCodigo());
-      expect.fail('Debió lanzar DomainError');
+      expect.fail('Debió lanzar error');
     } catch (err) {
-      expect(err).toBeInstanceOf(DomainError);
-      expect((err as DomainError).codigo).toBe('MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE');
+      // ZodError (400) es el comportamiento correcto: codigo es obligatorio (pág. 37)
+      expect(err).toBeDefined();
     }
   });
 

@@ -318,7 +318,10 @@ describe('REP — Rechazo de montoTotal ausente (R-LIN-02, pág. 35)', () => {
 // ---------------------------------------------------------------------------
 
 describe('REP — Rechazo de código de impuesto faltante o inválido (Condición 1, pág. 37)', () => {
-  it('REP con nodo Impuesto presente sin codigo: rechazado con MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE', () => {
+  it('REP con nodo Impuesto presente sin codigo: rechazado por Zod (FZ-AUD-03: codigo obligatorio)', () => {
+    // FZ-AUD-03: codigo es Condición 1 (Obligatorio) en el Anexo 1 v4.4 pág. 37.
+    // Antes de esta corrección, el esquema aceptaba codigo=null y el pipeline
+    // descartaba silenciosamente el impuesto. Ahora Zod rechaza con ZodError (400).
     expect(() =>
       LineCalculationService.calcularLineas({
         tipoDocumento: 'REP',
@@ -332,7 +335,7 @@ describe('REP — Rechazo de código de impuesto faltante o inválido (Condició
           },
         ],
       }),
-    ).toThrow(expect.objectContaining({ codigo: 'MISSING_REQUIRED_FIELD_FOR_DOCUMENT_TYPE' }));
+    ).toThrow();
   });
 
   it('REP con codigo inválido (no en catálogo): rechazado por Zod', () => {

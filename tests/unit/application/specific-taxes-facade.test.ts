@@ -90,7 +90,7 @@ describe('Integración — Impuestos Específicos (Incremento 3.1 corregido)', (
             {
               codigo: '04',
               datosImpuestoEspecifico: {
-                cantidadUnidadMedida: '10.000',
+                cantidadUnidadMedida: '10.00',
                 impuestoUnidad: '5.00000',
               },
             },
@@ -219,7 +219,7 @@ describe('Integración — Impuestos Específicos (Incremento 3.1 corregido)', (
         feBase([
           {
             codigo: '06',
-            datosImpuestoEspecifico: { cantidadUnidadMedida: '20.000', impuestoUnidad: '2.50000' },
+            datosImpuestoEspecifico: { cantidadUnidadMedida: '20.00', impuestoUnidad: '2.50000' },
           },
           { codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' },
         ]),
@@ -308,7 +308,7 @@ describe('Integración — Impuestos Específicos (Incremento 3.1 corregido)', (
 
     it('03 + 06 + IVA 13%: BaseImponible = SubTotal (03 y 06 no integran)', () => {
       // Monto03 = 500.00 × 2.00000 = 1000.00000 (no suma a BaseImponible)
-      // Monto06 = 10.000 × 20.000 × 2.50000 = 500.00000 (no suma a BaseImponible)
+      // Monto06 = 10.000 × 20.00 × 2.50000 = 500.00000 (no suma a BaseImponible)
       // BaseImponible = 1000.00000 (R-BAS-01, ninguno de los dos integra)
       // IVA 13%: 1000.00000 × 0.13 = 130.00000
       const result = LineCalculationService.calcularLineas(
@@ -319,7 +319,7 @@ describe('Integración — Impuestos Específicos (Incremento 3.1 corregido)', (
           },
           {
             codigo: '06',
-            datosImpuestoEspecifico: { cantidadUnidadMedida: '20.000', impuestoUnidad: '2.50000' },
+            datosImpuestoEspecifico: { cantidadUnidadMedida: '20.00', impuestoUnidad: '2.50000' },
           },
           { codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' },
         ]),
@@ -364,7 +364,7 @@ describe('Integración — Impuestos Específicos (Incremento 3.1 corregido)', (
     it('código 06 sin impuestoUnidad: rechazado con DomainError', () => {
       expect(() =>
         LineCalculationService.calcularLineas(
-          feBase([{ codigo: '06', datosImpuestoEspecifico: { cantidadUnidadMedida: '20.000' } }]),
+          feBase([{ codigo: '06', datosImpuestoEspecifico: { cantidadUnidadMedida: '20.00' } }]),
         ),
       ).toThrow(DomainError);
     });

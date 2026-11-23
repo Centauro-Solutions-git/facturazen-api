@@ -96,8 +96,10 @@ describe('Etapa 3a — calcularImpuestosEspecificos', () => {
       expect(result.sumaParaBaseImponible.toFixedString()).toBe('0.00000');
     });
 
-    it('redondeo ROUND_HALF_UP: 1.001 × 0.33333 = 0.33366', () => {
-      // 1.001 × 0.33333 = 0.33366333 → round₅ = 0.33366
+    it('redondeo ROUND_HALF_UP: 1.00 × 0.33333 = 0.33333 (FZ-AUD-02: cantidadUnidadMedida Decimal 7,2)', () => {
+      // 1.00 × 0.33333 = 0.33333 (exacto, sin redondeo)
+      // Nota FZ-AUD-02: cantidadUnidadMedida es Decimal(7,2) — máximo 2 decimales.
+      // El valor anterior '1.001' (3 decimales) era incorrecto y ahora es rechazado.
       const result = calcularImpuestosEspecificos(
         'FE',
         1,
@@ -105,12 +107,12 @@ describe('Etapa 3a — calcularImpuestosEspecificos', () => {
         [
           {
             codigo: '03',
-            datosImpuestoEspecifico: { cantidadUnidadMedida: '1.001', impuestoUnidad: '0.33333' },
+            datosImpuestoEspecifico: { cantidadUnidadMedida: '1.00', impuestoUnidad: '0.33333' },
           },
         ],
         money('1.00000'),
       );
-      expect(result.especificosResults[0]?.monto.toFixedString()).toBe('0.33366');
+      expect(result.especificosResults[0]?.monto.toFixedString()).toBe('0.33333');
     });
 
     it('lanza error si falta cantidadUnidadMedida', () => {
@@ -452,8 +454,9 @@ describe('Etapa 3a — calcularImpuestosEspecificos', () => {
   // ─── R-ESP-06: Tabaco ─────────────────────────────────────────────────────
 
   describe('R-ESP-06: Tabaco (código 06)', () => {
-    it('cálculo exacto: 2.000 cajetillas × 20.000 cigarrillos × 2.50000 ₡/cigarrillo = 100.00000', () => {
-      // 2.000 × 20.000 × 2.50000 = 100.00000
+    it('cálculo exacto: 2.000 cajetillas × 20.00 cigarrillos × 2.50000 ₡/cigarrillo = 100.00000 (FZ-AUD-02)', () => {
+      // 2.000 × 20.00 × 2.50000 = 100.00000
+      // Nota FZ-AUD-02: cantidadUnidadMedida es Decimal(7,2). '20.000' era incorrecto.
       const result = calcularImpuestosEspecificos(
         'FE',
         1,
@@ -461,7 +464,7 @@ describe('Etapa 3a — calcularImpuestosEspecificos', () => {
         [
           {
             codigo: '06',
-            datosImpuestoEspecifico: { cantidadUnidadMedida: '20.000', impuestoUnidad: '2.50000' },
+            datosImpuestoEspecifico: { cantidadUnidadMedida: '20.00', impuestoUnidad: '2.50000' },
           },
         ],
         SUBTOTAL_1000,
@@ -480,7 +483,7 @@ describe('Etapa 3a — calcularImpuestosEspecificos', () => {
         [
           {
             codigo: '06',
-            datosImpuestoEspecifico: { cantidadUnidadMedida: '20.000', impuestoUnidad: '2.50000' },
+            datosImpuestoEspecifico: { cantidadUnidadMedida: '20.00', impuestoUnidad: '2.50000' },
           },
         ],
         SUBTOTAL_1000,
@@ -488,8 +491,9 @@ describe('Etapa 3a — calcularImpuestosEspecificos', () => {
       expect(result.sumaParaBaseImponible.toFixedString()).toBe('0.00000');
     });
 
-    it('redondeo: 1.500 × 1.000 × 3.33333 = 4.99999... → 5.00000', () => {
-      // 1.500 × 1.000 × 3.33333 = 4.999995 → round₅ = 5.00000
+    it('redondeo: 1.500 × 1.00 × 3.33333 = 4.99999... → 5.00000 (FZ-AUD-02)', () => {
+      // 1.500 × 1.00 × 3.33333 = 4.999995 → round₅ = 5.00000
+      // Nota FZ-AUD-02: cantidadUnidadMedida '1.000' era incorrecto (3 decimales).
       const result = calcularImpuestosEspecificos(
         'FE',
         1,
@@ -497,7 +501,7 @@ describe('Etapa 3a — calcularImpuestosEspecificos', () => {
         [
           {
             codigo: '06',
-            datosImpuestoEspecifico: { cantidadUnidadMedida: '1.000', impuestoUnidad: '3.33333' },
+            datosImpuestoEspecifico: { cantidadUnidadMedida: '1.00', impuestoUnidad: '3.33333' },
           },
         ],
         money('100.00000'),
@@ -521,7 +525,7 @@ describe('Etapa 3a — calcularImpuestosEspecificos', () => {
             {
               codigo: '06',
               datosImpuestoEspecifico: {
-                cantidadUnidadMedida: '20.000',
+                cantidadUnidadMedida: '20.00',
                 impuestoUnidad: '2.50000',
               },
             },
@@ -628,7 +632,7 @@ describe('Etapa 3a — calcularImpuestosEspecificos', () => {
   describe('Impuestos múltiples en la misma línea', () => {
     it('03 + 06: ninguno suma a BaseImponible (pág. 37)', () => {
       // 03: CantidadUnidadMedida=10.00 × ImpuestoUnidad=2.00000 = 20.00000 (no suma)
-      // 06: Cantidad=2.000 × CantidadUnidadMedida=20.000 × ImpuestoUnidad=2.50000 = 100.00000 (no suma)
+      // 06: Cantidad=2.000 × CantidadUnidadMedida=20.00 × ImpuestoUnidad=2.50000 = 100.00000 (no suma)
       // sumaParaBaseImponible = 0 (ninguno integra BaseImponible)
       const result = calcularImpuestosEspecificos(
         'FE',
@@ -641,7 +645,7 @@ describe('Etapa 3a — calcularImpuestosEspecificos', () => {
           },
           {
             codigo: '06',
-            datosImpuestoEspecifico: { cantidadUnidadMedida: '20.000', impuestoUnidad: '2.50000' },
+            datosImpuestoEspecifico: { cantidadUnidadMedida: '20.00', impuestoUnidad: '2.50000' },
           },
         ],
         SUBTOTAL_1000,
@@ -715,7 +719,7 @@ describe('Etapa 3a — calcularImpuestosEspecificos', () => {
         [
           {
             codigo: '03',
-            datosImpuestoEspecifico: { cantidadUnidadMedida: '5.000', impuestoUnidad: '2.00000' },
+            datosImpuestoEspecifico: { cantidadUnidadMedida: '5.00', impuestoUnidad: '2.00000' },
           },
           { codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' },
         ],

@@ -30,7 +30,7 @@ describe('Guardia Normativa independiente (NormativeGuard) y bloqueo de reglas C
               {
                 codigo: '03',
                 datosImpuestoEspecifico: {
-                  cantidadUnidadMedida: '10.000',
+                  cantidadUnidadMedida: '10.00',
                   impuestoUnidad: '250.00000',
                 },
               },
@@ -67,7 +67,7 @@ describe('Guardia Normativa independiente (NormativeGuard) y bloqueo de reglas C
               {
                 codigo: '04',
                 datosImpuestoEspecifico: {
-                  cantidadUnidadMedida: '750.000',
+                  cantidadUnidadMedida: '750.00',
                   porcentaje: 40,
                   proporcion: '0.4000',
                   impuestoUnidad: '3.50000',

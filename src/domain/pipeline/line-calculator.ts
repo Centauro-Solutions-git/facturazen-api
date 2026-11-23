@@ -84,18 +84,27 @@ export function calcularLinea(input: LineCalculationInput): LineCalculationResul
     input.ivaCobradoFabrica,
   );
 
-  // Combinar impuestos específicos + IVA en orden: específicos primero, luego IVA
-  const taxResultsPreExo = [...especificosResults, ...ivaResults];
-
   // Etapa 6: Exoneraciones (R-EXO-01) — IVA General (01) e IVA Especial (07)
-  const { taxResultsConExoneracion, reglas: reglasExo } = calcularExoneraciones(
+  // FZ-AUD-01: stage6 correlaciona taxResults[i] con impuestosInput[i] por índice.
+  // taxResultsPreExo reordena (específicos primero, luego IVA), pero impuestosInput
+  // mantiene el orden original del cliente. Para que los índices coincidan, se pasan
+  // únicamente los inputs IVA (01/07/08) y los taxResults IVA en el mismo orden.
+  // Los específicos (03/05/06/12) nunca tienen exoneración (NormativeGuard AMB-05
+  // Escenario 5 los bloquea), por lo que excluirlos de ambos arrays es correcto.
+  // stage6 agrega los específicos sin modificar al resultado final.
+  const impuestosIVAInput = input.impuestos?.filter(
+    (imp) => imp.codigo === '01' || imp.codigo === '07' || imp.codigo === '08',
+  );
+  const { taxResultsConExoneracion: ivaResultsConExo, reglas: reglasExo } = calcularExoneraciones(
     tipoDocumento,
     numeroLinea,
-    input.impuestos,
-    taxResultsPreExo,
+    impuestosIVAInput,
+    ivaResults,
     baseImponible,
     input.ivaCobradoFabrica,
   );
+  // Recombinar: específicos (sin exoneración) + IVA (con exoneración aplicada)
+  const taxResultsConExoneracion = [...especificosResults, ...ivaResultsConExo];
 
   // Etapa 5 (ahora Etapa 7): Totales finales
   const {
