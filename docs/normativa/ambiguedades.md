@@ -271,7 +271,7 @@ Confirmación de Hacienda sobre cómo clasificar en el `ResumenFactura` una lín
 
 ### `AMB-MULTI-IVA-01` — Clasificación Categórica de Líneas con Múltiples Impuestos IVA en 5B
 
-- **Estado:** `PENDIENTE` — bloqueado para producción.
+- **Estado:** `PENDIENTE` — bloqueado para producción (5B). Fase 1 no tiene restricción actualmente.
 - **Incremento afectado:** 5B.
 
 #### Descripción del vacío normativo
@@ -286,9 +286,14 @@ Con múltiples IVA por línea, la clasificación tributaria depende del orden de
 
 Cuando se provee `lineasConCABYS` y alguna línea tiene más de un impuesto IVA, `calcularTotalesCategorias` lanza `NormativePendingValidationError` con `ambiguityId: 'AMB-MULTI-IVA-01'`. La modalidad 5A permanece disponible.
 
+#### Evidencia técnica registrada (DT-03)
+
+La combinación `Codigo="07"` + `Codigo="01"` en la misma línea está verificada en Fase 1: el pipeline calcula ambos impuestos sobre la misma `BaseImponible` editable y las pruebas de `tests/unit/application/integracion-codigo07-fabrica.test.ts` (Suite 2) lo cubren. El bloqueo de 5B es correcto porque la clasificación con dos IVA es no determinista. Sin embargo, agregar una restricción en Fase 1 para «múltiples IVA» requiere una decisión previa: si `07`+`01` es una combinación normativamente válida, debe excluirse de esa restricción; si no lo es, debe incluirse. El Anexo 1 no la prohíbe explícitamente.
+
 #### Información normativa adicional requerida
 
-Confirmación de Hacienda sobre si una línea puede tener más de un impuesto IVA y, en ese caso, cómo determinar la categoría de venta en el `ResumenFactura`.
+1. Confirmación de Hacienda sobre si una línea puede tener más de un impuesto IVA y, en ese caso, cómo determinar la categoría de venta en el `ResumenFactura`.
+2. Decisión de negocio/arquitectura sobre si la combinación `07`+`01` es válida en Fase 1 antes de implementar cualquier restricción en `NormativeGuard`.
 
 ---
  — Fórmula de Categorías Exoneradas: Nivel de Agregación y Escala del Cociente Intermedio
@@ -425,6 +430,39 @@ Un comprobante con una única categoría (solo servicios o solo mercancías) no 
 #### Comportamiento del sistema
 
 Cuando se provee `lineasConCABYS` y hay líneas con exoneración, `calcularTotalesCategorias` lanza `NormativePendingValidationError` con `ambiguityId: 'AMB-5C-01'`. La modalidad 5A (sin `lineasConCABYS`) permanece disponible y calcula `TotalVenta = Σ MontoTotal` correctamente incluso con líneas exoneradas.
+
+---
+
+### `R-ASU-01` — `IVACobradoFabrica = "01"`: Propagación de `esAsumidoPorEmisor` en el Pipeline
+
+- **Estado:** `PENDIENTE` en el pipeline actual — bloqueado por `NormativeGuard` (`R-ASU-01 / IVA-FABRICA-01-PENDIENTE`). **RESOLUBLE** con evidencia suficiente.
+- **Incremento afectado:** Fase 1.
+
+#### Descripción del bloqueo
+
+Cuando `IVACobradoFabrica = "01"`, el Anexo 1 v4.4 pág. 46 establece que el IVA calculado debe trasladarse a `ImpuestoAsumidoEmisorFabrica` y no a `ImpuestoNeto`. El pipeline calcula correctamente el `Monto` sobre `BaseImponible` editable (R-BAS-02 + R-IVA-03), pero `stage4-iva.ts` no recibe `ivaCobradoFabrica` y por tanto no puede marcar `esAsumidoPorEmisor = true` en el `TaxResult`.
+
+#### Evidencia normativa (DT-03)
+
+| Campo | Pág. | Texto relevante | Certeza |
+| :--- | :--- | :--- | :--- |
+| `IVACobradoFabrica` | 37 | Campo editable de `BaseImponible` cuando código `01` o `Codigo = "07"` | A |
+| `ImpuestoAsumidoEmisorFabrica` | 46 | «en caso de aplicarse una exoneración se calculará como la resta entre el Monto del Impuesto menos el Monto Exonerado» | A |
+| Nota 21 | 82 | Código `01` = ventas con IVA cobrado en fábrica | A |
+
+Todas las fórmulas necesarias están definidas en el Anexo 1 v4.4 y ya están implementadas en el pipeline para otros escenarios (`esAsumidoPorEmisor = true` en regalías, `ImpuestoAsumidoEmisorFabrica` en `stage5-totales.ts`). El único cambio pendiente es propagar `ivaCobradoFabrica` como parámetro a `stage4-iva.ts`.
+
+#### Cambio mínimo necesario
+
+1. `src/domain/pipeline/stages/stage4-iva.ts` — agregar parámetro `ivaCobradoFabrica` y emitir `esAsumidoPorEmisor: true` cuando `ivaCobradoFabrica === '01'` y `codigo === '01'`.
+2. `src/domain/pipeline/line-calculator.ts` — pasar `input.ivaCobradoFabrica` a `calcularIVA`.
+3. `src/domain/rules/normative-guard.ts` — eliminar el bloqueo `R-ASU-01 / IVA-FABRICA-01-PENDIENTE`.
+
+Sin cambio en fórmulas aritméticas, contratos públicos ni esquemas Zod.
+
+#### Condición de implementación
+
+Aprobación explícita de negocio/arquitectura. No implementar sin revisión independiente.
 
 ---
 
