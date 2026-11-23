@@ -261,6 +261,7 @@ Todas las respuestas de error tienen la misma estructura:
 | `AMB-05` | Exoneración en bienes usados, regalías o específicos |
 | `AMB-06` | Descuento `"02"` o mezcla `"01"`/`"03"` con otros |
 | `AMB-07` | Regalía/bonificación parcial (descuento único `"01"`/`"03"` que no cubre el 100% de MontoTotal) |
+| `AMB-08` | Regalía/bonificación (`"01"`/`"03"`) combinada con `IVACobradoFabrica = "01"` en la misma línea |
 | `AMB-5C-01` | `lineasConCABYS` con líneas exoneradas |
 | `AMB-SIN-IVA-01` | `lineasConCABYS` con líneas sin impuesto IVA (solo específicos o sin impuestos) |
 | `AMB-MULTI-IVA-01` | `lineasConCABYS` con línea que tiene más de un impuesto IVA |

@@ -39,9 +39,21 @@ const R_EXO_01_REF = Object.freeze({
  *     validateDocumentConditions antes de llegar aquí.
  *   - Aplica a códigos "01" y "07" con o sin esAsumidoPorEmisor.
  *   - Regalías/bonificaciones con exoneración (AMB-05 Escenario 4) son bloqueadas
- *     por NormativeGuard antes de llegar aquí, por lo que si esAsumidoPorEmisor=true
- *     y hay exoneración, corresponde a IVACobradoFabrica='01' (AMB-05 Escenario 2,
- *     VERIFICADO).
+ *     por NormativeGuard antes de llegar aquí.
+ *   - La combinación regalía/bonificación + IVACobradoFabrica='01' (AMB-08) también
+ *     es bloqueada por NormativeGuard antes de llegar aquí.
+ *   - Por tanto, si esAsumidoPorEmisor=true y hay exoneración al llegar a esta etapa,
+ *     la causa única es IVACobradoFabrica='01' sin regalía/bonificación (AMB-05
+ *     Escenario 2, VERIFICADO). La guarda `esRegalia` es correcta en ese contexto.
+ *
+ * Nota sobre MontoExoneracion en impuestos asumidos:
+ *   - Regalías/bonificaciones (esAsumidoPorEmisor=true por R-IVA-05): MontoExoneracion
+ *     siempre es undefined porque NormativeGuard bloquea la exoneración en ese escenario
+ *     (AMB-05 Escenario 4). La guarda `esRegalia` en esta función refuerza ese invariante.
+ *   - IVACobradoFabrica='01' (esAsumidoPorEmisor=true por R-ASU-01): MontoExoneracion
+ *     puede existir (AMB-05 Escenario 2, VERIFICADO). ImpuestoAsumidoEmisorFabrica =
+ *     Monto - MontoExoneracion (pág. 46). La guarda `esRegalia` resulta false en este
+ *     caso (ivaCobradoFabrica==='01'), permitiendo correctamente el cálculo.
  *
  * Fundamento: Anexo 1 v4.4, págs. 7 (ítem 92), 10 (cambio 21/05/2020),
  * 45–46 (MontoExoneracion, ImpuestoAsumidoEmisorFabrica).

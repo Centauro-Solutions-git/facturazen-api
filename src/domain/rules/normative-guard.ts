@@ -20,6 +20,15 @@ const AMB_05_EXONERATION_REF: NormativeReference = Object.freeze({
   ambiguityId: 'AMB-05',
 });
 
+const AMB_08_ROYALTY_FACTORY_REF: NormativeReference = Object.freeze({
+  document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
+  pages: [37, 42, 46, 81, 82],
+  sectionOrNote:
+    'Nota 20 (pág. 81) y Nota 21 (pág. 82): la combinación simultánea de descuento de regalía/bonificación ("01"/"03") e IVACobradoFabrica="01" activa dos mecanismos con bases internas distintas (MontoTotal vs BaseImponible editable). El Anexo 1 v4.4 no define cuál tiene precedencia ni cómo se calcula ImpuestoAsumidoEmisorFabrica en ese escenario (AMB-08).',
+  status: 'PENDIENTE',
+  ambiguityId: 'AMB-08',
+});
+
 const AMB_06_MIXED_ROYALTY_DISCOUNTS_REF: NormativeReference = Object.freeze({
   document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
   pages: [35, 37, 42, 46, 81],
@@ -37,7 +46,7 @@ const AMB_06_MIXED_ROYALTY_DISCOUNTS_REF: NormativeReference = Object.freeze({
  *
  * Esta guardia es 100% agnóstica a HTTP o AWS Lambda: inspecciona el contexto de dominio
  * y arroja un `NormativePendingValidationError` con código `NORMATIVE_RULE_PENDING_VALIDATION`
- * y las referencias exactas al Anexo 1 v4.4 (`AMB-01`, `AMB-02`, `AMB-03`, `AMB-05`, `AMB-06`, `AMB-07`, `R-ESP-99`).
+ * y las referencias exactas al Anexo 1 v4.4 (`AMB-01`, `AMB-02`, `AMB-03`, `AMB-05`, `AMB-06`, `AMB-07`, `AMB-08`, `R-ESP-99`).
  */
 export const NormativeGuard = Object.freeze({
   /**
@@ -78,6 +87,23 @@ export const NormativeGuard = Object.freeze({
           "La combinación de descuentos de regalía/bonificación ('01' o '03') con descuentos adicionales en una misma línea está bloqueada porque el Anexo 1 v4.4 (pág. 37) no define si la BaseImponible debe tomar el MontoTotal bruto o el saldo tras descuentos comerciales (AMB-06).",
         estadoNormativo: 'CONFLICTIVA',
         referenciaNormativa: AMB_06_MIXED_ROYALTY_DISCOUNTS_REF,
+      });
+    }
+
+    // 1e) AMB-08: combinación simultánea de regalía/bonificación ("01"/"03") e IVACobradoFabrica='01'.
+    // Ambos mecanismos producen esAsumidoPorEmisor=true pero con bases internas distintas
+    // (MontoTotal para R-IVA-05 vs BaseImponible editable para R-ASU-01). El Anexo 1 v4.4
+    // no define cuál tiene precedencia ni cómo se calcula ImpuestoAsumidoEmisorFabrica.
+    // BLOQUEADA PREVENTIVAMENTE — pendiente de criterio normativo.
+    if (hasRoyaltyOrBonusDiscount && linea.ivaCobradoFabrica === '01') {
+      violations.push({
+        numeroLinea,
+        campo: 'ivaCobradoFabrica + descuentos',
+        regla: 'AMB-08 / REGALIA-FABRICA-COMBINACION',
+        descripcion:
+          "La combinación simultánea de descuento de regalía ('01') o bonificación ('03') con IVACobradoFabrica='01' está bloqueada porque el Anexo 1 v4.4 (Nota 20 pág. 81 y Nota 21 pág. 82) no define cuál mecanismo tiene precedencia para determinar la base interna del IVA ni cómo se calcula ImpuestoAsumidoEmisorFabrica en ese escenario (AMB-08).",
+        estadoNormativo: 'PENDIENTE',
+        referenciaNormativa: AMB_08_ROYALTY_FACTORY_REF,
       });
     }
 

@@ -32,6 +32,7 @@ export interface NormativeReference {
     | 'AMB-05'
     | 'AMB-06'
     | 'AMB-07'
+    | 'AMB-08'
     | 'AMB-FEE-01'
     | 'AMB-5C-01'
     | 'AMB-5D-01'

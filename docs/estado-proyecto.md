@@ -35,6 +35,7 @@ Cambios vs anterior: ninguno (verificado en análisis de Incremento 5C)
 | Incremento 5C | Fase 2 | 🔒 Bloqueado | Categorías exoneradas — requiere confirmación de fórmula (AMB-5C-01) |
 | Incremento 5D | Fase 2 | ✅ Completado (parcial) | OtrosCargos y TotalOtrosCargos — TotalIVADevuelto bloqueado (AMB-5D-01) |
 | QA-API-01 | Fase 1+2 | ✅ Completado | Correcciones de integridad: FZ-AUD-01 (asociación exoneraciones), FZ-AUD-02 (Decimal 7,2), FZ-AUD-03 (codigo obligatorio) |
+| QA-API-01 cierre | Fase 1 | ✅ Completado | Bloqueo preventivo AMB-08: regalía/bonificación + IVACobradoFabrica='01' rechazado con `422 NORMATIVE_RULE_PENDING_VALIDATION` |
 
 > La numeración de incrementos es histórica y no se renumera. El salto de 3.2D a 4 refleja el cierre de Fase 1 antes del adaptador HTTP. El salto de 4 a 5A refleja el cambio de fase funcional.
 
@@ -116,7 +117,7 @@ Escenarios rechazados por la Guardia Normativa con `422 NORMATIVE_RULE_PENDING_V
 | AMB-MULTI-IVA-01 | `lineasConCABYS` con línea con más de un IVA | Clasificación tributaria no determinista en 5B |
 | AMB-5D-01 | `TotalIVADevuelto` | Dos condiciones acumulativas: CAByS de servicio médico (condición A) y `CodigoTarifaIVA="04"` (condición B). Pendiente: confirmación del criterio oficial de elegibilidad CAByS y tratamiento IVA bruto/neto con exoneración |
 | R-ESP-99 | Otros impuestos (código 99) | Sin fórmula normativa definida |
-| AMB-08 | Regalía/bonificación + IVACobradoFabrica='01' simultáneos | Combinación sin respaldo normativo explícito; R-IVA-05 toma precedencia (excepción temporal documentada, ver AMB-08) |
+| AMB-08 | Regalía/bonificación + IVACobradoFabrica='01' simultáneos | **BLOQUEADA PREVENTIVAMENTE** — pendiente de criterio normativo (Nota 20 pág. 81 y Nota 21 pág. 82 no definen precedencia) |
 
 Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
 
@@ -129,11 +130,11 @@ Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
 | Métrica | Valor |
 | :--- | :--- |
 | Suites | 31 |
-| Pruebas | 937 / 937 (100% pass) |
-| Statements | 97.46% |
-| Branches | 94.17% |
-| Functions | 100% |
-| Lines | 98.44% |
+| Pruebas | 930 / 930 (100% pass) |
+| Statements | 97.28% |
+| Branches | 93.93% |
+| Functions | 99.34% |
+| Lines | 98.24% |
 
 ---
 

@@ -154,62 +154,56 @@ describe('B. ivaCobradoFabrica=01 sin regalía ni exoneración', () => {
   });
 });
 
-// ── C. Regalía + fábrica 01 sin exoneración ──────────────────────────────────
+// ── C. Regalía + fábrica 01 sin exoneración ────────────────────────────────────────────
 
-describe('C. Regalía (codigoDescuento=01) + ivaCobradoFabrica=01 sin exoneración', () => {
-  // Escenario combinado: codigoDescuento='01' al 100% + ivaCobradoFabrica='01'
-  //
-  // En stage4-iva.ts, la rama esRegalia se evalúa ANTES que ivaCobradoFabrica='01'.
-  // Por tanto: R-IVA-05 se ejecuta → Monto = MontoTotal × 0.13 = 130.00000
-  // esAsumidoPorEmisor = true (causa: R-IVA-05, no R-ASU-01)
-  //
-  // MontoTotal = 1000.00000; Descuento 01 = 1000.00000; SubTotal = 0.00000
-  // BaseImponible: ivaCobradoFabrica='01' exige baseImponibleEspecial → debe proveerse
-  // Monto IVA = MontoTotal × 0.13 = 130.00000 (R-IVA-05 toma precedencia)
-  // ImpAsumEmisorFabrica = 130.00000
-  // ImpuestoNeto = 0.00000
-  // MontoTotalLinea = 0.00000
-  const result = LineCalculationService.calcularLineas({
-    tipoDocumento: 'FE',
-    lineas: [
-      {
-        numeroLinea: 1,
-        cantidad: '1.000',
-        precioUnitario: '1000.00000',
-        baseImponibleEspecial: '800.00000',
-        ivaCobradoFabrica: '01',
-        descuentos: [{ montoDescuento: '1000.00000', codigoDescuento: '01' }],
-        impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
-      },
-    ],
+describe('C. Regalía (codigoDescuento=01) + ivaCobradoFabrica=01 sin exoneración — BLOQUEADO AMB-08', () => {
+  // NormativeGuard detecta hasRoyaltyOrBonusDiscount=true + ivaCobradoFabrica='01'
+  // y lanza NormativePendingValidationError(AMB-08) antes de ejecutar el pipeline.
+  // Comportamiento anterior (excepción temporal): R-IVA-05 tomaba precedencia.
+  // Comportamiento actual (bloqueo preventivo): rechazado con AMB-08.
+
+  it('es rechazado por NormativeGuard (AMB-08: regalía + fábrica simultáneos)', () => {
+    expect(() =>
+      LineCalculationService.calcularLineas({
+        tipoDocumento: 'FE',
+        lineas: [
+          {
+            numeroLinea: 1,
+            cantidad: '1.000',
+            precioUnitario: '1000.00000',
+            baseImponibleEspecial: '800.00000',
+            ivaCobradoFabrica: '01',
+            descuentos: [{ montoDescuento: '1000.00000', codigoDescuento: '01' }],
+            impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
+          },
+        ],
+      }),
+    ).toThrow(NormativePendingValidationError);
   });
 
-  it('regla aplicada: R-IVA-05 (regalía toma precedencia sobre R-ASU-01)', () => {
-    // stage4-iva.ts evalúa esRegalia ANTES que ivaCobradoFabrica='01'
-    expect(result[0]?.reglasAplicadas).toContain('R-IVA-05');
-    expect(result[0]?.reglasAplicadas).not.toContain('R-IVA-03');
-  });
-
-  it('Monto IVA = 130.00000 (MontoTotal × 0.13, base interna de regalía)', () => {
-    // R-IVA-05: base interna = MontoTotal = 1000; Monto = 1000 × 0.13 = 130
-    // NO usa BaseImponible editable (800) porque R-IVA-05 toma precedencia
-    expect(result[0]?.impuestos[0]?.monto.toFixedString()).toBe('130.00000');
-  });
-
-  it('esAsumidoPorEmisor = true (por R-IVA-05)', () => {
-    expect(result[0]?.impuestos[0]?.esAsumidoPorEmisor).toBe(true);
-  });
-
-  it('ImpAsumEmisorFabrica = 130.00000', () => {
-    expect(result[0]?.impuestoAsumidoEmisorFabrica?.toFixedString()).toBe('130.00000');
-  });
-
-  it('ImpuestoNeto = 0.00000', () => {
-    expect(result[0]?.impuestoNeto?.toFixedString()).toBe('0.00000');
-  });
-
-  it('MontoTotalLinea = 0.00000 (SubTotal=0 + ImpuestoNeto=0)', () => {
-    expect(result[0]?.montoTotalLinea.toFixedString()).toBe('0.00000');
+  it('el error contiene ambiguityId AMB-08', () => {
+    try {
+      LineCalculationService.calcularLineas({
+        tipoDocumento: 'FE',
+        lineas: [
+          {
+            numeroLinea: 1,
+            cantidad: '1.000',
+            precioUnitario: '1000.00000',
+            baseImponibleEspecial: '800.00000',
+            ivaCobradoFabrica: '01',
+            descuentos: [{ montoDescuento: '1000.00000', codigoDescuento: '01' }],
+            impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
+          },
+        ],
+      });
+      expect.fail('Debería haber lanzado NormativePendingValidationError');
+    } catch (err) {
+      expect(err).toBeInstanceOf(NormativePendingValidationError);
+      const detalles = (err as NormativePendingValidationError).detalles;
+      const hasAmb08 = detalles.some((v) => v.referenciaNormativa.ambiguityId === 'AMB-08');
+      expect(hasAmb08).toBe(true);
+    }
   });
 });
 
@@ -334,49 +328,54 @@ describe('E. ivaCobradoFabrica=01 con exoneración, sin regalía (AMB-05 Escenar
   });
 });
 
-// ── F. Bonificación código 03 + fábrica 01 sin exoneración ───────────────────
+// ── F. Bonificación código 03 + fábrica 01 sin exoneración ────────────────────────────────────────────
 
-describe('F. Bonificación (codigoDescuento=03) + ivaCobradoFabrica=01 sin exoneración', () => {
-  // Mismo análisis que caso C pero con código 03 (bonificación).
-  // esRegalia en stage4 = true (codigosDescuento[0]==='03') → R-IVA-05 toma precedencia.
-  // MontoTotal = 2000.00000; Descuento 03 = 2000.00000; SubTotal = 0.00000
-  // Monto IVA = MontoTotal × 0.13 = 260.00000 (R-IVA-05)
-  // ImpAsumEmisorFabrica = 260.00000
-  // MontoTotalLinea = 0.00000
-  const result = LineCalculationService.calcularLineas({
-    tipoDocumento: 'FE',
-    lineas: [
-      {
-        numeroLinea: 1,
-        cantidad: '1.000',
-        precioUnitario: '2000.00000',
-        baseImponibleEspecial: '1500.00000',
-        ivaCobradoFabrica: '01',
-        descuentos: [{ montoDescuento: '2000.00000', codigoDescuento: '03' }],
-        impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
-      },
-    ],
+describe('F. Bonificación (codigoDescuento=03) + ivaCobradoFabrica=01 sin exoneración — BLOQUEADO AMB-08', () => {
+  // NormativeGuard detecta hasRoyaltyOrBonusDiscount=true + ivaCobradoFabrica='01'
+  // y lanza NormativePendingValidationError(AMB-08).
+
+  it('es rechazado por NormativeGuard (AMB-08: bonificación + fábrica simultáneos)', () => {
+    expect(() =>
+      LineCalculationService.calcularLineas({
+        tipoDocumento: 'FE',
+        lineas: [
+          {
+            numeroLinea: 1,
+            cantidad: '1.000',
+            precioUnitario: '2000.00000',
+            baseImponibleEspecial: '1500.00000',
+            ivaCobradoFabrica: '01',
+            descuentos: [{ montoDescuento: '2000.00000', codigoDescuento: '03' }],
+            impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
+          },
+        ],
+      }),
+    ).toThrow(NormativePendingValidationError);
   });
 
-  it('regla aplicada: R-IVA-05 (bonificación toma precedencia sobre R-ASU-01)', () => {
-    expect(result[0]?.reglasAplicadas).toContain('R-IVA-05');
-    expect(result[0]?.reglasAplicadas).not.toContain('R-IVA-03');
-  });
-
-  it('Monto IVA = 260.00000 (MontoTotal × 0.13, R-IVA-05)', () => {
-    expect(result[0]?.impuestos[0]?.monto.toFixedString()).toBe('260.00000');
-  });
-
-  it('esAsumidoPorEmisor = true', () => {
-    expect(result[0]?.impuestos[0]?.esAsumidoPorEmisor).toBe(true);
-  });
-
-  it('ImpAsumEmisorFabrica = 260.00000', () => {
-    expect(result[0]?.impuestoAsumidoEmisorFabrica?.toFixedString()).toBe('260.00000');
-  });
-
-  it('MontoTotalLinea = 0.00000', () => {
-    expect(result[0]?.montoTotalLinea.toFixedString()).toBe('0.00000');
+  it('el error contiene ambiguityId AMB-08', () => {
+    try {
+      LineCalculationService.calcularLineas({
+        tipoDocumento: 'FE',
+        lineas: [
+          {
+            numeroLinea: 1,
+            cantidad: '1.000',
+            precioUnitario: '2000.00000',
+            baseImponibleEspecial: '1500.00000',
+            ivaCobradoFabrica: '01',
+            descuentos: [{ montoDescuento: '2000.00000', codigoDescuento: '03' }],
+            impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
+          },
+        ],
+      });
+      expect.fail('Debería haber lanzado NormativePendingValidationError');
+    } catch (err) {
+      expect(err).toBeInstanceOf(NormativePendingValidationError);
+      const detalles = (err as NormativePendingValidationError).detalles;
+      const hasAmb08 = detalles.some((v) => v.referenciaNormativa.ambiguityId === 'AMB-08');
+      expect(hasAmb08).toBe(true);
+    }
   });
 });
 
