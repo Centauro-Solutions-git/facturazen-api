@@ -47,6 +47,12 @@
 | [`estado-proyecto.md`](estado-proyecto.md) | Capacidades implementadas, pendientes, calidad |
 | [`plan-implementacion.md`](plan-implementacion.md) | Incrementos pendientes con criterios de aceptación |
 
+### Validaciones comparativas
+
+| Documento | Contenido |
+| :--- | :--- |
+| [`evidencias/2026-11-27-calculadora-vs-outsystems-ronda-1.md`](evidencias/2026-11-27-calculadora-vs-outsystems-ronda-1.md) | Ronda 1 — Comparación FZ vs OutSystems: 14 casos coincidentes, caso 10 bloqueado (AMB-03), caso 14 no evaluado |
+
 ### Decisiones arquitectónicas
 
 | Documento | Decisión |
@@ -79,3 +85,4 @@
 | Se identifica una ambigüedad | `normativa/ambiguedades.md`, `estado-proyecto.md` |
 | Se toma una decisión arquitectónica | `decisiones/ADR-NNN-*.md`, `arquitectura/vision-general.md` |
 | Se detecta actualización oficial de Hacienda | `normativa/fuentes.md`, `estado-proyecto.md` |
+| Se realiza una ronda de validación comparativa | `evidencias/`, `estado-proyecto.md` |

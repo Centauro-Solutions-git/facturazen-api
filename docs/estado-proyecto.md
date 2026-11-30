@@ -145,6 +145,14 @@ Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
 
 ---
 
+## Validaciones comparativas
+
+| Ronda | Fecha | Participantes | Resultado | Informe |
+| :--- | :--- | :--- | :--- | :--- |
+| Ronda 1 | 2026-11-27 | Eduardo Trejos, Ricardo Alvarado | 14/16 casos coincidentes; caso 10 bloqueado (AMB-03); caso 14 no evaluado | [`evidencias/2026-11-27-calculadora-vs-outsystems-ronda-1.md`](evidencias/2026-11-27-calculadora-vs-outsystems-ronda-1.md) |
+
+---
+
 ## Navegación
 
 - [Plan de implementación](plan-implementacion.md)
