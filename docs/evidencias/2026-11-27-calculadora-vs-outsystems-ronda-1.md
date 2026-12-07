@@ -118,7 +118,7 @@ La documentación E1 menciona la bitácora, ítem `67`; E2 la resume como `76`. 
 
 ### 4.2 Caso 14 — Descuentos múltiples
 
-La evidencia dice **«NO IMPLEMENTADO EN FZ»** y contiene un ejemplo conceptual, pero **no una respuesta de `/v1/calculos/documento`**. Por tanto, no existe total de documento de FZ para comparar con OS en esta ronda.
+La evidencia dice **«NO IMPLEMENTADO EN FZ»**; en este contexto «FZ» se refiere a **OutSystems, que es el sistema de facturación actualmente en producción**. OutSystems no tiene implementados los descuentos múltiples/cascada, por lo que no existe resultado del sistema actual con qué comparar. No es un pendiente de la calculadora Factura Zen 3.0.
 
 Adicionalmente, el comentario del ejemplo utiliza una venta de `100000`, mientras el fragmento de solicitud declara cantidad `5` y precio `800`, que producen `4000`. **Antes de usar este escenario como prueba documental, hay que ajustar las entradas.**
 
@@ -137,7 +137,7 @@ Los siguientes comentarios se basan en E2 y no deben interpretarse como decision
 | **OBS-05** | Se comprobó regalía al 100 %: total a cobrar `0` e IVA asumido por el emisor `520`. | Coincidencia en el resultado documental del caso 12. | E1 pp. 24–25; E2 p. 3, 00:34:26 |
 | **OBS-06** | El descuento comercial de `2000` produjo IVA `260` y total `2260`. | Coincidencia en el resultado documental del caso 13. | E1 pp. 26–27; E2 p. 3, 00:37:06 |
 | **OBS-07** | Se probaron exoneraciones tipo `02` y `03`, obteniendo respectivamente totales `4320` y `4240`. | **Casos 15 y 16 coincidentes; sin hallazgo de cálculo.** | E1 pp. 28–32; E2 p. 3, 00:41:02–00:45:29 |
-| **OBS-08** | Se mencionó que los descuentos múltiples/cascada no estaban disponibles en el escenario mostrado. | Caso 14 quedó sin cálculo documental comparable. | E1 pp. 27–28; E2 p. 3, 00:39:33 |
+| **OBS-08** | OutSystems no tiene implementados los descuentos múltiples/cascada en el escenario mostrado; no existe resultado de OS con qué comparar. | Caso 14 quedó sin cálculo documental comparable. | E1 pp. 27–28; E2 p. 3, 00:39:33 |
 | **OBS-09** | Ricardo explicó una solución histórica exclusiva de OutSystems: agregar un impuesto exento adicional («impuesto fantasma») ante rechazos de Hacienda relacionados con ciertos impuestos especiales. | **Antecedente técnico del sistema actual (OS), fuera del alcance de la calculadora FZ.** No se identificó ni se atribuye un defecto de FZ; no se requiere replicar este mecanismo en la nueva calculadora. | E2 p. 4, 00:48:53 |
 | **OBS-10** | Se comentó la necesidad de consultar discrepancias normativas con Hacienda y realizar una revisión adicional de Karen. | Seguimiento externo a la comparación aritmética de esta ronda. | E2 p. 4, 00:52:52–00:53:49 |
 
@@ -148,7 +148,7 @@ Los siguientes comentarios se basan en E2 y no deben interpretarse como decision
 | **ARQ-01** | **Coincidencia de los 14 totales documentales** | Evidencia favorable de equivalencia de cálculo en los escenarios ejecutados. **Casos 15 y 16 incluidos sin reservas aritméticas.** | Revisar y aceptar el registro de esta ronda. | Para validación de Arquitectura |
 | **ARQ-02** | Restricciones de tarifas transitorias por tipo documental | En reunión se identificó una diferencia de validación OS vs FZ. | Validar criterio normativo y conservar las restricciones justificadas. | Pendiente de decisión normativa |
 | **ARQ-03** | Tarifa `07`, `AMB-03` | FZ rechaza el caso 10; no existe total documental que comparar. | Mantener trazabilidad del bloqueo hasta obtener criterio normativo. | Pendiente de criterio |
-| **ARQ-04** | Descuentos múltiples/cascada | Caso 14 no ejecutado con resultado comparable; datos del ejemplo inconsistentes. | Corregir entrada y planificar prueba posterior si entra en alcance. | No evaluado |
+| **ARQ-04** | Descuentos múltiples/cascada | Caso 14 sin resultado comparable porque OutSystems (sistema actual en producción) no tiene esa funcionalidad implementada. Los datos del ejemplo también son inconsistentes. | Corregir entrada y planificar prueba posterior cuando OutSystems tenga la funcionalidad o se defina el escenario de referencia. | No evaluado |
 | **ARQ-05** | Antecedente histórico exclusivo de OutSystems: «impuesto fantasma» | Se registró como contexto de OS. **No es hallazgo, defecto, riesgo de compatibilidad ni trabajo pendiente de FZ** en esta validación documental. | Sin acción requerida para la calculadora FZ; cualquier revisión de ese mecanismo corresponde por separado al equipo responsable de OutSystems. | Informativo — fuera del alcance de FZ |
 | **ARQ-06** | Cobertura y trazabilidad | La evidencia registra los resultados comentados, pero no incluye exportación OS campo por campo ni ID de versión de ambos sistemas. | En rondas posteriores capturar entradas completas y totales documentales de ambos motores. | Mejora de evidencia, **no defecto de los casos 15–16** |
 
