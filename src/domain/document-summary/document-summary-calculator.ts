@@ -423,7 +423,11 @@ export function calcularResumenDocumental(input: DocumentSummaryInput): Document
   );
 
   const reglasAplicadas = [
-    categorias !== undefined ? 'R-RES-05-5B' : 'R-RES-05-PARCIAL-5A',
+    categorias !== undefined
+      ? categorias.totalExonerado !== undefined
+        ? 'R-RES-05-5C'
+        : 'R-RES-05-5B'
+      : 'R-RES-05-PARCIAL-5A',
     'R-RES-06',
     'R-RES-07',
     'R-RES-08',

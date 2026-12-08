@@ -29,14 +29,45 @@ function materializar(acum: FiscalDecimalInstance): DecimalMoney {
 const IVA_CODES: ReadonlySet<string> = new Set(['01', '07', '08']);
 
 /**
- * Detecta si alguna línea calculada tiene exoneración en alguno de sus impuestos.
- * Cuando hay líneas exoneradas, la agregación categorizada no puede producir
- * TotalVenta correcto sin TotalExonerado (AMB-5C-01).
+ * Detecta si alguna línea calculada tiene exoneración en alguno de sus impuestos IVA.
  */
-function hayLineasExoneradas(lineasCalculadas: readonly LineCalculationResult[]): boolean {
-  return lineasCalculadas.some((linea) =>
-    linea.impuestos.some((imp) => imp.montoExoneracion !== undefined),
+/**
+ * Detecta si una categoría específica (SERVICIO o MERCANCIA) tiene simultáneamente:
+ * - Líneas con IVA y exoneración (EXONERADAS), Y
+ * - Líneas con IVA gravadas sin exoneración (GRAVADAS)
+ *
+ * Cuando esto ocurre, el denominador del cociente de exoneración es ambiguo
+ * (AMB-5C-01: no se puede determinar si incluye solo líneas exoneradas o todas
+ * las líneas con IVA de la categoría). REQ-MS-7413 no resolvió esta sub-ambigüedad.
+ *
+ * Fundamento: análisis 5C-D1 aprobado — bloqueo selectivo por categoría.
+ */
+function categoriaEsAmbigua(
+  lineasCalculadas: readonly LineCalculationResult[],
+  clasificacion: 'SERVICIO' | 'MERCANCIA',
+  mapaCABYS: ReadonlyMap<number, string>,
+): boolean {
+  const lineasCategoria = lineasCalculadas.filter((l) => {
+    const cabys = mapaCABYS.get(l.numeroLinea);
+    return cabys !== undefined && clasificarCABYS(cabys) === clasificacion;
+  });
+
+  const tieneExoneradas = lineasCategoria.some((l) =>
+    l.impuestos.some((imp) => IVA_CODES.has(imp.codigo) && imp.montoExoneracion !== undefined),
   );
+  if (!tieneExoneradas) return false;
+
+  const tieneGravadasSinExo = lineasCategoria.some((l) =>
+    l.impuestos.some(
+      (imp) =>
+        IVA_CODES.has(imp.codigo) &&
+        imp.montoExoneracion === undefined &&
+        imp.codigoTarifaIVA !== '10' &&
+        imp.codigoTarifaIVA !== '01' &&
+        imp.codigoTarifaIVA !== '11',
+    ),
+  );
+  return tieneGravadasSinExo;
 }
 
 /**
@@ -218,9 +249,10 @@ function clasificarTributariamente(linea: LineCalculationResult): ClasificacionT
  * TotalExento  = TotalServExentos + TotalMercanciasExentas (pág. 52).
  * TotalNoSujeto = TotalServNoSujeto + TotalMercNoSujeta (pág. 52).
  *
- * TotalServExonerado / TotalMercExonerada / TotalExonerado:
- *   PENDIENTE (AMB-5C-01) — fórmula con división de escala no definida.
- *   No se calculan en 5B.
+ * TotalServExonerado / TotalMercExonerada / TotalExonerado (5C — implementado parcialmente):
+ *   Habilitado cuando la categoría tiene solo líneas exoneradas (sin gravadas sin exoneración).
+ *   Bloqueado (AMB-5C-01) cuando la categoría es mixta (exoneradas + gravadas sin exoneración).
+ *   Fundamento: Anexo 1 v4.4, págs. 50–52; REQ-MS-7413 (7 dic 2026).
  *
  * @throws DomainError si lineasConCABYS es inconsistente con lineasCalculadas.
  */
@@ -234,29 +266,35 @@ export function calcularTotalesCategorias(
     return Object.freeze({});
   }
 
-  // Bloqueo AMB-5C-01: si hay líneas exoneradas, TotalVenta requiere TotalExonerado
-  // (fórmula oficial pág. 52–53). Sin TotalExonerado implementado, la agregación
-  // categorizada produciría TotalVenta incorrecto y rompería la invariante
-  // TotalVentaNeta = TotalVenta − TotalDescuentos.
-  if (hayLineasExoneradas(lineasCalculadas)) {
+  const mapaCABYS = construirMapaCABYS(lineasConCABYS, lineasCalculadas);
+
+  // Bloqueo selectivo AMB-5C-01: solo cuando una categoría tiene simultáneamente
+  // líneas exoneradas y líneas gravadas sin exoneración (denominador ambiguo).
+  // Fundamento: 5C-D1 aprobado — REQ-MS-7413 confirmó separación por categoría
+  // pero no resolvió si el denominador incluye solo líneas exoneradas o todas
+  // las líneas con IVA de la categoría.
+  const svcAmbigua = categoriaEsAmbigua(lineasCalculadas, 'SERVICIO', mapaCABYS);
+  const merAmbigua = categoriaEsAmbigua(lineasCalculadas, 'MERCANCIA', mapaCABYS);
+  if (svcAmbigua || merAmbigua) {
     throw new NormativePendingValidationError(
-      'La agregación categorizada (5B) no puede calcularse cuando hay líneas con exoneración. ' +
-        'TotalVenta requiere TotalExonerado (fórmula oficial pág. 52–53), cuya fórmula con ' +
-        'división de escala no está definida en el Anexo 1 v4.4 (AMB-5C-01). ' +
+      'La agregación categorizada (5C) no puede calcularse cuando una categoría contiene ' +
+        'simultáneamente líneas con exoneración y líneas gravadas sin exoneración. ' +
+        'El denominador del porcentaje de exoneración es ambiguo en ese caso (AMB-5C-01). ' +
         'Omita lineasConCABYS para obtener TotalVenta mediante la fórmula 5A (Σ MontoTotal).',
       [
         {
           campo: 'lineasConCABYS',
-          regla: 'R-5B-EXONERADO-BLOQUEADO',
+          regla: 'R-5C-DENOMINADOR-AMBIGUO',
           descripcion:
-            'Líneas con exoneración detectadas. TotalExonerado pendiente de implementación (AMB-5C-01).',
+            'Categoría con líneas exoneradas y gravadas sin exoneración: denominador del cociente ambiguo (AMB-5C-01).',
           estadoNormativo: 'PENDIENTE',
           referenciaNormativa: {
             document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
-            pages: [50, 51, 52, 53],
+            pages: [50, 51, 52],
             sectionOrNote:
-              'TotalVenta = TotalGravado + TotalExento + TotalExonerado + TotalNoSujeto (pág. 52–53). ' +
-              'TotalServExonerado/TotalMercExonerada: fórmula con división de escala no definida.',
+              'Págs. 50–52 — Porcentaje de exoneración: (Suma de los montos exonerados / Suma de los montos de impuesto). ' +
+              'REQ-MS-7413 confirmó separación por categoría pero no definió si el denominador incluye ' +
+              'solo líneas exoneradas o todas las líneas con IVA de la categoría.',
             status: 'PENDIENTE',
             ambiguityId: 'AMB-5C-01',
           },
@@ -332,8 +370,6 @@ export function calcularTotalesCategorias(
     );
   }
 
-  const mapaCABYS = construirMapaCABYS(lineasConCABYS, lineasCalculadas);
-
   // Acumuladores por clasificación y tipo (servicio/mercancía)
   let servGravados: FiscalDecimalInstance = new FiscalDecimal(0);
   let servExentos: FiscalDecimalInstance = new FiscalDecimal(0);
@@ -341,6 +377,13 @@ export function calcularTotalesCategorias(
   let mercGravadas: FiscalDecimalInstance = new FiscalDecimal(0);
   let mercExentas: FiscalDecimalInstance = new FiscalDecimal(0);
   let mercNoSujeta: FiscalDecimalInstance = new FiscalDecimal(0);
+  // Acumuladores 5C: base (MontoTotal), numerador (MontoExo IVA), denominador (MontoIVA)
+  let servExoBase: FiscalDecimalInstance = new FiscalDecimal(0);
+  let servExoNum: FiscalDecimalInstance = new FiscalDecimal(0);
+  let servExoDen: FiscalDecimalInstance = new FiscalDecimal(0);
+  let mercExoBase: FiscalDecimalInstance = new FiscalDecimal(0);
+  let mercExoNum: FiscalDecimalInstance = new FiscalDecimal(0);
+  let mercExoDen: FiscalDecimalInstance = new FiscalDecimal(0);
 
   let hayServGravados = false;
   let hayServExentos = false;
@@ -348,6 +391,8 @@ export function calcularTotalesCategorias(
   let hayMercGravadas = false;
   let hayMercExentas = false;
   let hayMercNoSujeta = false;
+  let hayServExonerado = false;
+  let hayMercExonerada = false;
 
   for (const linea of lineasCalculadas) {
     const cabys = mapaCABYS.get(linea.numeroLinea);
@@ -367,8 +412,21 @@ export function calcularTotalesCategorias(
       } else if (tributaria === 'NO_SUJETA') {
         servNoSujeto = servNoSujeto.plus(monto);
         hayServNoSujeto = true;
+      } else if (tributaria === 'EXONERADA') {
+        // 5C: acumular base (MontoTotal), numerador y denominador del cociente.
+        // Solo impuestos IVA (01, 07) participan en el cociente (R-EXO-01/R-EXO-02).
+        // Fundamento: Anexo 1 v4.4, pág. 51 — "monto total del servicio" como base;
+        // "Suma de los montos exonerados / Suma de los montos de impuesto" como cociente.
+        servExoBase = servExoBase.plus(monto);
+        for (const imp of linea.impuestos) {
+          if (!IVA_CODES.has(imp.codigo)) continue;
+          servExoDen = servExoDen.plus(imp.monto.toRawDecimal());
+          if (imp.montoExoneracion !== undefined) {
+            servExoNum = servExoNum.plus(imp.montoExoneracion.toRawDecimal());
+          }
+        }
+        hayServExonerado = true;
       }
-      // EXONERADA y SIN_IVA: no acumulan en 5B (exonerada pendiente AMB-5C-01)
     } else {
       // MERCANCIA
       if (tributaria === 'GRAVADA') {
@@ -380,23 +438,27 @@ export function calcularTotalesCategorias(
       } else if (tributaria === 'NO_SUJETA') {
         mercNoSujeta = mercNoSujeta.plus(monto);
         hayMercNoSujeta = true;
+      } else if (tributaria === 'EXONERADA') {
+        // 5C: análogo a servicios.
+        // Fundamento: Anexo 1 v4.4, pág. 52 — "monto total de la venta de mercancías".
+        mercExoBase = mercExoBase.plus(monto);
+        for (const imp of linea.impuestos) {
+          if (!IVA_CODES.has(imp.codigo)) continue;
+          mercExoDen = mercExoDen.plus(imp.monto.toRawDecimal());
+          if (imp.montoExoneracion !== undefined) {
+            mercExoNum = mercExoNum.plus(imp.montoExoneracion.toRawDecimal());
+          }
+        }
+        hayMercExonerada = true;
       }
     }
   }
 
-  // Totales agregados (solo cuando hay valores)
-  const totalServGravados = hayServGravados ? materializar(servGravados) : undefined;
+  // Totales no exonerados
   const totalServExentos = hayServExentos ? materializar(servExentos) : undefined;
   const totalServNoSujeto = hayServNoSujeto ? materializar(servNoSujeto) : undefined;
-  const totalMercanciasGravadas = hayMercGravadas ? materializar(mercGravadas) : undefined;
   const totalMercanciasExentas = hayMercExentas ? materializar(mercExentas) : undefined;
   const totalMercNoSujeta = hayMercNoSujeta ? materializar(mercNoSujeta) : undefined;
-
-  // TotalGravado = TotalServGravados + TotalMercanciasGravadas (pág. 52)
-  let totalGravado: DecimalMoney | undefined;
-  if (hayServGravados || hayMercGravadas) {
-    totalGravado = materializar(servGravados.plus(mercGravadas));
-  }
 
   // TotalExento = TotalServExentos + TotalMercanciasExentas (pág. 52)
   let totalExento: DecimalMoney | undefined;
@@ -410,23 +472,67 @@ export function calcularTotalesCategorias(
     totalNoSujeto = materializar(servNoSujeto.plus(mercNoSujeta));
   }
 
-  // TotalServExonerado, TotalMercExonerada, TotalExonerado: PENDIENTE (AMB-5C-01)
-  // Siempre undefined en 5B independientemente del tipo de comprobante.
-  // En 5C se implementará la fórmula con el cociente de exoneración.
-  const totalServExonerado = undefined;
-  const totalMercExonerada = undefined;
-  const totalExonerado = undefined;
+  // 5C: TotalServExonerado y TotalMercExonerada
+  // Fórmula (Anexo 1 v4.4, págs. 50–52, confirmada por REQ-MS-7413):
+  //   pct = Σ MontoExoneracion(IVA) / Σ MontoIVA  (cociente sin redondeo intermedio)
+  //   TotalServExonerado = round5(pct × Σ MontoTotal(líneas SVC exoneradas))
+  //   TotalServGravados  = round5((1 − pct) × Σ MontoTotal(líneas SVC exoneradas))
+  //     [se suma al acumulador servGravados ya calculado]
+  // Decisión arquitectónica: cociente con precisión completa (FiscalDecimal 40 dígitos);
+  // redondeo ROUND_HALF_UP a 5 decimales solo al materializar cada campo monetario.
+  // Fundamento: REQ-MS-7413 resp. 2 — el cociente no es un campo del comprobante;
+  // "el redondeo a menos decimales correspondería a una política interna de cada negocio".
+  let totalServExonerado: DecimalMoney | undefined;
+  let totalMercExonerada: DecimalMoney | undefined;
+
+  if (hayServExonerado && !servExoDen.isZero()) {
+    const pctSvc = servExoNum.div(servExoDen);
+    const exoSvc = materializar(pctSvc.times(servExoBase));
+    const gravSvcExo = materializar(new FiscalDecimal(1).minus(pctSvc).times(servExoBase));
+    totalServExonerado = exoSvc;
+    // Sumar la porción gravada de las líneas exoneradas al acumulador de gravados
+    servGravados = servGravados.plus(gravSvcExo.toRawDecimal());
+    hayServGravados = true;
+  }
+
+  if (hayMercExonerada && !mercExoDen.isZero()) {
+    const pctMer = mercExoNum.div(mercExoDen);
+    const exoMer = materializar(pctMer.times(mercExoBase));
+    const gravMerExo = materializar(new FiscalDecimal(1).minus(pctMer).times(mercExoBase));
+    totalMercExonerada = exoMer;
+    mercGravadas = mercGravadas.plus(gravMerExo.toRawDecimal());
+    hayMercGravadas = true;
+  }
+
+  // Recalcular TotalServGravados y TotalMercanciasGravadas con la porción gravada de exoneradas
+  const totalServGravadosFinal = hayServGravados ? materializar(servGravados) : undefined;
+  const totalMercanciasGravadasFinal = hayMercGravadas ? materializar(mercGravadas) : undefined;
+
+  // TotalExonerado = TotalServExonerado + TotalMercExonerada (pág. 52)
+  let totalExonerado: DecimalMoney | undefined;
+  if (totalServExonerado !== undefined || totalMercExonerada !== undefined) {
+    let acumExo: FiscalDecimalInstance = new FiscalDecimal(0);
+    if (totalServExonerado !== undefined) acumExo = acumExo.plus(totalServExonerado.toRawDecimal());
+    if (totalMercExonerada !== undefined) acumExo = acumExo.plus(totalMercExonerada.toRawDecimal());
+    totalExonerado = materializar(acumExo);
+  }
+
+  // TotalGravado final (incluye porción gravada de exoneradas)
+  let totalGravadoFinal: DecimalMoney | undefined;
+  if (hayServGravados || hayMercGravadas) {
+    totalGravadoFinal = materializar(servGravados.plus(mercGravadas));
+  }
 
   return Object.freeze({
-    totalServGravados,
+    totalServGravados: totalServGravadosFinal,
     totalServExentos,
     totalServExonerado,
     totalServNoSujeto,
-    totalMercanciasGravadas,
+    totalMercanciasGravadas: totalMercanciasGravadasFinal,
     totalMercanciasExentas,
     totalMercExonerada,
     totalMercNoSujeta,
-    totalGravado,
+    totalGravado: totalGravadoFinal,
     totalExento,
     totalExonerado,
     totalNoSujeto,
@@ -454,7 +560,10 @@ export function calcularTotalVentaDesdeCategorias(categorias: TotalesCategorias)
   if (categorias.totalExento !== undefined) {
     acum = acum.plus(categorias.totalExento.toRawDecimal());
   }
-  // totalExonerado: pendiente AMB-5C-01 — no se suma en 5B
+  // totalExonerado: implementado en 5C — se suma cuando está presente
+  if (categorias.totalExonerado !== undefined) {
+    acum = acum.plus(categorias.totalExonerado.toRawDecimal());
+  }
   if (categorias.totalNoSujeto !== undefined) {
     acum = acum.plus(categorias.totalNoSujeto.toRawDecimal());
   }

@@ -545,13 +545,19 @@ describe('Suite 10 — Documento mixto con descuento', () => {
 
 // ---------------------------------------------------------------------------
 // Suite 11 — Exoneración bloqueada: rechazo explícito de agregación categorizada
-// (AMB-5C-01: TotalVenta requiere TotalExonerado, fórmula con división no definida)
-// Comportamiento esperado:
-//   Cuando hay líneas con exoneración y se proveen CAByS, la calculadora
-//   debe rechazar la solicitud con NormativePendingValidationError (AMB-5C-01).
-//   No debe devolver categorías parciales ni TotalVenta incorrecto.
+// Suite 11 — Exoneración con CAByS: ahora calcula correctamente (5C implementado parcialmente)
+// Una línea SVC exonerada sola (sin gravadas sin exoneración en la misma categoría)
+// ya no lanza AMB-5C-01. El bloqueo es selectivo: solo cuando la categoría es mixta.
+// Valores esperados:
+//   MontoTotal=100000, IVA 13% (13000), TarifaExonerada=5% (5000)
+//   pct = 5000/13000 = 0.384615384615...
+//   TotalServExonerado = round5(pct × 100000) = 38461.53846
+//   TotalServGravados  = round5((1-pct) × 100000) = 61538.46154
+//   TotalExonerado = 38461.53846
+//   TotalVenta = TotalServGravados + TotalServExonerado = 100000.00000
+//   TotalImpuesto = ImpuestoNeto = 13000 - 5000 = 8000.00000
 // ---------------------------------------------------------------------------
-describe('Suite 11 — Exoneración: rechazo explícito de agregación categorizada (AMB-5C-01)', () => {
+describe('Suite 11 — Exoneración con CAByS: cálculo 5C (una línea SVC exonerada)', () => {
   const lineas = [
     {
       numeroLinea: 1,
@@ -575,21 +581,34 @@ describe('Suite 11 — Exoneración: rechazo explícito de agregación categoriz
   ];
   const cabys: LineaConCABYS[] = [{ numeroLinea: 1, codigoCABYS: CABYS_SERVICIO }];
 
-  it('lanza NormativePendingValidationError cuando hay exoneración y se proveen CAByS (AMB-5C-01)', () => {
-    const calculadas = calcularLineas('FE', lineas);
-    expect(() => DocumentSummaryService.calcularResumen('FE', calculadas, cabys)).toThrow();
+  it('con CAByS: calcula TotalServExonerado = 38461.53846', () => {
+    const r = resumenConCABYS('FE', lineas, cabys);
+    expect(r.categorias?.totalServExonerado?.toFixedString()).toBe('38461.53846');
   });
 
-  it('el error contiene referencia a AMB-5C-01', () => {
-    const calculadas = calcularLineas('FE', lineas);
-    let error: unknown;
-    try {
-      DocumentSummaryService.calcularResumen('FE', calculadas, cabys);
-    } catch (e) {
-      error = e;
-    }
-    expect(error).toBeDefined();
-    expect((error as Error).message).toContain('AMB-5C-01');
+  it('con CAByS: calcula TotalServGravados = 61538.46154', () => {
+    const r = resumenConCABYS('FE', lineas, cabys);
+    expect(r.categorias?.totalServGravados?.toFixedString()).toBe('61538.46154');
+  });
+
+  it('con CAByS: TotalExonerado = 38461.53846', () => {
+    const r = resumenConCABYS('FE', lineas, cabys);
+    expect(r.categorias?.totalExonerado?.toFixedString()).toBe('38461.53846');
+  });
+
+  it('con CAByS: TotalVenta = 100000.00000 (TotalServGravados + TotalServExonerado)', () => {
+    const r = resumenConCABYS('FE', lineas, cabys);
+    expect(r.totalVenta.toFixedString()).toBe('100000.00000');
+  });
+
+  it('con CAByS: TotalImpuesto = 8000.00000 (ImpuestoNeto = 13000 - 5000)', () => {
+    const r = resumenConCABYS('FE', lineas, cabys);
+    expect(r.totalImpuesto?.toFixedString()).toBe('8000.00000');
+  });
+
+  it('con CAByS: reglasAplicadas incluye R-RES-05-5C', () => {
+    const r = resumenConCABYS('FE', lineas, cabys);
+    expect(r.reglasAplicadas).toContain('R-RES-05-5C');
   });
 
   it('sin CAByS (5A): línea exonerada produce TotalVenta correcto (Σ MontoTotal)', () => {
@@ -600,7 +619,6 @@ describe('Suite 11 — Exoneración: rechazo explícito de agregación categoriz
 
   it('sin CAByS (5A): TotalImpuesto = ImpuestoNeto con exoneración = 8000.00000', () => {
     const r = resumenSinCABYS('FE', lineas);
-    // ImpuestoNeto = 100000 * 0.13 - 100000 * 0.05 = 13000 - 5000 = 8000
     expect(r.totalImpuesto?.toFixedString()).toBe('8000.00000');
   });
 
@@ -1138,13 +1156,12 @@ describe('Suite 24 — Caso E: venta 100000, IVA 13000, exoneración 8000', () =
     },
   ];
 
-  it('con CAByS: rechaza la agregación categorizada (AMB-5C-01)', () => {
-    const calculadas = calcularLineas('FE', lineas);
-    expect(() =>
-      DocumentSummaryService.calcularResumen('FE', calculadas, [
-        { numeroLinea: 1, codigoCABYS: CABYS_SERVICIO },
-      ]),
-    ).toThrow();
+  it('con CAByS: calcula TotalServExonerado (5C implementado)', () => {
+    // pct = 8000/13000 = 0.615384...
+    // TotalServExonerado = round5(0.615384... × 100000) = 61538.46154
+    const r = resumenConCABYS('FE', lineas, [{ numeroLinea: 1, codigoCABYS: CABYS_SERVICIO }]);
+    expect(r.categorias?.totalServExonerado?.toFixedString()).toBe('61538.46154');
+    expect(r.totalVenta.toFixedString()).toBe('100000.00000');
   });
 
   it('sin CAByS (5A): TotalVenta = 100000.00000', () => {
@@ -1181,10 +1198,17 @@ describe('Suite 24 — Caso E: venta 100000, IVA 13000, exoneración 8000', () =
 
 // ---------------------------------------------------------------------------
 // Suite 25 — Caso F: documento mixto con gravadas, exentas, no sujetas y exoneradas
-// Con CAByS: rechaza (AMB-5C-01). Sin CAByS (5A): invariantes preservadas.
-// Líneas: gravada 100000 + exenta 50000 + no sujeta 30000 + exonerada 80000
-// TotalVenta 5A = 260000, TotalImpuesto = 13000+0+0+6400 = 19400
-// TotalComprobante = 260000 + 19400 = 279400
+// Con CAByS (5C): calcula correctamente — no hay categoría mixta (exonerada+gravada sin exo).
+//   Línea 1: SERVICIO gravada (100000)
+//   Línea 2: SERVICIO exenta (50000)
+//   Línea 3: MERCANCIA no sujeta (30000)
+//   Línea 4: MERCANCIA exonerada (80000, IVA=10400, exo=4000)
+//   pct_mer = 4000/10400 = 0.384615...
+//   TotalMercExonerada = round5(0.384615... × 80000) = 30769.23077
+//   TotalMercGravadas  = round5(0.615384... × 80000) = 49230.76923
+//   TotalServGravados = 100000, TotalServExentos = 50000, TotalMercNoSujeta = 30000
+//   TotalVenta = 100000 + 50000 + 30000 + 30769.23077 + 49230.76923 = 260000.00000
+// Sin CAByS (5A): TotalVenta = 260000, TotalImpuesto = 13000+0+0+6400 = 19400
 // ---------------------------------------------------------------------------
 describe('Suite 25 — Caso F: documento mixto con gravadas, exentas, no sujetas y exoneradas', () => {
   const lineas = [
@@ -1227,16 +1251,24 @@ describe('Suite 25 — Caso F: documento mixto con gravadas, exentas, no sujetas
     },
   ];
 
-  it('con CAByS: rechaza porque hay líneas exoneradas (AMB-5C-01)', () => {
-    const calculadas = calcularLineas('FE', lineas);
-    expect(() =>
-      DocumentSummaryService.calcularResumen('FE', calculadas, [
-        { numeroLinea: 1, codigoCABYS: CABYS_SERVICIO },
-        { numeroLinea: 2, codigoCABYS: CABYS_SERVICIO },
-        { numeroLinea: 3, codigoCABYS: CABYS_MERCANCIA },
-        { numeroLinea: 4, codigoCABYS: CABYS_MERCANCIA },
-      ]),
-    ).toThrow();
+  it('con CAByS (5C): calcula TotalMercExonerada = 30769.23077', () => {
+    const r = resumenConCABYS('FE', lineas, [
+      { numeroLinea: 1, codigoCABYS: CABYS_SERVICIO },
+      { numeroLinea: 2, codigoCABYS: CABYS_SERVICIO },
+      { numeroLinea: 3, codigoCABYS: CABYS_MERCANCIA },
+      { numeroLinea: 4, codigoCABYS: CABYS_MERCANCIA },
+    ]);
+    expect(r.categorias?.totalMercExonerada?.toFixedString()).toBe('30769.23077');
+  });
+
+  it('con CAByS (5C): TotalVenta = 260000.00000', () => {
+    const r = resumenConCABYS('FE', lineas, [
+      { numeroLinea: 1, codigoCABYS: CABYS_SERVICIO },
+      { numeroLinea: 2, codigoCABYS: CABYS_SERVICIO },
+      { numeroLinea: 3, codigoCABYS: CABYS_MERCANCIA },
+      { numeroLinea: 4, codigoCABYS: CABYS_MERCANCIA },
+    ]);
+    expect(r.totalVenta.toFixedString()).toBe('260000.00000');
   });
 
   it('sin CAByS (5A): TotalVenta = 260000.00000', () => {

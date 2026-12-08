@@ -62,7 +62,7 @@ Cuando se provee `lineasConCABYS`, se calculan adicionalmente los totales por ca
 | `totalExento` | TotalServExentos + TotalMercanciasExentas |
 | `totalNoSujeto` | TotalServNoSujeto + TotalMercNoSujeta |
 
-En la modalidad 5B, **solo para documentos sin líneas exoneradas**, se aplica `TotalVenta = TotalGravado + TotalExento + TotalNoSujeto`. Esta es la fórmula restringida al alcance implementado; la fórmula oficial completa del Anexo 1 también incluye `TotalExonerado`. Si hay líneas exoneradas y se solicita clasificación CAByS, la agregación se bloquea con `AMB-5C-01` hasta completar 5C.
+En la modalidad 5B/5C, `TotalVenta = TotalGravado + TotalExento + TotalExonerado + TotalNoSujeto` (fórmula oficial completa del Anexo 1, pág. 52–53). Cuando no hay líneas exoneradas, `TotalExonerado` es `undefined` y no se suma. Si hay líneas exoneradas y la categoría es ambigua (exoneradas + gravadas sin exoneración en la misma categoría), se bloquea con `AMB-5C-01`.
 
 ## Modalidad 5D — OtrosCargos
 
@@ -156,7 +156,7 @@ La calculadora nunca devuelve un `TotalVenta` incorrecto ni categorías parciale
 
 | Funcionalidad | Estado | Bloqueo |
 | :--- | :--- | :--- |
-| Categorías exoneradas (`TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`) | 🔒 Bloqueado | AMB-5C-01 |
+| Categorías exoneradas (`TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`) | ✅ Implementado parcialmente (5C) | AMB-5C-01 (selectivo): bloqueado solo cuando una categoría tiene líneas exoneradas y gravadas sin exoneración simultáneamente |
 | Líneas SIN_IVA con `lineasConCABYS` | 🔒 Bloqueado | AMB-SIN-IVA-01: sin categoría normativa para líneas sin IVA en 5B |
 | Múltiples IVA por línea con `lineasConCABYS` | 🔒 Bloqueado | AMB-MULTI-IVA-01: clasificación no determinista |
 | `TotalOtrosCargos` | ✅ Implementado (5D) | — |

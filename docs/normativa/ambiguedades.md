@@ -427,13 +427,31 @@ Para desbloquear AMB-5C-01 se requiere **una** de las siguientes:
 
 Un comprobante con una única categoría (solo servicios o solo mercancías) no discrimina entre las dos interpretaciones. Un comprobante con ambas categorías pero sin líneas de IVA en la categoría no exonerada tampoco discrimina.
 
+#### Respuesta oficial REQ-MS-7413 — 7 de diciembre de 2026
+
+**Expediente:** REQ-MS-7413, nivel 2 Comprobantes Electrónicos, Factura TI — Ministerio de Hacienda.
+**Consulta enviada:** 19 de noviembre de 2026. **Respuesta recibida:** 7 de diciembre de 2026.
+**SHA-256 del PDF:** `6fae31bce3e82f17d9d9875f3a3115abb576d2c05d5b3430ca8fa21e812ae611`
+
+**Pregunta 1 — Nivel de agregación:** Hacienda: *«se especifican los campos para totalizar por separado, las operaciones de servicios y las mercancías [...] en el campo `TotalServExonerado` se aplicará la fórmula definida en este campo, a partir de los datos de las líneas con esas características.»*
+
+**Pregunta 2 — Precisión del cociente:** Hacienda: *«el redondeo a menos decimales correspondería a una política interna de cada negocio.»*
+
+**Conclusiones respaldadas:** separación por categoría CONFIRMADA; cociente sin escala normativa obligatoria — decisión interna: precisión completa (FiscalDecimal 40 dígitos), redondeo ROUND_HALF_UP solo al resultado monetario final.
+
+**Sub-ambigüedad pendiente:** REQ-MS-7413 no especificó si el denominador incluye solo las líneas exoneradas de la categoría o todas las líneas con IVA de la categoría. El ejemplo planteado tenía una sola línea de servicio exonerada, por lo que ambas interpretaciones producen el mismo resultado en ese ejemplo.
+
+#### Implementación parcial 5C-I1 (completada)
+
+Subconjunto habilitado (bloqueo selectivo en `categoriaEsAmbigua()`):
+- Categoría con **solo líneas exoneradas** (sin gravadas sin exoneración en la misma categoría): **IMPLEMENTADO**.
+- Categoría con líneas exoneradas **y** gravadas sin exoneración: **BLOQUEADO** (denominador ambiguo).
+
+Decisiones arquitectónicas internas aprobadas: (1) cociente agregado `pct = Σ MontoExo / Σ MontoIVA`; (2) solo IVA en el cociente (específicos excluidos por R-EXO-02); (3) redondeo independiente de cada campo (fórmulas literales del Anexo); (4) base = `Σ MontoTotal` (no `SubTotal`).
+
 #### Comportamiento del sistema
 
-Cuando se provee `lineasConCABYS` y hay líneas con exoneración, `calcularTotalesCategorias` lanza `NormativePendingValidationError` con `ambiguityId: 'AMB-5C-01'`. La modalidad 5A (sin `lineasConCABYS`) permanece disponible y calcula `TotalVenta = Σ MontoTotal` correctamente incluso con líneas exoneradas.
-
----
-
-### `R-ASU-01` — `IVACobradoFabrica = "01"`: Propagación de `esAsumidoPorEmisor` en el Pipeline
+Cuando se provee `lineasConCABYS` y alguna categoría tiene simultáneamente líneas exoneradas y líneas gravadas sin exoneración, `calcularTotalesCategorias` lanza `NormativePendingValidationError` con `ambiguityId: 'AMB-5C-01'` (bloqueo selectivo). Cuando la categoría tiene solo líneas exoneradas, el cálculo procede correctamente. La modalidad 5A (sin `lineasConCABYS`) permanece disponible y calcula `TotalVenta = Σ MontoTotal` correctamente incluso con líneas exoneradas. — `IVACobradoFabrica = "01"`: Propagación de `esAsumidoPorEmisor` en el Pipeline
 
 - **Estado:** `VERIFICADA` — implementado en DT-03B. Bloqueo eliminado de `NormativeGuard`.
 - **Incremento afectado:** Fase 1.

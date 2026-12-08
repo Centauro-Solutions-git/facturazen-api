@@ -451,9 +451,10 @@ describe('Suite 13 — TotalIVADevuelto siempre undefined (AMB-5D-01)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Suite 14 — Conservación del bloqueo AMB-5C-01 con OtrosCargos
+// Suite 14 — 5C con OtrosCargos: calcula correctamente
+// Una línea SVC exonerada sola con CAByS + cargos ya no lanza AMB-5C-01.
 // ---------------------------------------------------------------------------
-describe('Suite 14 — Bloqueo AMB-5C-01 preservado con OtrosCargos', () => {
+describe('Suite 14 — 5C con OtrosCargos: cálculo correcto', () => {
   const lineaConExoneracion = {
     numeroLinea: 1,
     cantidad: '1.000',
@@ -476,11 +477,13 @@ describe('Suite 14 — Bloqueo AMB-5C-01 preservado con OtrosCargos', () => {
   const cabys = [{ numeroLinea: 1, codigoCABYS: '9000000000000' }];
   const cargo = { tipoDocumentoOC: '01', detalle: 'Cargo parafiscal', montoCargo: '1000.00000' };
 
-  it('lanza NormativePendingValidationError (AMB-5C-01) con CAByS + exoneración + cargos', () => {
+  it('5C con CAByS + exoneración + cargos: calcula TotalServExonerado', () => {
+    // pct = 5000/13000 = 0.384615...
+    // TotalServExonerado = round5(0.384615... × 100000) = 38461.53846
     const calculadas = calcularLineas('FE', [lineaConExoneracion]);
-    expect(() =>
-      DocumentSummaryService.calcularResumen('FE', calculadas, cabys, [cargo] as never),
-    ).toThrow();
+    const r = DocumentSummaryService.calcularResumen('FE', calculadas, cabys, [cargo] as never);
+    expect(r.categorias?.totalServExonerado?.toFixedString()).toBe('38461.53846');
+    expect(r.totalOtrosCargos?.toFixedString()).toBe('1000.00000');
   });
 
   it('5A con exoneración y cargos funciona (sin CAByS)', () => {

@@ -32,7 +32,7 @@ Cambios vs anterior: ninguno (verificado en análisis de Incremento 5C)
 | Incremento 4 | Fase 1 | ✅ Completado | Adaptador HTTP (`POST /v1/calculos/lineas`, `POST /v1/calculos/documento`, `GET /health`), handler AWS Lambda |
 | Incremento 5A | Fase 2 | ✅ Completado | Totales documentales básicos: TotalVenta, TotalDescuentos, TotalVentaNeta, TotalDesgloseImpuesto, TotalImpuesto, TotalImpAsumEmisorFabrica, TotalComprobante |
 | Incremento 5B | Fase 2 | ✅ Completado | Clasificación CAByS, totales por categoría, bloqueo AMB-5C-01 con exoneradas |
-| Incremento 5C | Fase 2 | 🔒 Bloqueado | Categorías exoneradas — requiere confirmación de fórmula (AMB-5C-01) |
+| Incremento 5C | Fase 2 | ✅ Completado (parcial) | Categorías exoneradas — bloqueo selectivo AMB-5C-01; subconjunto sin categoría mixta implementado |
 | Incremento 5D | Fase 2 | ✅ Completado (parcial) | OtrosCargos y TotalOtrosCargos — TotalIVADevuelto bloqueado (AMB-5D-01) |
 | QA-API-01 | Fase 1+2 | ✅ Completado | Correcciones de integridad: FZ-AUD-01 (asociación exoneraciones), FZ-AUD-02 (Decimal 7,2), FZ-AUD-03 (codigo obligatorio) |
 | QA-API-01 cierre | Fase 1 | ✅ Completado | Bloqueo preventivo AMB-08: regalía/bonificación + IVACobradoFabrica='01' rechazado con `422 NORMATIVE_RULE_PENDING_VALIDATION` |
@@ -92,7 +92,7 @@ Punto de entrada: `DocumentSummaryService.calcularResumen(tipoDocumento, lineasC
 
 | Capacidad | Incremento | Bloqueo |
 | :--- | :--- | :--- |
-| Categorías exoneradas (`TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`) | 5C | AMB-5C-01: dos ambigüedades materiales — nivel de agregación del porcentaje y escala del cociente intermedio (ver `normativa/ambiguedades.md`) |
+| Categorías exoneradas (`TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`) | 5C | AMB-5C-01 (parcial): implementado para categorías sin mezcla exoneradas+gravadas; bloqueado cuando una categoría tiene ambas |
 | `TotalIVADevuelto` | 5D | AMB-5D-01: requiere catálogo de CAByS de servicios médicos (no listado en el Anexo 1) y `montoPagadoTarjeta` como entrada |
 
 ---
@@ -129,12 +129,12 @@ Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
 
 | Métrica | Valor |
 | :--- | :--- |
-| Suites | 31 |
-| Pruebas | 930 / 930 (100% pass) |
-| Statements | 97.28% |
-| Branches | 93.93% |
-| Functions | 99.34% |
-| Lines | 98.24% |
+| Suites | 32 |
+| Pruebas | 990 / 990 (100% pass) |
+| Statements | 97.33% |
+| Branches | 93.80% |
+| Functions | 99.35% |
+| Lines | 98.34% |
 
 ---
 

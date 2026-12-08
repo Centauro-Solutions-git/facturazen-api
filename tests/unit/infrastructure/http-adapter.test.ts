@@ -377,10 +377,14 @@ describe('Errores de dominio y normativos', () => {
       ],
       lineasConCABYS: [{ numeroLinea: 1, codigoCABYS: '9000000000000' }],
     });
-    expect(res.statusCode).toBe(422);
+    // 5C implementado: una línea SVC exonerada sola ya calcula correctamente
+    // pct = (1000*0.05)/(1000*0.13) = 50/130 = 0.384615...
+    // TotalServExonerado = round5(0.384615... × 1000) = 384.61538
+    expect(res.statusCode).toBe(200);
     const body = res.body as Record<string, unknown>;
-    expect(body['error']).toBe('UNPROCESSABLE_REQUEST');
-    expect(body['ambiguityId']).toBe('AMB-5C-01');
+    const resumen = body['resumen'] as Record<string, unknown>;
+    const categorias = resumen['categorias'] as Record<string, unknown>;
+    expect(categorias['totalServExonerado']).toBe('384.61538');
     // Suprimir advertencia de variable no usada
   });
 
