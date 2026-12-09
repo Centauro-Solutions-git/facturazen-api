@@ -107,17 +107,7 @@ Resources:
         DetailedMetricsEnabled: true
       AccessLogSettings:
         DestinationArn: !GetAtt ApiAccessLogGroup.Arn
-        Format: >-
-          {"requestId":"$context.requestId",
-           "routeKey":"$context.routeKey",
-           "method":"$context.httpMethod",
-           "path":"$context.path",
-           "status":"$context.status",
-           "integrationStatus":"$context.integrationStatus",
-           "integrationLatency":"$context.integrationLatency",
-           "responseLatency":"$context.responseLatency",
-           "ip":"$context.identity.sourceIp",
-           "userAgent":"$context.identity.userAgent"}
+        Format: '{"requestId":"$context.requestId","routeKey":"$context.routeKey","method":"$context.httpMethod","path":"$context.path","status":"$context.status","integrationStatus":"$context.integrationStatus","integrationLatency":"$context.integrationLatency","responseLatency":"$context.responseLatency","ip":"$context.identity.sourceIp","userAgent":"$context.identity.userAgent"}'
       Tags:
         Enviroment: !FindInMap [EnvConfig, !Ref Environment, EnvTag]
         Product: Facturazen
