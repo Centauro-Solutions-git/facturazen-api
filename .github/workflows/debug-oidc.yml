@@ -1,0 +1,32 @@
+# .github/workflows/debug-oidc.yml
+# Workflow TEMPORAL para verificar el campo sub del token OIDC.
+# ELIMINAR después de obtener el sub real.
+name: Debug OIDC sub
+
+on:
+  workflow_dispatch:
+
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    environment: dev
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Decodificar sub del token OIDC
+        run: |
+          TOKEN=$(curl -sSf \
+            -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" \
+            | python3 -c "import sys,json; print(json.load(sys.stdin)['value'])")
+          echo "${TOKEN}" | cut -d. -f2 | \
+            python3 -c "
+          import sys, json, base64
+          p = sys.stdin.read().strip()
+          p += '=' * (4 - len(p) % 4)
+          payload = json.loads(base64.b64decode(p))
+          print('sub:', payload.get('sub'))
+          print('aud:', payload.get('aud'))
+          print('iss:', payload.get('iss'))
+          "
