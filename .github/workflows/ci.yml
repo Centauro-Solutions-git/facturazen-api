@@ -120,24 +120,23 @@ jobs:
         run: sam validate --lint
 
       - name: Verificar autorización PROD en template SAM
-        # Regresión A: autenticación controlada por parámetro EnableIamAuth.
-        # SAM transform no soporta !If en propiedades de AWS::Serverless::HttpApi.
-        # DEV: EnableIamAuth=false → DefaultAuthorizer omitido → rutas públicas.
-        # PROD: EnableIamAuth=true → DefaultAuthorizer: AWS_IAM → SigV4 requerido.
+        # Regresión A: dos recursos HttpApi separados por Condition.
+        # CalculadoraApiDev (Condition: IsDev): sin Auth, rutas públicas.
+        # CalculadoraApiProd (Condition: UseIamAuth): DefaultAuthorizer: AWS_IAM.
+        # SAM transform no soporta !If en propiedades de Auth del HttpApi.
         run: |
-          grep -q 'UseIamAuth' template.yaml || {
-            echo "[ERROR] Condición UseIamAuth no encontrada en template.yaml"
+          grep -q 'CalculadoraApiDev' template.yaml || {
+            echo "[ERROR] CalculadoraApiDev no encontrado"
             exit 1
           }
-          grep -q 'DefaultAuthorizer:' template.yaml || {
-            echo "[ERROR] DefaultAuthorizer no encontrado — PROD quedaría sin autenticación"
+          grep -q 'CalculadoraApiProd' template.yaml || {
+            echo "[ERROR] CalculadoraApiProd no encontrado"
             exit 1
           }
-          grep -q 'EnableIamAuthorizer:' template.yaml || {
-            echo "[ERROR] EnableIamAuthorizer no encontrado"
+          grep -q 'DefaultAuthorizer: AWS_IAM' template.yaml || {
+            echo "[ERROR] DefaultAuthorizer: AWS_IAM no encontrado — PROD quedaría sin autenticación"
             exit 1
           }
-          # Verificar que samconfig.toml tiene EnableIamAuth=false en DEV y =true en PROD
           grep -q 'EnableIamAuth=false' samconfig.toml || {
             echo "[ERROR] EnableIamAuth=false no encontrado en samconfig.toml (DEV)"
             exit 1
@@ -146,7 +145,7 @@ jobs:
             echo "[ERROR] EnableIamAuth=true no encontrado en samconfig.toml (PROD)"
             exit 1
           }
-          echo "[OK] Autorización: EnableIamAuth=false (DEV) y EnableIamAuth=true (PROD) en samconfig.toml"
+          echo "[OK] Autorización: CalculadoraApiDev (sin auth) y CalculadoraApiProd (AWS_IAM) con Condition"
 
       - name: Verificar rutas sin duplicación /v1 en template SAM
         # Regresión B: las rutas SAM NO deben incluir /v1.

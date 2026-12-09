@@ -46,6 +46,7 @@ Parameters:
 
 Conditions:
   UseIamAuth: !Equals [!Ref EnableIamAuth, 'true']
+  IsDev: !Equals [!Ref EnableIamAuth, 'false']
 
 # ─── Mappings ─────────────────────────────────────────────────────────────────
 
@@ -90,27 +91,54 @@ Resources:
   # HTTP API (payload v2.0) ya lo aporta mediante el stage. La ruta de la función
   # es POST /calculos/lineas; la URL pública resultante es /v1/calculos/lineas.
   #
-  # Autenticación controlada por el parámetro EnableIamAuth:
-  # - DEV: EnableIamAuth=false → sin Auth → rutas públicas.
-  # - PROD: EnableIamAuth=true → DefaultAuthorizer: AWS_IAM → SigV4 requerido.
+  # ── API Gateway HTTP API ─ DEV (sin autenticación) ───────────────────────
   #
-  # SAM transform no soporta !If en propiedades de AWS::Serverless::HttpApi.
-  # Se usa un parámetro explícito para que samconfig.toml controle la autenticación
-  # por ambiente sin condiciones en el template.
-  CalculadoraApi:
+  # Rutas públicas, sin autorizador. Solo se crea cuando UseIamAuth=false.
+  CalculadoraApiDev:
     Type: AWS::Serverless::HttpApi
+    Condition: IsDev
     Properties:
       StageName: v1
       Description: >
-        API Gateway HTTP API para facturazen-api.
-        Enruta POST /calculos/lineas y POST /calculos/documento
-        a sus Lambdas especializadas.
+        API Gateway HTTP API para facturazen-api (DEV, sin autenticación).
+        URL pública: /v1/calculos/lineas y /v1/calculos/documento.
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 100
+        ThrottlingRateLimit: 50
+        DetailedMetricsEnabled: true
+      AccessLogSettings:
+        DestinationArn: !GetAtt ApiAccessLogGroup.Arn
+        Format: >-
+          {"requestId":"$context.requestId",
+           "routeKey":"$context.routeKey",
+           "method":"$context.httpMethod",
+           "path":"$context.path",
+           "status":"$context.status",
+           "integrationStatus":"$context.integrationStatus",
+           "integrationLatency":"$context.integrationLatency",
+           "responseLatency":"$context.responseLatency",
+           "ip":"$context.identity.sourceIp",
+           "userAgent":"$context.identity.userAgent"}
+      Tags:
+        Enviroment: !FindInMap [EnvConfig, !Ref Environment, EnvTag]
+        Product: Facturazen
+        Project: Facturazen 3.0
+        Service: APIGateway
+
+  # ── API Gateway HTTP API ─ PROD (AWS_IAM) ────────────────────────────
+  #
+  # DefaultAuthorizer: AWS_IAM → SigV4 requerido. Solo se crea cuando UseIamAuth=true.
+  CalculadoraApiProd:
+    Type: AWS::Serverless::HttpApi
+    Condition: UseIamAuth
+    Properties:
+      StageName: v1
+      Description: >
+        API Gateway HTTP API para facturazen-api (PROD, AWS_IAM).
         URL pública: /v1/calculos/lineas y /v1/calculos/documento.
       Auth:
-        EnableIamAuthorizer: !If [UseIamAuth, true, false]
-        DefaultAuthorizer: !If [UseIamAuth, AWS_IAM, !Ref AWS::NoValue]
-      # Throttling: 100 req/s burst, 50 req/s steady-state por defecto.
-      # Ajustar según consumo real en producción.
+        EnableIamAuthorizer: true
+        DefaultAuthorizer: AWS_IAM
       DefaultRouteSettings:
         ThrottlingBurstLimit: 100
         ThrottlingRateLimit: 50
@@ -158,7 +186,7 @@ Resources:
         CalcularLineas:
           Type: HttpApi
           Properties:
-            ApiId: !Ref CalculadoraApi
+            ApiId: !If [UseIamAuth, !Ref CalculadoraApiProd, !Ref CalculadoraApiDev]
             Method: POST
             Path: /calculos/lineas
 
@@ -184,7 +212,7 @@ Resources:
         CalcularDocumento:
           Type: HttpApi
           Properties:
-            ApiId: !Ref CalculadoraApi
+            ApiId: !If [UseIamAuth, !Ref CalculadoraApiProd, !Ref CalculadoraApiDev]
             Method: POST
             Path: /calculos/documento
 
@@ -308,9 +336,11 @@ Outputs:
       Rutas completas: /v1/calculos/lineas y /v1/calculos/documento.
       DEV: sin autenticación. PROD: requiere SigV4 (AWS_IAM, service=execute-api).
       Nota: ApiUrl ya incluye /v1/ — los smoke tests NO deben concatenar v1 nuevamente.
-    # !Ref CalculadoraApi retorna el ApiId.
+    # !If selecciona CalculadoraApiProd o CalculadoraApiDev según UseIamAuth.
     # AWS::Serverless::HttpApi no expone atributo .Stage — se usa el nombre literal "v1".
-    Value: !Sub 'https://${CalculadoraApi}.execute-api.${AWS::Region}.amazonaws.com/v1/'
+    Value: !Sub
+      - 'https://${ApiId}.execute-api.${AWS::Region}.amazonaws.com/v1/'
+      - ApiId: !If [UseIamAuth, !Ref CalculadoraApiProd, !Ref CalculadoraApiDev]
     Export:
       Name: !Sub facturazen-api-${Environment}-ApiUrl
 
