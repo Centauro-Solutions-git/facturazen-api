@@ -8,3 +8,6 @@ coverage/
 .DS_Store/
 skills/
 prompts/
+
+# SAM CLI build artifacts
+.aws-sam/
