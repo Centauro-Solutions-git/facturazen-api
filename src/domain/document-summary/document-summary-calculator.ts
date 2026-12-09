@@ -1,7 +1,7 @@
 import type { DocumentType } from '../catalogs/document-types.js';
 import type { IvaTariffCode } from '../catalogs/iva-tariffs.js';
 import type { TaxCode } from '../catalogs/tax-codes.js';
-import { DomainError } from '../errors/domain.error.js';
+import { DomainError, NormativePendingValidationError } from '../errors/domain.error.js';
 import type { LineCalculationResult } from '../pipeline/line-calculation.types.js';
 import { DecimalMoney } from '../value-objects/decimal-values.js';
 import {
@@ -178,8 +178,8 @@ function validarEntrada(input: DocumentSummaryInput): void {
 /**
  * R-RES-05: TotalVenta.
  *
- * - Con CAByS (5B): TotalGravado + TotalExento + TotalNoSujeto (fórmula oficial, VERIFICADA).
- *   Cuando 5C esté implementado se sumará TotalExonerado.
+ * - Con CAByS (5B/5C): TotalGravado + TotalExento + TotalExonerado + TotalNoSujeto
+ *   (fórmula oficial, VERIFICADA). TotalExonerado se suma cuando está presente (5C).
  * - Sin CAByS (5A): Σ MontoTotal para FE/FEE/FEC/TE/NC/ND (INFERIDA, aprobada).
  * - REP: Σ MontoTotalLinea (excepción explícita, pág. 52–53, VERIFICADA).
  */
@@ -234,11 +234,18 @@ function calcularTotalDescuentos(
  * R-RES-07: TotalVentaNeta = TotalVenta − TotalDescuentos.
  * En REP: TotalVentaNeta = TotalVenta (no hay descuentos, Condición 4).
  * Fundamento: Anexo 1 v4.4, pág. 53.
+ *
+ * Implementación: se calcula como Σ SubTotal (equivalente a TotalVenta − TotalDescuentos
+ * en 5A y 5B, donde TotalVenta = Σ MontoTotal). En 5C, cuando el redondeo independiente
+ * de las categorías exoneradas produce TotalVenta > Σ MontoTotal, la identidad normativa
+ * TotalVentaNeta = TotalVenta − TotalDescuentos no se satisface. En ese caso se lanza
+ * NormativePendingValidationError (R-5C-TVENTA-NETA-INCONSISTENTE) antes de retornar.
  */
 function calcularTotalVentaNeta(
   lineas: readonly LineCalculationResult[],
   tipoDocumento: DocumentType,
   totalVenta: DecimalMoney,
+  totalDescuentos: DecimalMoney | undefined,
 ): DecimalMoney {
   if (tipoDocumento === 'REP') return totalVenta;
 
@@ -246,7 +253,57 @@ function calcularTotalVentaNeta(
   for (const linea of lineas) {
     acum = acum.plus(linea.subTotal.toRawDecimal());
   }
-  return materializarTotal(acum);
+  const totalVentaNeta = materializarTotal(acum);
+
+  // R-5C-TVENTA-NETA-INCONSISTENTE: verificar identidad normativa
+  // TotalVentaNeta = TotalVenta − TotalDescuentos (Anexo 1 v4.4, pág. 53).
+  // En 5A y 5B esta identidad se cumple exactamente porque TotalVenta = Σ MontoTotal.
+  // En 5C, el redondeo independiente de los campos de categorías exoneradas puede
+  // producir TotalVenta > Σ MontoTotal, violando la identidad normativa.
+  // Detección exacta con Decimal (sin tolerancias): si TotalVenta − TotalDescuentos ≠ Σ SubTotal,
+  // el ResumenFactura sería normativamente inconsistente.
+  // Fundamento: Anexo 1 v4.4, pág. 53 — «Se obtiene de la resta de los campos
+  // 'total venta' menos 'total descuento'.»
+  const totalDescuentosRaw =
+    totalDescuentos !== undefined ? totalDescuentos.toRawDecimal() : new FiscalDecimal(0);
+  const totalVentaNetaNormativa = materializarTotal(
+    totalVenta.toRawDecimal().minus(totalDescuentosRaw),
+  );
+  if (!totalVentaNetaNormativa.toRawDecimal().equals(totalVentaNeta.toRawDecimal())) {
+    throw new NormativePendingValidationError(
+      'El ResumenFactura no puede materializarse porque la identidad normativa ' +
+        'TotalVentaNeta = TotalVenta − TotalDescuentos (Anexo 1 v4.4, pág. 53) ' +
+        'no se satisface. Esto ocurre en la modalidad 5C cuando el redondeo independiente ' +
+        'de los campos de categorías exoneradas (TotalServExonerado, TotalServGravados, ' +
+        'TotalMercExonerada, TotalMercGravadas) produce TotalVenta > Σ MontoTotal. ' +
+        'Omita lineasConCABYS para obtener un ResumenFactura normativamente consistente ' +
+        'mediante la modalidad 5A (TotalVenta = Σ MontoTotal, TotalVentaNeta = Σ SubTotal).',
+      [
+        {
+          campo: 'totalVentaNeta',
+          regla: 'R-5C-TVENTA-NETA-INCONSISTENTE',
+          descripcion:
+            'TotalVenta − TotalDescuentos ≠ Σ SubTotal en modalidad 5C. ' +
+            'El redondeo independiente de categorías exoneradas produce TotalVenta > Σ MontoTotal, ' +
+            'violando la identidad normativa del Anexo 1 v4.4, pág. 53 (AMB-5C-01).',
+          estadoNormativo: 'PENDIENTE',
+          referenciaNormativa: {
+            document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
+            pages: [53],
+            sectionOrNote:
+              'Pág. 53 — TotalVentaNeta: «Se obtiene de la resta de los campos ' +
+              "'total venta' menos 'total descuento'.» " +
+              'La identidad no se satisface cuando el redondeo de categorías exoneradas ' +
+              'produce TotalVenta > Σ MontoTotal.',
+            status: 'PENDIENTE',
+            ambiguityId: 'AMB-5C-01',
+          },
+        },
+      ],
+    );
+  }
+
+  return totalVentaNeta;
 }
 
 /**
@@ -406,7 +463,12 @@ export function calcularResumenDocumental(input: DocumentSummaryInput): Document
 
   const totalVenta = calcularTotalVenta(lineasCalculadas, tipoDocumento, categorias);
   const totalDescuentos = calcularTotalDescuentos(lineasCalculadas, tipoDocumento);
-  const totalVentaNeta = calcularTotalVentaNeta(lineasCalculadas, tipoDocumento, totalVenta);
+  const totalVentaNeta = calcularTotalVentaNeta(
+    lineasCalculadas,
+    tipoDocumento,
+    totalVenta,
+    totalDescuentos,
+  );
   const totalDesgloseImpuesto = calcularTotalDesgloseImpuesto(lineasCalculadas);
   const totalImpuesto = calcularTotalImpuesto(lineasCalculadas, tipoDocumento);
   const totalImpAsumEmisorFabrica = calcularTotalImpAsumEmisorFabrica(
@@ -423,7 +485,11 @@ export function calcularResumenDocumental(input: DocumentSummaryInput): Document
   );
 
   const reglasAplicadas = [
-    categorias !== undefined ? 'R-RES-05-5B' : 'R-RES-05-PARCIAL-5A',
+    categorias !== undefined
+      ? categorias.totalExonerado !== undefined
+        ? 'R-RES-05-5C'
+        : 'R-RES-05-5B'
+      : 'R-RES-05-PARCIAL-5A',
     'R-RES-06',
     'R-RES-07',
     'R-RES-08',

@@ -296,9 +296,9 @@ La combinación `Codigo="07"` + `Codigo="01"` en la misma línea está verificad
 2. Decisión de negocio/arquitectura sobre si la combinación `07`+`01` es válida en Fase 1 antes de implementar cualquier restricción en `NormativeGuard`.
 
 ---
- — Fórmula de Categorías Exoneradas: Nivel de Agregación y Escala del Cociente Intermedio
+### `AMB-5C-01` — Fórmula de Categorías Exoneradas: Nivel de Agregación y Escala del Cociente Intermedio
 
-- **Estado:** `PENDIENTE` — bloqueado para producción.
+- **Estado:** `PENDIENTE` — **PARCIALMENTE RESUELTA** (ver REQ-MS-7413 y bloqueos QA-5C-01/QA-5C-03).
 - **Incremento afectado:** 5C.
 
 #### Texto literal del Anexo 1 v4.4
@@ -330,6 +330,8 @@ TotalMercGravadas   = (1 − pct_exo_mer) × Σ MontoTotal(líneas mercancía)
 El multiplicando (`Σ MontoTotal de servicios` / `Σ MontoTotal de mercancías`) está explícitamente calificado por categoría en los cuatro campos. La ambigüedad recae únicamente en el sumando del cociente.
 
 #### Ambigüedad 1 — Nivel de agregación del porcentaje
+
+> **Análisis histórico (anterior a REQ-MS-7413, 7 dic 2026):** Las dos interpretaciones A y B se evaluaron antes de recibir la respuesta oficial. REQ-MS-7413 confirmó la Interpretación A (por categoría). El análisis numérico se conserva como evidencia del impacto de la ambigüedad.
 
 El texto dice *«Suma de los montos exonerados / Suma de los montos de impuesto»* sin especificar si la suma incluye solo las líneas de la categoría o todas las líneas del comprobante.
 
@@ -379,6 +381,8 @@ Es decir, cuando los cocientes efectivos de exoneración son iguales en ambas ca
 
 #### Ambigüedad 2 — Escala del cociente intermedio
 
+> **Análisis histórico (anterior a REQ-MS-7413):** La escala del cociente no estaba definida. REQ-MS-7413 confirmó que el redondeo del cociente es política interna. Decisión arquitectónica aprobada: precisión completa (FiscalDecimal 40 dígitos), redondeo ROUND_HALF_UP solo al resultado monetario final.
+
 El cociente `Σ MontoExonerado / Σ MontoImpuesto` es un valor intermedio de cálculo, no un campo del comprobante. La pág. 14 define la política de redondeo para campos numéricos del XML; no menciona valores intermedios. El Anexo 1 no especifica escala para este cociente.
 
 **Ejemplo verificado** (cociente 5000/13000, montoTotal=100000):
@@ -392,48 +396,105 @@ El cociente `Σ MontoExonerado / Σ MontoImpuesto` es un valor intermedio de cá
 
 La opción más conservadora es no redondear el cociente intermedio y aplicar `ROUND_HALF_UP` a 5 decimales únicamente al resultado final (`TotalServExonerado`, `TotalMercExonerada`). Esto minimiza el error acumulado y es coherente con la práctica estándar de aritmética decimal de precisión.
 
-#### Invariante algebraica verificada
+#### Invariante algebraica
 
-Con cualquier interpretación y cualquier escala del cociente, siempre que se use el mismo cociente para ambos campos de la misma categoría:
+La identidad `pct × base + (1 − pct) × base = base` es una identidad algebraica exacta, válida antes de la materialización de los campos monetarios. Cuando `TotalServExonerado` y `TotalServGravados` (o sus equivalentes para mercancías) se redondean independientemente a cinco decimales, sus valores materializados pueden diferir de la base original en exactamente `0.00001`. Esto no implica que Hacienda autorice expresamente esas diferencias; es una consecuencia del redondeo independiente de cada campo del comprobante (pág. 14 del Anexo 1).
 
-```
-TotalServGravados + TotalServExonerado = Σ MontoTotal(líneas servicio)
-TotalMercGravadas + TotalMercExonerada = Σ MontoTotal(líneas mercancía)
-TotalExonerado = TotalServExonerado + TotalMercExonerada  (pág. 52)
-```
+La implementación actual bloquea preventivamente los resultados que violan la identidad normativa `TotalVentaNeta = TotalVenta − TotalDescuentos` mediante `R-5C-TVENTA-NETA-INCONSISTENTE`. Los casos donde el redondeo independiente produce `TotalVenta > Σ MontoTotal` son rechazados con `NormativePendingValidationError` (`ambiguityId: 'AMB-5C-01'`). La modalidad 5A no se ve afectada.
 
 #### Denominador cero
 
-Si `Σ MontoImpuesto = 0` para una categoría, la división es indefinida. Este caso es imposible en datos válidos de Fase 1: R-EXO-01 requiere `MontoExoneracion ≤ Monto` y `Monto > 0`. Si hay exoneración, hay impuesto. No requiere manejo especial en la fórmula.
+**Nota histórica (anterior a QA-5C-01-B):** Se afirmaba que este caso era imposible en datos válidos de Fase 1 porque R-EXO-01 requiere `MontoExoneracion ≤ Monto` y `Monto > 0`. Sin embargo, QA-5C-01-B demostró que el redondeo de Fase 1 puede producir `MontoIVA = 0.00000` cuando `MontoTotal` es muy pequeño (umbral: `MontoTotal < 0.00004` con IVA 13%), aunque `MontoExoneracion` también sea `0.00000`. En ese caso el denominador del cociente es cero y la división es indefinida.
 
-#### Evaluación de las ambigüedades
+**Comportamiento actual (post QA-5C-01-B):** Cuando el denominador es cero para alguna categoría, `calcularTotalesCategorias` lanza `NormativePendingValidationError` con `ambiguityId: 'AMB-5C-01'` y regla `R-5C-DENOMINADOR-CERO-SVC` o `R-5C-DENOMINADOR-CERO-MER`. La modalidad 5A no se ve afectada.
+
+#### Evaluación de las ambigüedades (histórico, anterior a REQ-MS-7413)
 
 | Ambigüedad | Impacto máximo verificado | ¿Resoluble por inferencia? |
 | :--- | :--- | :--- |
 | 1 — Nivel de agregación | Hasta −30769 (exo total en una categoría, parcial en otra) | No — inferencia fuerte pero no certeza normativa |
 | 2 — Escala del cociente | 0.46 (r5) a 461 (r2) | Parcialmente — «sin redondeo» es la opción más conservadora y técnicamente justificable |
 
-La Ambigüedad 1 se activa en cualquier documento con líneas de IVA en ambas categorías y cocientes efectivos distintos. Esto incluye el caso de una sola categoría exonerada cuando la otra tiene líneas con IVA. No existe un subconjunto de escenarios «seguros» que pueda habilitarse sin confirmación externa, salvo los documentos con una única categoría (solo servicios o solo mercancías, sin líneas de la otra).
+> **Nota:** Este análisis fue elaborado antes de recibir la respuesta de Hacienda. REQ-MS-7413 (7 dic 2026) resolvió la Ambigüedad 1 (separación por categoría confirmada) y la Ambigüedad 2 (decisión interna: precisión completa). La sub-ambigüedad del denominador (solo exoneradas vs. todas las líneas con IVA de la categoría) permanece pendiente. Ver sección «Respuesta oficial REQ-MS-7413».
 
-La Ambigüedad 2 tiene una respuesta técnicamente preferible (sin redondeo intermedio), pero sin confirmación oficial no puede descartarse que Hacienda aplique redondeo a 5 decimales en el cociente.
+#### Información normativa adicional requerida (histórico, anterior a REQ-MS-7413)
 
-#### Información normativa adicional requerida
+Antes de recibir la respuesta oficial, se requería **una** de las siguientes:
 
-Para desbloquear AMB-5C-01 se requiere **una** de las siguientes:
+1. Confirmación de Hacienda sobre si el porcentaje de exoneración se calcula por categoría o globalmente. → **Resuelta por REQ-MS-7413: por categoría.**
+2. Un comprobante XML real aceptado por Hacienda con líneas de servicio **y** mercancía, donde al menos una categoría tenga exoneración y la otra tenga líneas con IVA. → **No fue necesario; REQ-MS-7413 confirmó la separación por categoría.**
+3. Confirmación de la escala del cociente intermedio. → **Resuelta como decisión interna: precisión completa (FiscalDecimal 40 dígitos).**
 
-1. Confirmación de Hacienda sobre si el porcentaje de exoneración se calcula por categoría (solo líneas de servicio para `TotalServExonerado`) o globalmente (todas las líneas del comprobante).
-2. Un comprobante XML real aceptado por Hacienda con líneas de servicio **y** mercancía, donde al menos una categoría tenga exoneración y la otra tenga líneas con IVA (exoneradas o no), que permita verificar los valores de `TotalServExonerado` y `TotalMercExonerada`.
-3. Confirmación de la escala del cociente intermedio (sin redondeo, 5 decimales, u otra).
+Pendiente actual: confirmación de si el denominador incluye solo las líneas exoneradas de la categoría o todas las líneas con IVA de la categoría (sub-ambigüedad no cubierta por REQ-MS-7413).
 
-Un comprobante con una única categoría (solo servicios o solo mercancías) no discrimina entre las dos interpretaciones. Un comprobante con ambas categorías pero sin líneas de IVA en la categoría no exonerada tampoco discrimina.
+#### Respuesta oficial REQ-MS-7413 — 7 de diciembre de 2026
+
+**Expediente:** REQ-MS-7413, nivel 2 Comprobantes Electrónicos, Factura TI — Ministerio de Hacienda.
+**Consulta enviada:** 19 de noviembre de 2026. **Respuesta recibida:** 7 de diciembre de 2026.
+**SHA-256 del PDF:** `6fae31bce3e82f17d9d9875f3a3115abb576d2c05d5b3430ca8fa21e812ae611`
+
+**Pregunta 1 — Nivel de agregación:** Hacienda: *«se especifican los campos para totalizar por separado, las operaciones de servicios y las mercancías [...] en el campo `TotalServExonerado` se aplicará la fórmula definida en este campo, a partir de los datos de las líneas con esas características.»*
+
+**Pregunta 2 — Precisión del cociente:** Hacienda: *«el redondeo a menos decimales correspondería a una política interna de cada negocio.»*
+
+**Conclusiones respaldadas:** separación por categoría CONFIRMADA; cociente sin escala normativa obligatoria — decisión interna: precisión completa (FiscalDecimal 40 dígitos), redondeo ROUND_HALF_UP solo al resultado monetario final.
+
+**Sub-ambigüedad pendiente:** REQ-MS-7413 no especificó si el denominador incluye solo las líneas exoneradas de la categoría o todas las líneas con IVA de la categoría. El ejemplo planteado tenía una sola línea de servicio exonerada, por lo que ambas interpretaciones producen el mismo resultado en ese ejemplo.
+
+#### Implementación parcial 5C-I1 (completada)
+
+Subconjunto habilitado (bloqueo selectivo en `categoriaEsAmbigua()`):
+- Categoría con **solo líneas exoneradas** (sin gravadas sin exoneración en la misma categoría): **IMPLEMENTADO**.
+- Categoría con líneas exoneradas **y** gravadas sin exoneración: **BLOQUEADO** (denominador ambiguo).
+
+Decisiones arquitectónicas internas aprobadas: (1) cociente agregado `pct = Σ MontoExo / Σ MontoIVA`; (2) solo IVA en el cociente (específicos excluidos por R-EXO-02); (3) redondeo independiente de cada campo (fórmulas literales del Anexo); (4) base = `Σ MontoTotal` (no `SubTotal`).
+
+#### Correcciones QA-5C-01 (completadas)
+
+Bloqueos adicionales implementados tras revisión independiente:
+
+- **QA-5C-01-A — Redondeo con `MontoTotal` de 5 decimales y `pct = 0.5`**: escenario alcanzable (`PrecioUnitario = 100000.00001`). `TotalServExonerado + TotalServGravados` puede diferir de `MontoTotal` en exactamente `0.00001` por redondeo independiente (Alternativa A del Anexo). No es un defecto. `TotalVenta` en modalidad 5C refleja la suma de los campos redondeados. Reportado como asunto pendiente de Arquitectura. Prueba de regresión agregada.
+
+- **QA-5C-01-B — Denominador cero**: cuando `MontoTotal` es tan pequeño que `MontoIVA` se redondea a `0.00000` en Fase 1 (umbral: `MontoTotal < 0.00004` con IVA 13%), el cociente es indefinido. Bloqueo implementado con `NormativePendingValidationError` (`R-5C-DENOMINADOR-CERO-SVC` / `R-5C-DENOMINADOR-CERO-MER`). Una venta positiva no puede desaparecer silenciosamente del resumen documental. Modalidad 5A no afectada.
+
+- **QA-5C-01-C — IVA exonerado + impuesto específico**: una línea con IVA exonerado (código 01 o 07) e impuesto específico (códigos 03, 05, 06, 12) en la misma línea pasa todos los bloqueos de Fase 1 y 5B, pero en 5C el cociente usa `MontoExo` calculado sobre `BaseImponible` (que puede incluir el específico cuando `addsToIvaBaseImponible=true`) mientras que la base de distribución es `MontoTotal` (que no lo incluye). Esta combinación no fue cubierta por REQ-MS-7413. Bloqueo focalizado en 5C (`R-5C-IVA-EXO-ESPECIFICO`). Fase 1 y modalidad 5A no afectadas.
+
+#### Correcciones QA-5C-03 (completadas)
+
+Bloqueo adicional implementado tras identificación de inconsistencia fiscal:
+
+- **QA-5C-03 — Inconsistencia TotalVentaNeta** (`R-5C-TVENTA-NETA-INCONSISTENTE`): cuando el redondeo independiente de los campos de categorías exoneradas produce `TotalVenta > Σ MontoTotal`, la identidad normativa `TotalVentaNeta = TotalVenta − TotalDescuentos` (Anexo 1 v4.4, pág. 53) no se satisface. Evidencia normativa: *«Se obtiene de la resta de los campos 'total venta' menos 'total descuento'.»* (pág. 53). Detección exacta con Decimal (sin tolerancias): si `TotalVenta − TotalDescuentos ≠ Σ SubTotal`, se lanza `NormativePendingValidationError` con `ambiguityId: 'AMB-5C-01'`. Modalidad 5A no afectada. Alternativa B (calcular `TotalVentaNeta = TotalVenta − TotalDescuentos`) fue evaluada y descartada porque traslada la discrepancia a `TotalComprobante`, que dejaría de coincidir con `Σ MontoTotalLinea` (el monto real a cobrar al cliente).
 
 #### Comportamiento del sistema
 
-Cuando se provee `lineasConCABYS` y hay líneas con exoneración, `calcularTotalesCategorias` lanza `NormativePendingValidationError` con `ambiguityId: 'AMB-5C-01'`. La modalidad 5A (sin `lineasConCABYS`) permanece disponible y calcula `TotalVenta = Σ MontoTotal` correctamente incluso con líneas exoneradas.
+Cuando se provee `lineasConCABYS` y se activa cualquiera de las siguientes condiciones, `calcularTotalesCategorias` o `calcularResumenDocumental` lanza `NormativePendingValidationError` con `ambiguityId: 'AMB-5C-01'`:
+1. Una categoría tiene simultáneamente líneas exoneradas y líneas gravadas sin exoneración (bloqueo selectivo original).
+2. El denominador del cociente es cero para alguna categoría (QA-5C-01-B).
+3. Una línea tiene IVA exonerado e impuesto específico en la misma línea (QA-5C-01-C).
+4. El redondeo independiente de categorías exoneradas produce `TotalVenta − TotalDescuentos ≠ Σ SubTotal` (QA-5C-03).
+
+Cuando la categoría tiene solo líneas exoneradas (sin gravadas sin exoneración, sin denominador cero, sin específico, sin inconsistencia de TotalVentaNeta), el cálculo procede correctamente. La modalidad 5A (sin `lineasConCABYS`) permanece disponible y calcula `TotalVenta = Σ MontoTotal` correctamente incluso con líneas exoneradas.
 
 ---
 
-### `R-ASU-01` — `IVACobradoFabrica = "01"`: Propagación de `esAsumidoPorEmisor` en el Pipeline
+#### Resumen de trazabilidad AMB-5C-01
+
+| Aspecto | Fuente | Estado |
+| :--- | :--- | :--- |
+| Nivel de agregación del cociente (por categoría vs. global) | REQ-MS-7413, Pregunta 1 | **CONFIRMADO** — por categoría |
+| Escala del cociente intermedio | REQ-MS-7413, Pregunta 2 | **DECISIÓN INTERNA** — precisión completa, sin redondeo intermedio |
+| Sub-ambigüedad: denominador incluye solo exoneradas o todas las líneas con IVA | REQ-MS-7413 (no cubierto) | **PENDIENTE** — el ejemplo de REQ-MS-7413 tenía una sola línea exonerada |
+| Denominador cero (MontoIVA=0 tras redondeo Fase 1) | QA-5C-01-B | **BLOQUEADO** — R-5C-DENOMINADOR-CERO-SVC/MER |
+| IVA exonerado + impuesto específico en misma línea | QA-5C-01-C | **BLOQUEADO** — R-5C-IVA-EXO-ESPECIFICO |
+| Inconsistencia TotalVentaNeta = TotalVenta − TotalDescuentos | QA-5C-03 | **BLOQUEADO** — R-5C-TVENTA-NETA-INCONSISTENTE |
+| Categoría mixta (exoneradas + gravadas sin exo) | 5C-I1 | **BLOQUEADO** — R-5C-DENOMINADOR-AMBIGUO |
+| Categoría con solo líneas exoneradas (sin mezcla, sin bloqueos activos) | 5C-I1 | **IMPLEMENTADO** |
+
+> **Nota de integridad:** Los bloqueos QA-5C-01-B, QA-5C-01-C y QA-5C-03 son decisiones preventivas de Arquitectura. No implican que Hacienda prohíba esos escenarios; implican que el sistema no puede producir un  normativamente consistente en esos casos con la información disponible.
+
+---
+
+### `AMB-IVA-FAB-01` — `IVACobradoFabrica = "01"`: Propagación de `esAsumidoPorEmisor` en el Pipeline
 
 - **Estado:** `VERIFICADA` — implementado en DT-03B. Bloqueo eliminado de `NormativeGuard`.
 - **Incremento afectado:** Fase 1.

@@ -133,6 +133,13 @@ function serializarCategorias(
     }),
     ...(c.totalGravado !== undefined && { totalGravado: c.totalGravado.toFixedString() }),
     ...(c.totalExento !== undefined && { totalExento: c.totalExento.toFixedString() }),
+    ...(c.totalServExonerado !== undefined && {
+      totalServExonerado: c.totalServExonerado.toFixedString(),
+    }),
+    ...(c.totalMercExonerada !== undefined && {
+      totalMercExonerada: c.totalMercExonerada.toFixedString(),
+    }),
+    ...(c.totalExonerado !== undefined && { totalExonerado: c.totalExonerado.toFixedString() }),
     ...(c.totalNoSujeto !== undefined && { totalNoSujeto: c.totalNoSujeto.toFixedString() }),
   };
 }

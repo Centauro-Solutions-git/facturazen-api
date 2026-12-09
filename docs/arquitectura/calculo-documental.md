@@ -62,7 +62,7 @@ Cuando se provee `lineasConCABYS`, se calculan adicionalmente los totales por ca
 | `totalExento` | TotalServExentos + TotalMercanciasExentas |
 | `totalNoSujeto` | TotalServNoSujeto + TotalMercNoSujeta |
 
-En la modalidad 5B, **solo para documentos sin líneas exoneradas**, se aplica `TotalVenta = TotalGravado + TotalExento + TotalNoSujeto`. Esta es la fórmula restringida al alcance implementado; la fórmula oficial completa del Anexo 1 también incluye `TotalExonerado`. Si hay líneas exoneradas y se solicita clasificación CAByS, la agregación se bloquea con `AMB-5C-01` hasta completar 5C.
+En la modalidad 5B/5C, `TotalVenta = TotalGravado + TotalExento + TotalExonerado + TotalNoSujeto` (fórmula oficial completa del Anexo 1, pág. 52–53). Cuando no hay líneas exoneradas, `TotalExonerado` es `undefined` y no se suma. Si hay líneas exoneradas y la categoría es ambigua (exoneradas + gravadas sin exoneración en la misma categoría), se bloquea con `AMB-5C-01`.
 
 ## Modalidad 5D — OtrosCargos
 
@@ -93,7 +93,16 @@ La asociación entre líneas y códigos CAByS se hace por `numeroLinea`, no por 
 
 ## Bloqueo AMB-5C-01
 
-Cuando se provee `lineasConCABYS` y alguna línea tiene exoneración (`montoExoneracion` presente), el servicio lanza `NormativePendingValidationError` con `ambiguityId: 'AMB-5C-01'`.
+Cuando se provee `lineasConCABYS` y alguna línea tiene exoneración (`montoExoneracion` presente), el comportamiento depende de la categoría:
+
+- **Bloqueo selectivo**: si una categoría (SERVICIO o MERCANCIA) tiene simultáneamente líneas exoneradas y líneas gravadas sin exoneración, se lanza `NormativePendingValidationError` con `ambiguityId: 'AMB-5C-01'`.
+- **Cálculo habilitado**: si la categoría tiene solo líneas exoneradas (sin gravadas sin exoneración), se calcula `TotalServExonerado` / `TotalMercExonerada` con la fórmula aprobada.
+
+**Bloqueos adicionales en 5C (QA-5C-01 y QA-5C-03):**
+
+- **Denominador cero** (`R-5C-DENOMINADOR-CERO-SVC` / `R-5C-DENOMINADOR-CERO-MER`): cuando `MontoTotal` es tan pequeño que `MontoIVA` se redondea a `0.00000` en Fase 1, el cociente es indefinido. Se lanza error de dominio explícito. Una venta positiva no puede desaparecer silenciosamente del resumen documental.
+- **IVA exonerado + específico** (`R-5C-IVA-EXO-ESPECIFICO`): cuando una línea tiene simultáneamente IVA exonerado e impuesto específico (códigos 03, 05, 06, 12), el tratamiento del específico en el cociente de exoneración es una inferencia técnica no cubierta por REQ-MS-7413. Bloqueado en 5C; Fase 1 y modalidad 5A no se afectan.
+- **Inconsistencia TotalVentaNeta** (`R-5C-TVENTA-NETA-INCONSISTENTE`, QA-5C-03): cuando el redondeo independiente de los campos de categorías exoneradas produce `TotalVenta > Σ MontoTotal`, la identidad normativa `TotalVentaNeta = TotalVenta − TotalDescuentos` (Anexo 1 v4.4, pág. 53) no se satisface. Detección exacta con Decimal (sin tolerancias). Modalidad 5A no afectada.
 
 **Razón:** La fórmula del Anexo 1 para categorías exoneradas incluye una división cuya escala no está definida:
 
@@ -103,9 +112,7 @@ TotalServExonerado  = PorcentajeExoneración × MontoTotalVentaServicios
 TotalServGravados   = (1 − PorcentajeExoneración) × MontoTotalVentaServicios
 ```
 
-> Fuente: Anexo 1 v4.4, págs. 50–52. `TotalServExonerado` es el producto del porcentaje por la venta; `TotalServGravados` usa el complemento `(1 − porcentaje)`. Ver análisis completo en [`normativa/ambiguedades.md — AMB-5C-01`](../normativa/ambiguedades.md).
-
-El cociente intermedio puede ser no exacto y el Anexo 1 no especifica el redondeo. Implementar esta fórmula sin confirmación produciría resultados no verificados.
+> Fuente: Anexo 1 v4.4, págs. 50–52. Ver análisis completo en [`normativa/ambiguedades.md — AMB-5C-01`](../normativa/ambiguedades.md).
 
 **Alternativa disponible:** Omitir `lineasConCABYS` y usar la modalidad 5A, que calcula `TotalVenta = Σ MontoTotal` correctamente incluso con líneas exoneradas.
 
@@ -141,14 +148,17 @@ En REP, `categorias` siempre es `undefined` (los campos de categoría son Condic
 
 ```
 numeroLinea único en lineasCalculadas                  (todas las modalidades — invariante de contrato interno, INFERIDA)
-TotalVentaNeta = TotalVenta − TotalDescuentos          (todos excepto REP)
+TotalVentaNeta = TotalVenta − TotalDescuentos          (todos excepto REP — VERIFICADA, Anexo 1 v4.4, pág. 53)
 TotalVentaNeta + TotalImpuesto + TotalOtrosCargos = TotalComprobante  (todos excepto REP)
 TotalGravado + TotalExento + TotalNoSujeto = TotalVenta  (5B sin exoneradas, sin SIN_IVA, sin multi-IVA)
+TotalGravado + TotalExento + TotalExonerado + TotalNoSujeto = TotalVenta  (5C habilitado)
 ```
 
 Cuando no se proveen `otrosCargos`, `TotalOtrosCargos` es `undefined` y no se suma a `TotalComprobante`.
 
-La calculadora nunca devuelve un `TotalVenta` incorrecto ni categorías parciales presentadas como definitivas.
+La calculadora nunca devuelve un `ResumenFactura` con identidades normativas insatisfechas.
+
+**Nota sobre redondeo en 5C (QA-5C-03):** Cuando el redondeo independiente de los campos de categorías exoneradas produce `TotalVenta > Σ MontoTotal`, la identidad normativa `TotalVentaNeta = TotalVenta − TotalDescuentos` (Anexo 1 v4.4, pág. 53) no se satisface. En ese caso el sistema lanza `NormativePendingValidationError` con regla `R-5C-TVENTA-NETA-INCONSISTENTE` y `ambiguityId: 'AMB-5C-01'`. La modalidad 5A no se ve afectada. Ver sección de bloqueos adicionales en 5C.
 
 ---
 
@@ -156,7 +166,7 @@ La calculadora nunca devuelve un `TotalVenta` incorrecto ni categorías parciale
 
 | Funcionalidad | Estado | Bloqueo |
 | :--- | :--- | :--- |
-| Categorías exoneradas (`TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`) | 🔒 Bloqueado | AMB-5C-01 |
+| Categorías exoneradas (`TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`) | ✅ Implementado parcialmente (5C) | AMB-5C-01 (selectivo): bloqueado cuando una categoría tiene líneas exoneradas y gravadas sin exoneración simultáneamente; bloqueado cuando denominador=0 (QA-5C-01-B); bloqueado cuando IVA exonerado + específico (QA-5C-01-C); bloqueado cuando redondeo produce inconsistencia TotalVentaNeta (`R-5C-TVENTA-NETA-INCONSISTENTE`, QA-5C-03) |
 | Líneas SIN_IVA con `lineasConCABYS` | 🔒 Bloqueado | AMB-SIN-IVA-01: sin categoría normativa para líneas sin IVA en 5B |
 | Múltiples IVA por línea con `lineasConCABYS` | 🔒 Bloqueado | AMB-MULTI-IVA-01: clasificación no determinista |
 | `TotalOtrosCargos` | ✅ Implementado (5D) | — |
