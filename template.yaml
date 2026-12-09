@@ -86,20 +86,18 @@ Resources:
   # es POST /calculos/lineas; la URL pública resultante es /v1/calculos/lineas.
   #
   # Autenticación (condición IsProd):
-  # - DEV (IsProd=false): Auth.EnableIamAuthorizer no declarado → NONE en todas las rutas.
-  # - PROD (IsProd=true): Auth.EnableIamAuthorizer=true habilita el autorizador IAM;
-  #   cada ruta declara AuthorizationType: AWS_IAM mediante !If.
+  # - DEV (IsProd=false): sin Auth en el HttpApi → todas las rutas son públicas (NONE).
+  # - PROD (IsProd=true): DefaultAuthorizer: AWS_IAM → SigV4 requerido en todas las rutas.
   #   Los consumidores deben firmar las solicitudes con SigV4 (service=execute-api).
+  #
+  # La autenticación se gestiona a nivel del HttpApi (DefaultAuthorizer), NO en cada evento.
+  # Esto evita el error SAM: "Auth section requires either an explicit Authorizer or DefaultAuthorizer".
   #
   # Referencia SAM HttpApi Auth:
   #   https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/sam-property-httpapi-httpapiauth.html
-  #   https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/sam-property-function-httpapifunctionauth.html
   #
   # CORS: deshabilitado — no hay consumidores navegador conocidos.
-  # Habilitar explícitamente cuando se identifique el origen.
-  #
-  # Access logs: identificador de petición, ruta, método, estado HTTP,
-  # latencia de integración. Sin cuerpos tributarios en los logs.
+  # Access logs: identificador de petición, ruta, método, estado HTTP, latencia.
   CalculadoraApi:
     Type: AWS::Serverless::HttpApi
     Properties:
@@ -109,11 +107,11 @@ Resources:
         Enruta POST /calculos/lineas y POST /calculos/documento
         a sus Lambdas especializadas.
         URL pública: /v1/calculos/lineas y /v1/calculos/documento.
-      Auth:
-        # EnableIamAuthorizer=true habilita el autorizador AWS_IAM nativo de SAM
-        # para HTTP API. Solo se activa en PROD; en DEV la condición lo omite.
-        # Cuando está habilitado, cada ruta puede declarar AuthorizationType: AWS_IAM.
-        EnableIamAuthorizer: !If [IsProd, true, !Ref AWS::NoValue]
+      Auth: !If
+        - IsProd
+        - EnableIamAuthorizer: true
+          DefaultAuthorizer: AWS_IAM
+        - !Ref AWS::NoValue
       # Throttling: 100 req/s burst, 50 req/s steady-state por defecto.
       # Ajustar según consumo real en producción.
       DefaultRouteSettings:
@@ -166,10 +164,6 @@ Resources:
             ApiId: !Ref CalculadoraApi
             Method: POST
             Path: /calculos/lineas
-            Auth: !If
-              - IsProd
-              - AuthorizationType: AWS_IAM
-              - !Ref AWS::NoValue
 
   # ── Lambda — Cálculo documental ─────────────────────────────────────────────
   #
@@ -196,10 +190,6 @@ Resources:
             ApiId: !Ref CalculadoraApi
             Method: POST
             Path: /calculos/documento
-            Auth: !If
-              - IsProd
-              - AuthorizationType: AWS_IAM
-              - !Ref AWS::NoValue
 
   # ── Roles de ejecución Lambda ───────────────────────────────────────────────
   #

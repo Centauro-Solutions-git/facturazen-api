@@ -120,33 +120,33 @@ jobs:
         run: sam validate --lint
 
       - name: Verificar autorización PROD en template SAM
-        # Regresión A: garantizar que las rutas de PROD usan AWS_IAM y DEV omite Auth.
-        # En DEV la sección Auth del evento se omite completamente (!Ref AWS::NoValue).
-        # SAM no acepta AuthorizationType: NONE en eventos HttpApi — debe omitirse.
+        # Regresión A: autenticación gestionada a nivel HttpApi con DefaultAuthorizer condicional.
+        # DEV: seción Auth del HttpApi omitida (!Ref AWS::NoValue) → rutas públicas.
+        # PROD: DefaultAuthorizer: AWS_IAM → SigV4 requerido en todas las rutas.
+        # Los eventos Lambda NO tienen sección Auth (SAM la rechaza con !If).
         run: |
           grep -q 'IsProd' template.yaml || {
-            echo "[ERROR] Condición IsProd no encontrada en template.yaml"
+            echo "[ERROR] Condición IsProd no encontrada"
             exit 1
           }
-          grep -q 'AWS_IAM' template.yaml || {
-            echo "[ERROR] AWS_IAM no encontrado en template.yaml — PROD quedaría sin autenticación"
+          grep -q 'DefaultAuthorizer: AWS_IAM' template.yaml || {
+            echo "[ERROR] DefaultAuthorizer: AWS_IAM no encontrado — PROD quedaría sin autenticación"
             exit 1
           }
-          grep -q 'EnableIamAuthorizer' template.yaml || {
-            echo "[ERROR] EnableIamAuthorizer no encontrado — autorizador IAM no habilitado"
+          grep -q 'EnableIamAuthorizer: true' template.yaml || {
+            echo "[ERROR] EnableIamAuthorizer: true no encontrado"
             exit 1
           }
-          # Verificar que NO existe AuthorizationType: NONE fijo (SAM lo rechaza en HttpApi)
-          if grep -E '^\s+AuthorizationType:\s+NONE' template.yaml; then
-            echo "[ERROR] 'AuthorizationType: NONE' fijo detectado — SAM rechaza este valor en eventos HttpApi"
+          # Verificar que los eventos Lambda NO tienen sección Auth (debe estar solo en HttpApi)
+          if grep -A5 'CalcularLineas:' template.yaml | grep -q 'Auth:'; then
+            echo "[ERROR] Evento CalcularLineas tiene sección Auth — SAM la rechaza con !If en eventos"
             exit 1
           fi
-          # Verificar que la sección Auth del evento usa !If para omitirse en DEV
-          grep -q 'Auth: !If' template.yaml || {
-            echo "[ERROR] Auth del evento no usa !If — en DEV debe omitirse con AWS::NoValue"
+          if grep -A5 'CalcularDocumento:' template.yaml | grep -q 'Auth:'; then
+            echo "[ERROR] Evento CalcularDocumento tiene sección Auth — SAM la rechaza con !If en eventos"
             exit 1
-          }
-          echo "[OK] Autorización PROD verificada: IsProd + AWS_IAM + EnableIamAuthorizer + Auth omitido en DEV"
+          fi
+          echo "[OK] Autorización PROD: DefaultAuthorizer: AWS_IAM en HttpApi, eventos sin Auth"
 
       - name: Verificar rutas sin duplicación /v1 en template SAM
         # Regresión B: las rutas SAM NO deben incluir /v1.
