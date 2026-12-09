@@ -169,8 +169,7 @@ Resources:
                 Resource:
                   - !Sub 'arn:aws:cloudformation:us-west-2:aws:transform/Serverless-2016-10-31'
                   - !Sub 'arn:aws:cloudformation:us-west-2:${AwsAccountId}:stack/facturazen-api-dev/*'
-              # Lambda — dos funciones DEV (línea y documental)
-              # Sin permisos de Function URL (eliminados en DT-04: se usa API Gateway).
+              # Lambda — CalculatorFunction DEV
               - Sid: LambdaDev
                 Effect: Allow
                 Action:
@@ -186,8 +185,7 @@ Resources:
                   - lambda:TagResource
                   - lambda:ListTags
                 Resource:
-                  - !Sub 'arn:aws:lambda:us-west-2:${AwsAccountId}:function:facturazen-api-linea-dev'
-                  - !Sub 'arn:aws:lambda:us-west-2:${AwsAccountId}:function:facturazen-api-documental-dev'
+                  - !Sub 'arn:aws:lambda:us-west-2:${AwsAccountId}:function:facturazen-api-calculator-dev'
               # API Gateway HTTP API — DEV
               # /apis y /apis/* cubren CRUD de API, rutas, integraciones y stages.
               # /tags/* cubre el endpoint de tagging de API Gateway v2.
@@ -217,7 +215,7 @@ Resources:
                   - logs:PutResourcePolicy
                   - logs:DescribeResourcePolicies
                 Resource: '*'
-              # IAM — roles de ejecución Lambda (SAM los crea/actualiza)
+              # IAM — rol de ejecución Lambda (SAM lo crea/actualiza)
               - Sid: IamLambdaRoleDev
                 Effect: Allow
                 Action:
@@ -236,9 +234,8 @@ Resources:
                   - iam:UpdateRole
                   - iam:DeleteRole
                 Resource:
-                  - !Sub 'arn:aws:iam::${AwsAccountId}:role/facturazen-api-lambda-linea-dev'
-                  - !Sub 'arn:aws:iam::${AwsAccountId}:role/facturazen-api-lambda-documental-dev'
-              # CloudWatch Logs — grupos de logs DEV (dos Lambdas + API Gateway)
+                  - !Sub 'arn:aws:iam::${AwsAccountId}:role/facturazen-api-lambda-calculator-dev'
+              # CloudWatch Logs — CalculatorFunction + API Gateway DEV
               # logs:DescribeLogGroups requiere resource: * (no acepta ARN específico)
               # API Gateway lo invoca internamente al configurar AccessLogSettings.
               - Sid: LogsDescribeDev
@@ -255,10 +252,8 @@ Resources:
                   - logs:TagResource
                   - logs:DeleteLogGroup
                 Resource:
-                  - !Sub 'arn:aws:logs:us-west-2:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-linea-dev'
-                  - !Sub 'arn:aws:logs:us-west-2:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-linea-dev:*'
-                  - !Sub 'arn:aws:logs:us-west-2:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-documental-dev'
-                  - !Sub 'arn:aws:logs:us-west-2:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-documental-dev:*'
+                  - !Sub 'arn:aws:logs:us-west-2:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-calculator-dev'
+                  - !Sub 'arn:aws:logs:us-west-2:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-calculator-dev:*'
                   - !Sub 'arn:aws:logs:us-west-2:${AwsAccountId}:log-group:/aws/apigateway/facturazen-api-dev'
                   - !Sub 'arn:aws:logs:us-west-2:${AwsAccountId}:log-group:/aws/apigateway/facturazen-api-dev:*'
               # S3 — bucket SAM CLI managed (para artefactos de despliegue)
@@ -357,8 +352,7 @@ Resources:
                 Resource:
                   - !Sub 'arn:aws:cloudformation:us-east-1:aws:transform/Serverless-2016-10-31'
                   - !Sub 'arn:aws:cloudformation:us-east-1:${AwsAccountId}:stack/facturazen-api-prod/*'
-              # Lambda — dos funciones PROD (línea y documental)
-              # Sin permisos de Function URL (eliminados en DT-04: se usa API Gateway).
+              # Lambda — CalculatorFunction PROD
               - Sid: LambdaProd
                 Effect: Allow
                 Action:
@@ -374,8 +368,7 @@ Resources:
                   - lambda:TagResource
                   - lambda:ListTags
                 Resource:
-                  - !Sub 'arn:aws:lambda:us-east-1:${AwsAccountId}:function:facturazen-api-linea-prod'
-                  - !Sub 'arn:aws:lambda:us-east-1:${AwsAccountId}:function:facturazen-api-documental-prod'
+                  - !Sub 'arn:aws:lambda:us-east-1:${AwsAccountId}:function:facturazen-api-calculator-prod'
               # API Gateway HTTP API — PROD
               - Sid: ApiGatewayProd
                 Effect: Allow
@@ -401,7 +394,7 @@ Resources:
                   - logs:PutResourcePolicy
                   - logs:DescribeResourcePolicies
                 Resource: '*'
-              # IAM — roles de ejecución Lambda (SAM los crea/actualiza)
+              # IAM — rol de ejecución Lambda (SAM lo crea/actualiza)
               - Sid: IamLambdaRoleProd
                 Effect: Allow
                 Action:
@@ -420,9 +413,8 @@ Resources:
                   - iam:UpdateRole
                   - iam:DeleteRole
                 Resource:
-                  - !Sub 'arn:aws:iam::${AwsAccountId}:role/facturazen-api-lambda-linea-prod'
-                  - !Sub 'arn:aws:iam::${AwsAccountId}:role/facturazen-api-lambda-documental-prod'
-              # CloudWatch Logs — grupos de logs PROD (dos Lambdas + API Gateway)
+                  - !Sub 'arn:aws:iam::${AwsAccountId}:role/facturazen-api-lambda-calculator-prod'
+              # CloudWatch Logs — CalculatorFunction + API Gateway PROD
               - Sid: LogsDescribeProd
                 Effect: Allow
                 Action:
@@ -437,10 +429,8 @@ Resources:
                   - logs:TagResource
                   - logs:DeleteLogGroup
                 Resource:
-                  - !Sub 'arn:aws:logs:us-east-1:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-linea-prod'
-                  - !Sub 'arn:aws:logs:us-east-1:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-linea-prod:*'
-                  - !Sub 'arn:aws:logs:us-east-1:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-documental-prod'
-                  - !Sub 'arn:aws:logs:us-east-1:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-documental-prod:*'
+                  - !Sub 'arn:aws:logs:us-east-1:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-calculator-prod'
+                  - !Sub 'arn:aws:logs:us-east-1:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-calculator-prod:*'
                   - !Sub 'arn:aws:logs:us-east-1:${AwsAccountId}:log-group:/aws/apigateway/facturazen-api-prod'
                   - !Sub 'arn:aws:logs:us-east-1:${AwsAccountId}:log-group:/aws/apigateway/facturazen-api-prod:*'
               - Sid: S3SamProd
