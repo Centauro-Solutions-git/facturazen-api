@@ -45,7 +45,6 @@ Parameters:
 # ─── Condiciones ──────────────────────────────────────────────────────────────
 
 Conditions:
-  IsProd: !Equals [!Ref Environment, prod]
   UseIamAuth: !Equals [!Ref EnableIamAuth, 'true']
 
 # ─── Mappings ─────────────────────────────────────────────────────────────────

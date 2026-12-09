@@ -125,8 +125,8 @@ jobs:
         # DEV: EnableIamAuth=false → DefaultAuthorizer omitido → rutas públicas.
         # PROD: EnableIamAuth=true → DefaultAuthorizer: AWS_IAM → SigV4 requerido.
         run: |
-          grep -q 'EnableIamAuth' template.yaml || {
-            echo "[ERROR] Parámetro EnableIamAuth no encontrado en template.yaml"
+          grep -q 'UseIamAuth' template.yaml || {
+            echo "[ERROR] Condición UseIamAuth no encontrada en template.yaml"
             exit 1
           }
           grep -q 'DefaultAuthorizer:' template.yaml || {
