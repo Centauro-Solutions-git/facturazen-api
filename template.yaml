@@ -93,7 +93,7 @@ Resources:
   #
   # Stage: v1 — URL pública: https://<id>.execute-api.<region>.amazonaws.com/v1/
   # Las rutas SAM no incluyen /v1 — API Gateway lo aporta via el stage.
-  CalculadoraApi:
+  FacturazenApi:
     Type: AWS::Serverless::HttpApi
     Properties:
       StageName: v1
@@ -135,50 +135,50 @@ Resources:
   # Para sobreescribir AuthorizationType en PROD se usan recursos
   # AWS::ApiGatewayV2::Route adicionales con Condition: UseIamAuth que reemplazan
   # las rutas generadas por SAM.
-  CalcularLineasRouteProd:
+  LineasRouteProd:
     Type: AWS::ApiGatewayV2::Route
     Condition: UseIamAuth
     Properties:
-      ApiId: !Ref CalculadoraApi
+      ApiId: !Ref FacturazenApi
       RouteKey: POST /calculos/lineas
       AuthorizationType: AWS_IAM
       Target: !Sub
         - 'integrations/${IntegrationId}'
-        - IntegrationId: !Ref CalculadoraLineaIntegration
+        - IntegrationId: !Ref LineaIntegration
 
-  CalcularDocumentoRouteProd:
+  DocumentoRouteProd:
     Type: AWS::ApiGatewayV2::Route
     Condition: UseIamAuth
     Properties:
-      ApiId: !Ref CalculadoraApi
+      ApiId: !Ref FacturazenApi
       RouteKey: POST /calculos/documento
       AuthorizationType: AWS_IAM
       Target: !Sub
         - 'integrations/${IntegrationId}'
-        - IntegrationId: !Ref CalculadoraDocumentalIntegration
+        - IntegrationId: !Ref DocumentalIntegration
 
   # ── Integraciones Lambda ────────────────────────────────────────────────────
   #
   # AWS::ApiGatewayV2::Integration explícitas requeridas para que las rutas
   # PROD (AWS_IAM) puedan referenciar el IntegrationId.
-  CalculadoraLineaIntegration:
+  LineaIntegration:
     Type: AWS::ApiGatewayV2::Integration
     Properties:
-      ApiId: !Ref CalculadoraApi
+      ApiId: !Ref FacturazenApi
       IntegrationType: AWS_PROXY
-      IntegrationUri: !GetAtt CalculadoraLineaFunction.Arn
+      IntegrationUri: !GetAtt LineaFunction.Arn
       PayloadFormatVersion: '2.0'
 
-  CalculadoraDocumentalIntegration:
+  DocumentalIntegration:
     Type: AWS::ApiGatewayV2::Integration
     Properties:
-      ApiId: !Ref CalculadoraApi
+      ApiId: !Ref FacturazenApi
       IntegrationType: AWS_PROXY
-      IntegrationUri: !GetAtt CalculadoraDocumentalFunction.Arn
+      IntegrationUri: !GetAtt DocumentalFunction.Arn
       PayloadFormatVersion: '2.0'
 
   # ── Lambda — Cálculo por línea ──────────────────────────────────────────────
-  CalculadoraLineaFunction:
+  LineaFunction:
     Type: AWS::Serverless::Function
     Metadata:
       BuildMethod: makefile
@@ -194,12 +194,12 @@ Resources:
         CalcularLineas:
           Type: HttpApi
           Properties:
-            ApiId: !Ref CalculadoraApi
+            ApiId: !Ref FacturazenApi
             Method: POST
             Path: /calculos/lineas
 
   # ── Lambda — Cálculo documental ─────────────────────────────────────────────
-  CalculadoraDocumentalFunction:
+  DocumentalFunction:
     Type: AWS::Serverless::Function
     Metadata:
       BuildMethod: makefile
@@ -215,7 +215,7 @@ Resources:
         CalcularDocumento:
           Type: HttpApi
           Properties:
-            ApiId: !Ref CalculadoraApi
+            ApiId: !Ref FacturazenApi
             Method: POST
             Path: /calculos/documento
 
@@ -223,23 +223,23 @@ Resources:
   #
   # SAM genera permisos lambda:InvokeFunction para los eventos HttpApi automáticamente.
   # Las integraciones explícitas de PROD necesitan permisos adicionales.
-  CalculadoraLineaPermissionProd:
+  LineaPermissionProd:
     Type: AWS::Lambda::Permission
     Condition: UseIamAuth
     Properties:
-      FunctionName: !GetAtt CalculadoraLineaFunction.Arn
+      FunctionName: !GetAtt LineaFunction.Arn
       Action: lambda:InvokeFunction
       Principal: apigateway.amazonaws.com
-      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${CalculadoraApi}/*/*/calculos/lineas'
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${FacturazenApi}/*/*/calculos/lineas'
 
-  CalculadoraDocumentalPermissionProd:
+  DocumentalPermissionProd:
     Type: AWS::Lambda::Permission
     Condition: UseIamAuth
     Properties:
-      FunctionName: !GetAtt CalculadoraDocumentalFunction.Arn
+      FunctionName: !GetAtt DocumentalFunction.Arn
       Action: lambda:InvokeFunction
       Principal: apigateway.amazonaws.com
-      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${CalculadoraApi}/*/*/calculos/documento'
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${FacturazenApi}/*/*/calculos/documento'
 
   # ── Roles de ejecución Lambda ───────────────────────────────────────────────
   LambdaLineaExecutionRole:
@@ -247,7 +247,7 @@ Resources:
     Properties:
       RoleName: !Sub facturazen-api-lambda-linea-${Environment}
       Description: >
-        Rol de ejecución para CalculadoraLineaFunction.
+        Rol de ejecución para LineaFunction.
         Permisos mínimos: escritura de logs en CloudWatch.
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
@@ -275,7 +275,7 @@ Resources:
     Properties:
       RoleName: !Sub facturazen-api-lambda-documental-${Environment}
       Description: >
-        Rol de ejecución para CalculadoraDocumentalFunction.
+        Rol de ejecución para DocumentalFunction.
         Permisos mínimos: escritura de logs en CloudWatch.
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
@@ -302,7 +302,7 @@ Resources:
   LineaLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
-      LogGroupName: !Sub /aws/lambda/${CalculadoraLineaFunction}
+      LogGroupName: !Sub /aws/lambda/${LineaFunction}
       RetentionInDays: !Ref LogRetentionDays
       Tags:
         - Key: Enviroment
@@ -317,7 +317,7 @@ Resources:
   DocumentalLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
-      LogGroupName: !Sub /aws/lambda/${CalculadoraDocumentalFunction}
+      LogGroupName: !Sub /aws/lambda/${DocumentalFunction}
       RetentionInDays: !Ref LogRetentionDays
       Tags:
         - Key: Enviroment
@@ -352,31 +352,31 @@ Outputs:
     Description: >
       URL base de la API. DEV: sin autenticación. PROD: requiere SigV4 (AWS_IAM).
       Rutas: /v1/calculos/lineas y /v1/calculos/documento.
-    Value: !Sub 'https://${CalculadoraApi}.execute-api.${AWS::Region}.amazonaws.com/v1/'
+    Value: !Sub 'https://${FacturazenApi}.execute-api.${AWS::Region}.amazonaws.com/v1/'
     Export:
       Name: !Sub facturazen-api-${Environment}-ApiUrl
 
   LineaFunctionName:
     Description: Nombre de la función Lambda de cálculo por línea.
-    Value: !Ref CalculadoraLineaFunction
+    Value: !Ref LineaFunction
     Export:
       Name: !Sub facturazen-api-${Environment}-LineaFunctionName
 
   DocumentalFunctionName:
     Description: Nombre de la función Lambda de cálculo documental.
-    Value: !Ref CalculadoraDocumentalFunction
+    Value: !Ref DocumentalFunction
     Export:
       Name: !Sub facturazen-api-${Environment}-DocumentalFunctionName
 
   LineaFunctionArn:
     Description: ARN de la función Lambda de cálculo por línea.
-    Value: !GetAtt CalculadoraLineaFunction.Arn
+    Value: !GetAtt LineaFunction.Arn
     Export:
       Name: !Sub facturazen-api-${Environment}-LineaFunctionArn
 
   DocumentalFunctionArn:
     Description: ARN de la función Lambda de cálculo documental.
-    Value: !GetAtt CalculadoraDocumentalFunction.Arn
+    Value: !GetAtt DocumentalFunction.Arn
     Export:
       Name: !Sub facturazen-api-${Environment}-DocumentalFunctionArn
 

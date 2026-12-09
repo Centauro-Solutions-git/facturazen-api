@@ -1,5 +1,5 @@
 /**
- * Pruebas del handler especializado CalculadoraLineaFunction (lambda.linea.ts).
+ * Pruebas del handler especializado LineaFunction (lambda.linea.ts).
  *
  * Verifica que el handler gestiona exclusivamente POST /v1/calculos/lineas,
  * rechaza rutas ajenas con 404, y preserva todos los contratos HTTP existentes.
@@ -41,7 +41,7 @@ function post(path: string, body: unknown): ReturnType<typeof handler> {
 
 // ─── Suite 1: Separación de responsabilidades ─────────────────────────────────
 
-describe('CalculadoraLineaFunction — separación de responsabilidades', () => {
+describe('LineaFunction — separación de responsabilidades', () => {
   it('POST /v1/calculos/lineas retorna 200 con resultado correcto', () => {
     // 1 × 1000 = 1000; IVA 13% = 130; total = 1130
     const res = post('/v1/calculos/lineas', {
@@ -89,7 +89,7 @@ describe('CalculadoraLineaFunction — separación de responsabilidades', () => 
 
 // ─── Suite 2: Contratos HTTP preservados ─────────────────────────────────────
 
-describe('CalculadoraLineaFunction — contratos HTTP', () => {
+describe('LineaFunction — contratos HTTP', () => {
   it('JSON inválido → 400 INVALID_JSON', () => {
     const res = handler({
       routeKey: 'POST /v1/calculos/lineas',
@@ -165,7 +165,7 @@ describe('CalculadoraLineaFunction — contratos HTTP', () => {
 
 // ─── Suite 3: Todos los tipos de comprobante ──────────────────────────────────
 
-describe('CalculadoraLineaFunction — todos los tipos de comprobante', () => {
+describe('LineaFunction — todos los tipos de comprobante', () => {
   it('FE, FEE, FEC, TE, NC, ND, REP retornan 200', () => {
     const casos = [
       { tipoDocumento: 'FE', lineas: [{ numeroLinea: 1, cantidad: '1', precioUnitario: '100' }] },
@@ -200,7 +200,7 @@ describe('CalculadoraLineaFunction — todos los tipos de comprobante', () => {
 // responsabilidad exclusiva de la infraestructura (API Gateway).
 // Esta suite verifica que el handler procesa solicitudes sin credenciales.
 
-describe('CalculadoraLineaFunction — DEV sin autenticación', () => {
+describe('LineaFunction — DEV sin autenticación', () => {
   it('solicitud sin headers de autenticación es procesada correctamente', () => {
     // Simula una solicitud DEV sin x-amz-date ni Authorization
     const res = handler({
@@ -230,7 +230,7 @@ describe('CalculadoraLineaFunction — DEV sin autenticación', () => {
 // Si la ruta SAM volviera a incluir /v1 (POST /v1/calculos/lineas),
 // el path recibido sería /v1/v1/calculos/lineas — estas pruebas lo detectan.
 
-describe('CalculadoraLineaFunction — regresión de rutas', () => {
+describe('LineaFunction — regresión de rutas', () => {
   it('path /v1/calculos/lineas (con stage) retorna 200 — ruta correcta', () => {
     // requestContext.http.path incluye el stage: /v1/calculos/lineas
     const res = handler({

@@ -124,8 +124,8 @@ jobs:
         # AWS::ApiGatewayV2::Route con AuthorizationType: AWS_IAM y Condition: UseIamAuth.
         # SAM no soporta condiciones en propiedades de Auth ni en ApiId de eventos.
         run: |
-          grep -q 'CalcularLineasRouteProd' template.yaml || {
-            echo "[ERROR] CalcularLineasRouteProd no encontrado — PROD quedaría sin autenticación"
+          grep -q 'LineasRouteProd' template.yaml || {
+            echo "[ERROR] LineasRouteProd no encontrado — PROD quedaría sin autenticación"
             exit 1
           }
           grep -q 'AuthorizationType: AWS_IAM' template.yaml || {
@@ -172,9 +172,9 @@ jobs:
         # Regresión C: el output ApiUrl debe usar !Sub con el ApiId, no .Stage (atributo inexistente).
         run: |
           # Verificar que NO se usa el atributo .Stage (no existe en AWS::Serverless::HttpApi)
-          if grep -E '\$\{CalculadoraApi\.Stage\}' template.yaml; then
-            echo "[ERROR] \${CalculadoraApi.Stage} detectado — AWS::Serverless::HttpApi no tiene atributo Stage"
-            echo "        Usar: !Sub 'https://\${CalculadoraApi}.execute-api.\${AWS::Region}.amazonaws.com/v1/'"
+          if grep -E '\$\{FacturazenApi\.Stage\}' template.yaml; then
+            echo "[ERROR] \${FacturazenApi.Stage} detectado — AWS::Serverless::HttpApi no tiene atributo Stage"
+            echo "        Usar: !Sub 'https://\${FacturazenApi}.execute-api.\${AWS::Region}.amazonaws.com/v1/'"
             exit 1
           fi
           # Verificar que ApiUrl existe en Outputs
@@ -186,8 +186,8 @@ jobs:
 
       - name: Verificar rutas conectadas a la Lambda correcta
         # Regresión D: cada ruta debe estar en el evento de su Lambda correspondiente.
-        # CalcularLineas (CalculadoraLineaFunction) → /calculos/lineas
-        # CalcularDocumento (CalculadoraDocumentalFunction) → /calculos/documento
+        # CalcularLineas (LineaFunction) → /calculos/lineas
+        # CalcularDocumento (DocumentalFunction) → /calculos/documento
         run: |
           python3 - <<'PYEOF'
           import re, sys
@@ -224,8 +224,8 @@ jobs:
           PYEOF
 
       - name: SAM build
-        # BuildMethod: makefile — SAM invoca make build-CalculadoraLineaFunction
-        # y make build-CalculadoraDocumentalFunction.
+        # BuildMethod: makefile — SAM invoca make build-LineaFunction
+        # y make build-DocumentalFunction.
         # Los artefactos quedan en .aws-sam/build/<LogicalId>/
         run: sam build --config-env dev --config-file "$GITHUB_WORKSPACE/samconfig.toml"
 
@@ -235,22 +235,22 @@ jobs:
             echo "[ERROR] .aws-sam/build/template.yaml no encontrado"
             exit 1
           }
-          # Verificar CalculadoraLineaFunction
-          test -f .aws-sam/build/CalculadoraLineaFunction/infrastructure/http/lambda.linea.js || {
+          # Verificar LineaFunction
+          test -f .aws-sam/build/LineaFunction/infrastructure/http/lambda.linea.js || {
             echo "[ERROR] Handler línea no encontrado en artefacto SAM"
             exit 1
           }
-          test -f .aws-sam/build/CalculadoraLineaFunction/node_modules/decimal.js/decimal.js || {
-            echo "[ERROR] decimal.js no encontrado en CalculadoraLineaFunction"
+          test -f .aws-sam/build/LineaFunction/node_modules/decimal.js/decimal.js || {
+            echo "[ERROR] decimal.js no encontrado en LineaFunction"
             exit 1
           }
-          # Verificar CalculadoraDocumentalFunction
-          test -f .aws-sam/build/CalculadoraDocumentalFunction/infrastructure/http/lambda.documental.js || {
+          # Verificar DocumentalFunction
+          test -f .aws-sam/build/DocumentalFunction/infrastructure/http/lambda.documental.js || {
             echo "[ERROR] Handler documental no encontrado en artefacto SAM"
             exit 1
           }
-          test -f .aws-sam/build/CalculadoraDocumentalFunction/node_modules/decimal.js/decimal.js || {
-            echo "[ERROR] decimal.js no encontrado en CalculadoraDocumentalFunction"
+          test -f .aws-sam/build/DocumentalFunction/node_modules/decimal.js/decimal.js || {
+            echo "[ERROR] decimal.js no encontrado en DocumentalFunction"
             exit 1
           }
           echo "[OK] Artefacto SAM verificado (ambas funciones)"
@@ -286,15 +286,15 @@ jobs:
             echo "[ERROR] template.yaml no encontrado en tar"
             exit 1
           }
-          test -f "${VERIFY_DIR}/.aws-sam/build/CalculadoraLineaFunction/infrastructure/http/lambda.linea.js" || {
+          test -f "${VERIFY_DIR}/.aws-sam/build/LineaFunction/infrastructure/http/lambda.linea.js" || {
             echo "[ERROR] Handler línea no encontrado en tar"
             exit 1
           }
-          test -f "${VERIFY_DIR}/.aws-sam/build/CalculadoraDocumentalFunction/infrastructure/http/lambda.documental.js" || {
+          test -f "${VERIFY_DIR}/.aws-sam/build/DocumentalFunction/infrastructure/http/lambda.documental.js" || {
             echo "[ERROR] Handler documental no encontrado en tar"
             exit 1
           }
-          test -f "${VERIFY_DIR}/.aws-sam/build/CalculadoraLineaFunction/node_modules/decimal.js/decimal.js" || {
+          test -f "${VERIFY_DIR}/.aws-sam/build/LineaFunction/node_modules/decimal.js/decimal.js" || {
             echo "[ERROR] decimal.js no encontrado en tar"
             exit 1
           }

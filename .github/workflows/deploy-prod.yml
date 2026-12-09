@@ -176,15 +176,15 @@ jobs:
             echo "[ERROR] template.yaml no encontrado en artefacto"
             rm -rf "${EXTRACT_DIR}"; exit 1
           }
-          test -f "${EXTRACT_DIR}/.aws-sam/build/CalculadoraLineaFunction/infrastructure/http/lambda.linea.js" || {
+          test -f "${EXTRACT_DIR}/.aws-sam/build/LineaFunction/infrastructure/http/lambda.linea.js" || {
             echo "[ERROR] Handler línea no encontrado en artefacto"
             rm -rf "${EXTRACT_DIR}"; exit 1
           }
-          test -f "${EXTRACT_DIR}/.aws-sam/build/CalculadoraDocumentalFunction/infrastructure/http/lambda.documental.js" || {
+          test -f "${EXTRACT_DIR}/.aws-sam/build/DocumentalFunction/infrastructure/http/lambda.documental.js" || {
             echo "[ERROR] Handler documental no encontrado en artefacto"
             rm -rf "${EXTRACT_DIR}"; exit 1
           }
-          test -f "${EXTRACT_DIR}/.aws-sam/build/CalculadoraLineaFunction/node_modules/decimal.js/decimal.js" || {
+          test -f "${EXTRACT_DIR}/.aws-sam/build/LineaFunction/node_modules/decimal.js/decimal.js" || {
             echo "[ERROR] decimal.js no encontrado en artefacto"
             rm -rf "${EXTRACT_DIR}"; exit 1
           }
@@ -265,7 +265,7 @@ jobs:
           echo "[OK] Lambda línea: ${LINEA_FUNCTION}"
           echo "[OK] Lambda documental: ${DOCUMENTAL_FUNCTION}"
 
-      - name: Smoke test — CalculadoraLineaFunction via API Gateway PROD (SigV4)
+      - name: Smoke test — LineaFunction via API Gateway PROD (SigV4)
         if: steps.sha-check.outputs.skip != 'true' && steps.sha-check-pre-deploy.outputs.skip != 'true'
         # PROD: AuthorizationType=AWS_IAM (condición IsProd=true) — solicitud firmada con SigV4.
         # ApiUrl ya incluye el stage: https://<id>.execute-api.<region>.amazonaws.com/v1/
@@ -362,7 +362,7 @@ jobs:
           print(f'[OK] Smoke test PROD línea — HTTP {http_status}, montoTotal={linea["montoTotal"]}, montoTotalLinea={linea["montoTotalLinea"]}')
           PYEOF
 
-      - name: Smoke test — CalculadoraDocumentalFunction via API Gateway PROD (SigV4)
+      - name: Smoke test — DocumentalFunction via API Gateway PROD (SigV4)
         if: steps.sha-check.outputs.skip != 'true' && steps.sha-check-pre-deploy.outputs.skip != 'true'
         # PROD: AuthorizationType=AWS_IAM (condición IsProd=true) — solicitud firmada con SigV4.
         # ApiUrl ya incluye el stage — la ruta completa es ${API_URL}calculos/documento.

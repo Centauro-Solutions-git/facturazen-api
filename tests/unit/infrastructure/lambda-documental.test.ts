@@ -1,5 +1,5 @@
 /**
- * Pruebas del handler especializado CalculadoraDocumentalFunction (lambda.documental.ts).
+ * Pruebas del handler especializado DocumentalFunction (lambda.documental.ts).
  *
  * Verifica que el handler gestiona exclusivamente POST /v1/calculos/documento,
  * rechaza rutas ajenas con 404, y preserva todos los contratos HTTP existentes.
@@ -39,7 +39,7 @@ function post(path: string, body: unknown): ReturnType<typeof handler> {
 
 // ─── Suite 1: Separación de responsabilidades ─────────────────────────────────
 
-describe('CalculadoraDocumentalFunction — separación de responsabilidades', () => {
+describe('DocumentalFunction — separación de responsabilidades', () => {
   it('POST /v1/calculos/documento retorna 200 con resumen correcto', () => {
     // 1 × 1000 = 1000; IVA 13% = 130; total = 1130
     const res = post('/v1/calculos/documento', {
@@ -83,7 +83,7 @@ describe('CalculadoraDocumentalFunction — separación de responsabilidades', (
 
 // ─── Suite 2: Contratos HTTP preservados ─────────────────────────────────────
 
-describe('CalculadoraDocumentalFunction — contratos HTTP', () => {
+describe('DocumentalFunction — contratos HTTP', () => {
   it('JSON inválido → 400 INVALID_JSON', () => {
     const res = handler({
       routeKey: 'POST /v1/calculos/documento',
@@ -173,7 +173,7 @@ describe('CalculadoraDocumentalFunction — contratos HTTP', () => {
 
 // ─── Suite 3: Funcionalidades Fase 2 ─────────────────────────────────────────
 
-describe('CalculadoraDocumentalFunction — Fase 2', () => {
+describe('DocumentalFunction — Fase 2', () => {
   it('con lineasConCABYS: categorias presente en resumen', () => {
     const res = post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
@@ -240,7 +240,7 @@ describe('CalculadoraDocumentalFunction — Fase 2', () => {
 // En DEV, API Gateway está configurado con AuthorizationType: NONE (condición IsProd=false).
 // El handler no implementa autenticación propia — es responsabilidad de API Gateway.
 
-describe('CalculadoraDocumentalFunction — DEV sin autenticación', () => {
+describe('DocumentalFunction — DEV sin autenticación', () => {
   it('solicitud sin headers de autenticación es procesada correctamente', () => {
     const res = handler({
       routeKey: 'POST /calculos/documento',
@@ -269,7 +269,7 @@ describe('CalculadoraDocumentalFunction — DEV sin autenticación', () => {
 // Si la ruta SAM volviera a incluir /v1 (POST /v1/calculos/documento),
 // el path recibido sería /v1/v1/calculos/documento — estas pruebas lo detectan.
 
-describe('CalculadoraDocumentalFunction — regresión de rutas', () => {
+describe('DocumentalFunction — regresión de rutas', () => {
   it('path /v1/calculos/documento (con stage) retorna 200 — ruta correcta', () => {
     const res = handler({
       routeKey: 'POST /calculos/documento',

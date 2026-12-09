@@ -8,10 +8,10 @@
 #
 # Referencia: https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/building-custom-runtimes.html
 
-.PHONY: build-CalculadoraLineaFunction build-CalculadoraDocumentalFunction
+.PHONY: build-LineaFunction build-DocumentalFunction
 
 # ── Lambda de cálculo por línea ───────────────────────────────────────────────
-build-CalculadoraLineaFunction:
+build-LineaFunction:
 	# 1. Compilar TypeScript → dist/
 	node node_modules/typescript/bin/tsc --project tsconfig.build.json
 	# 2. Instalar dependencias de producción en dist/
@@ -24,7 +24,7 @@ build-CalculadoraLineaFunction:
 # ── Lambda de cálculo documental ──────────────────────────────────────────────
 # Mismo proceso de build: ambas Lambdas comparten el código fuente.
 # SAM copia el artefacto a directorios separados para cada función.
-build-CalculadoraDocumentalFunction:
+build-DocumentalFunction:
 	# 1. Compilar TypeScript → dist/ (idempotente si ya fue compilado)
 	node node_modules/typescript/bin/tsc --project tsconfig.build.json
 	# 2. Instalar dependencias de producción en dist/

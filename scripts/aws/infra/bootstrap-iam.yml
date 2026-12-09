@@ -180,13 +180,16 @@ Resources:
                   - lambda:AddPermission
                   - lambda:RemovePermission
                   - lambda:InvokeFunction
+                  - lambda:DeleteFunction
                   - lambda:TagResource
                   - lambda:ListTags
                 Resource:
                   - !Sub 'arn:aws:lambda:us-west-2:${AwsAccountId}:function:facturazen-api-linea-dev'
                   - !Sub 'arn:aws:lambda:us-west-2:${AwsAccountId}:function:facturazen-api-documental-dev'
               # API Gateway HTTP API — DEV
-              # Permisos para crear/actualizar la API, rutas, integraciones y stage.
+              # /apis y /apis/* cubren CRUD de API, rutas, integraciones y stages.
+              # /tags/* cubre el endpoint de tagging de API Gateway v2
+              # (arn:aws:apigateway:<region>::/tags/<encoded-arn>).
               - Sid: ApiGatewayDev
                 Effect: Allow
                 Action:
@@ -199,6 +202,7 @@ Resources:
                 Resource:
                   - !Sub 'arn:aws:apigateway:us-west-2::/apis'
                   - !Sub 'arn:aws:apigateway:us-west-2::/apis/*'
+                  - !Sub 'arn:aws:apigateway:us-west-2::/tags/*'
               # IAM — roles de ejecución Lambda (SAM los crea/actualiza)
               - Sid: IamLambdaRoleDev
                 Effect: Allow
@@ -342,6 +346,7 @@ Resources:
                   - lambda:AddPermission
                   - lambda:RemovePermission
                   - lambda:InvokeFunction
+                  - lambda:DeleteFunction
                   - lambda:TagResource
                   - lambda:ListTags
                 Resource:
@@ -360,6 +365,7 @@ Resources:
                 Resource:
                   - !Sub 'arn:aws:apigateway:us-east-1::/apis'
                   - !Sub 'arn:aws:apigateway:us-east-1::/apis/*'
+                  - !Sub 'arn:aws:apigateway:us-east-1::/tags/*'
               # IAM — roles de ejecución Lambda (SAM los crea/actualiza)
               - Sid: IamLambdaRoleProd
                 Effect: Allow
