@@ -358,15 +358,19 @@ Outputs:
 
   ApiUrl:
     Description: >
-      URL base de la API Gateway HTTP API incluyendo el stage v1.
-      Rutas completas: /v1/calculos/lineas y /v1/calculos/documento.
-      DEV: sin autenticación. PROD: requiere SigV4 (AWS_IAM, service=execute-api).
-      Nota: ApiUrl ya incluye /v1/ — los smoke tests NO deben concatenar v1 nuevamente.
-    # !If selecciona CalculadoraApiProd o CalculadoraApiDev según UseIamAuth.
-    # AWS::Serverless::HttpApi no expone atributo .Stage — se usa el nombre literal "v1".
-    Value: !Sub
-      - 'https://${ApiId}.execute-api.${AWS::Region}.amazonaws.com/v1/'
-      - ApiId: !If [UseIamAuth, !Ref CalculadoraApiProd, !Ref CalculadoraApiDev]
+      URL base DEV (sin autenticación). Solo presente cuando EnableIamAuth=false.
+      Rutas: /v1/calculos/lineas y /v1/calculos/documento.
+    Condition: IsDev
+    Value: !Sub 'https://${CalculadoraApiDev}.execute-api.${AWS::Region}.amazonaws.com/v1/'
+    Export:
+      Name: !Sub facturazen-api-${Environment}-ApiUrl
+
+  ApiUrlProd:
+    Description: >
+      URL base PROD (AWS_IAM, SigV4 requerido). Solo presente cuando EnableIamAuth=true.
+      Rutas: /v1/calculos/lineas y /v1/calculos/documento.
+    Condition: UseIamAuth
+    Value: !Sub 'https://${CalculadoraApiProd}.execute-api.${AWS::Region}.amazonaws.com/v1/'
     Export:
       Name: !Sub facturazen-api-${Environment}-ApiUrl
 
