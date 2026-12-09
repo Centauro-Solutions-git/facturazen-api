@@ -190,8 +190,9 @@ Resources:
                   - !Sub 'arn:aws:lambda:us-west-2:${AwsAccountId}:function:facturazen-api-documental-dev'
               # API Gateway HTTP API — DEV
               # /apis y /apis/* cubren CRUD de API, rutas, integraciones y stages.
-              # /tags/* cubre el endpoint de tagging de API Gateway v2
-              # (arn:aws:apigateway:<region>::/tags/<encoded-arn>).
+              # /tags/* cubre el endpoint de tagging de API Gateway v2.
+              # logs:CreateLogDelivery y relacionados: requeridos por API Gateway
+              # para habilitar access logs en el stage (llamada interna de APIGW).
               - Sid: ApiGatewayDev
                 Effect: Allow
                 Action:
@@ -205,6 +206,17 @@ Resources:
                   - !Sub 'arn:aws:apigateway:us-west-2::/apis'
                   - !Sub 'arn:aws:apigateway:us-west-2::/apis/*'
                   - !Sub 'arn:aws:apigateway:us-west-2::/tags/*'
+              - Sid: ApiGatewayLogDeliveryDev
+                Effect: Allow
+                Action:
+                  - logs:CreateLogDelivery
+                  - logs:GetLogDelivery
+                  - logs:UpdateLogDelivery
+                  - logs:DeleteLogDelivery
+                  - logs:ListLogDeliveries
+                  - logs:PutResourcePolicy
+                  - logs:DescribeResourcePolicies
+                Resource: '*'
               # IAM — roles de ejecución Lambda (SAM los crea/actualiza)
               - Sid: IamLambdaRoleDev
                 Effect: Allow
@@ -378,6 +390,17 @@ Resources:
                   - !Sub 'arn:aws:apigateway:us-east-1::/apis'
                   - !Sub 'arn:aws:apigateway:us-east-1::/apis/*'
                   - !Sub 'arn:aws:apigateway:us-east-1::/tags/*'
+              - Sid: ApiGatewayLogDeliveryProd
+                Effect: Allow
+                Action:
+                  - logs:CreateLogDelivery
+                  - logs:GetLogDelivery
+                  - logs:UpdateLogDelivery
+                  - logs:DeleteLogDelivery
+                  - logs:ListLogDeliveries
+                  - logs:PutResourcePolicy
+                  - logs:DescribeResourcePolicies
+                Resource: '*'
               # IAM — roles de ejecución Lambda (SAM los crea/actualiza)
               - Sid: IamLambdaRoleProd
                 Effect: Allow
