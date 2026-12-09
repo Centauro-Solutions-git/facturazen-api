@@ -120,33 +120,33 @@ jobs:
         run: sam validate --lint
 
       - name: Verificar autorización PROD en template SAM
-        # Regresión A: garantizar que las rutas de PROD usan AWS_IAM.
-        # La condición IsProd en template.yaml debe producir AuthorizationType: AWS_IAM
-        # cuando Environment=prod. Se verifica que el template declara la condición
-        # y que las rutas referencian !If [IsProd, AWS_IAM, NONE].
-        # sam validate --lint verifica la sintaxis; esta verificación comprueba la semántica.
+        # Regresión A: garantizar que las rutas de PROD usan AWS_IAM y DEV omite Auth.
+        # En DEV la sección Auth del evento se omite completamente (!Ref AWS::NoValue).
+        # SAM no acepta AuthorizationType: NONE en eventos HttpApi — debe omitirse.
         run: |
-          # Verificar que la condición IsProd existe
           grep -q 'IsProd' template.yaml || {
             echo "[ERROR] Condición IsProd no encontrada en template.yaml"
             exit 1
           }
-          # Verificar que AWS_IAM aparece en las rutas (no solo en comentarios)
           grep -q 'AWS_IAM' template.yaml || {
             echo "[ERROR] AWS_IAM no encontrado en template.yaml — PROD quedaría sin autenticación"
             exit 1
           }
-          # Verificar que EnableIamAuthorizer está presente
           grep -q 'EnableIamAuthorizer' template.yaml || {
             echo "[ERROR] EnableIamAuthorizer no encontrado — autorizador IAM no habilitado"
             exit 1
           }
-          # Verificar que NO existe 'Authorizer: NONE' fijo (el defecto anterior que ignoraba el parámetro)
-          if grep -E '^\s+Authorizer:\s+NONE' template.yaml; then
-            echo "[ERROR] 'Authorizer: NONE' fijo detectado — PROD no quedaría protegido"
+          # Verificar que NO existe AuthorizationType: NONE fijo (SAM lo rechaza en HttpApi)
+          if grep -E '^\s+AuthorizationType:\s+NONE' template.yaml; then
+            echo "[ERROR] 'AuthorizationType: NONE' fijo detectado — SAM rechaza este valor en eventos HttpApi"
             exit 1
           fi
-          echo "[OK] Autorización PROD verificada: condición IsProd + AWS_IAM + EnableIamAuthorizer presentes"
+          # Verificar que la sección Auth del evento usa !If para omitirse en DEV
+          grep -q 'Auth: !If' template.yaml || {
+            echo "[ERROR] Auth del evento no usa !If — en DEV debe omitirse con AWS::NoValue"
+            exit 1
+          }
+          echo "[OK] Autorización PROD verificada: IsProd + AWS_IAM + EnableIamAuthorizer + Auth omitido en DEV"
 
       - name: Verificar rutas sin duplicación /v1 en template SAM
         # Regresión B: las rutas SAM NO deben incluir /v1.

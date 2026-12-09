@@ -81,10 +81,28 @@ Parameters:
     Default: Centauro-Solutions-git
     Description: Organización GitHub (case-sensitive).
 
+  GitHubOrgId:
+    Type: String
+    Default: '356421212'
+    Description: >-
+      ID numérico de la organización GitHub.
+      GitHub incluye este ID en el campo sub del token OIDC.
+      Obtener con: gh api /orgs/<org> --jq .id
+      Sub verificado: repo:Centauro-Solutions-git@356421212/facturazen-api@1474656100:environment:dev
+
   GitHubRepo:
     Type: String
     Default: facturazen-api
     Description: Nombre del repositorio GitHub (sin org/).
+
+  GitHubRepoId:
+    Type: String
+    Default: '1474656100'
+    Description: >-
+      ID numérico del repositorio GitHub.
+      GitHub incluye este ID en el campo sub del token OIDC.
+      Obtener con: gh api /repos/<org>/<repo> --jq .id
+      Sub verificado: repo:Centauro-Solutions-git@356421212/facturazen-api@1474656100:environment:dev
 
   AwsAccountId:
     Type: String
@@ -112,8 +130,8 @@ Resources:
                 'token.actions.githubusercontent.com:aud': sts.amazonaws.com
               StringLike:
                 'token.actions.githubusercontent.com:sub':
-                  - !Sub 'repo:${GitHubOrg}/${GitHubRepo}:ref:refs/heads/develop'
-                  - !Sub 'repo:${GitHubOrg}/${GitHubRepo}:environment:dev'
+                  - !Sub 'repo:${GitHubOrg}@${GitHubOrgId}/${GitHubRepo}@${GitHubRepoId}:ref:refs/heads/develop'
+                  - !Sub 'repo:${GitHubOrg}@${GitHubOrgId}/${GitHubRepo}@${GitHubRepoId}:environment:dev'
       Policies:
         - PolicyName: facturazen-api-deploy-dev-sam
           PolicyDocument:
@@ -139,11 +157,16 @@ Resources:
                   - !Sub 'arn:aws:cloudformation:us-west-2:${AwsAccountId}:stack/facturazen-api-dev/*'
                   - !Sub 'arn:aws:cloudformation:us-west-2:${AwsAccountId}:stack/aws-sam-cli-managed-default/*'
               # CloudFormation transform — requerido por AWS::Serverless-2016-10-31
+              # CreateChangeSet sobre el recurso transform/* es obligatorio cuando
+              # el template usa Transform: AWS::Serverless-2016-10-31.
               - Sid: CloudFormationTransformDev
                 Effect: Allow
                 Action:
                   - cloudformation:GetTemplateSummary
-                Resource: '*'
+                  - cloudformation:CreateChangeSet
+                Resource:
+                  - !Sub 'arn:aws:cloudformation:us-west-2:aws:transform/Serverless-2016-10-31'
+                  - !Sub 'arn:aws:cloudformation:us-west-2:${AwsAccountId}:stack/facturazen-api-dev/*'
               # Lambda — dos funciones DEV (línea y documental)
               # Sin permisos de Function URL (eliminados en DT-04: se usa API Gateway).
               - Sid: LambdaDev
@@ -273,8 +296,8 @@ Resources:
                 'token.actions.githubusercontent.com:aud': sts.amazonaws.com
               StringLike:
                 'token.actions.githubusercontent.com:sub':
-                  - !Sub 'repo:${GitHubOrg}/${GitHubRepo}:ref:refs/heads/main'
-                  - !Sub 'repo:${GitHubOrg}/${GitHubRepo}:environment:prod'
+                  - !Sub 'repo:${GitHubOrg}@${GitHubOrgId}/${GitHubRepo}@${GitHubRepoId}:ref:refs/heads/main'
+                  - !Sub 'repo:${GitHubOrg}@${GitHubOrgId}/${GitHubRepo}@${GitHubRepoId}:environment:prod'
       Policies:
         - PolicyName: facturazen-api-deploy-prod-sam
           PolicyDocument:
@@ -302,7 +325,10 @@ Resources:
                 Effect: Allow
                 Action:
                   - cloudformation:GetTemplateSummary
-                Resource: '*'
+                  - cloudformation:CreateChangeSet
+                Resource:
+                  - !Sub 'arn:aws:cloudformation:us-east-1:aws:transform/Serverless-2016-10-31'
+                  - !Sub 'arn:aws:cloudformation:us-east-1:${AwsAccountId}:stack/facturazen-api-prod/*'
               # Lambda — dos funciones PROD (línea y documental)
               # Sin permisos de Function URL (eliminados en DT-04: se usa API Gateway).
               - Sid: LambdaProd

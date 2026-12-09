@@ -166,13 +166,10 @@ Resources:
             ApiId: !Ref CalculadoraApi
             Method: POST
             Path: /calculos/lineas
-            Auth:
-              # DEV: AuthorizationType omitido → NONE (sin credenciales).
-              # PROD: AuthorizationType: AWS_IAM → SigV4 requerido.
-              # !If selecciona entre el valor AWS_IAM y AWS::NoValue (omisión).
-              # Cuando AuthorizationType se omite en una ruta con EnableIamAuthorizer=true,
-              # SAM aplica NONE a esa ruta específica — por eso se declara explícitamente.
-              AuthorizationType: !If [IsProd, AWS_IAM, NONE]
+            Auth: !If
+              - IsProd
+              - AuthorizationType: AWS_IAM
+              - !Ref AWS::NoValue
 
   # ── Lambda — Cálculo documental ─────────────────────────────────────────────
   #
@@ -199,8 +196,10 @@ Resources:
             ApiId: !Ref CalculadoraApi
             Method: POST
             Path: /calculos/documento
-            Auth:
-              AuthorizationType: !If [IsProd, AWS_IAM, NONE]
+            Auth: !If
+              - IsProd
+              - AuthorizationType: AWS_IAM
+              - !Ref AWS::NoValue
 
   # ── Roles de ejecución Lambda ───────────────────────────────────────────────
   #
