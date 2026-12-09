@@ -45,7 +45,7 @@ export type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 };
 
 // ─── Handler principal ───────────────────────────────────────────────────────
 
-export function handler(event: APIGatewayProxyEventV2): APIGatewayProxyResultV2 {
+export async function handler(event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> {
   const requestId = event.requestContext.requestId;
   const method = event.requestContext.http.method.toUpperCase();
   const path = event.requestContext.http.path;
