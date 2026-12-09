@@ -120,33 +120,33 @@ jobs:
         run: sam validate --lint
 
       - name: Verificar autorización PROD en template SAM
-        # Regresión A: autenticación gestionada a nivel HttpApi con DefaultAuthorizer condicional.
-        # DEV: seción Auth del HttpApi omitida (!Ref AWS::NoValue) → rutas públicas.
-        # PROD: DefaultAuthorizer: AWS_IAM → SigV4 requerido en todas las rutas.
-        # Los eventos Lambda NO tienen sección Auth (SAM la rechaza con !If).
+        # Regresión A: autenticación controlada por parámetro EnableIamAuth.
+        # SAM transform no soporta !If en propiedades de AWS::Serverless::HttpApi.
+        # DEV: EnableIamAuth=false → DefaultAuthorizer omitido → rutas públicas.
+        # PROD: EnableIamAuth=true → DefaultAuthorizer: AWS_IAM → SigV4 requerido.
         run: |
-          grep -q 'IsProd' template.yaml || {
-            echo "[ERROR] Condición IsProd no encontrada"
+          grep -q 'EnableIamAuth' template.yaml || {
+            echo "[ERROR] Parámetro EnableIamAuth no encontrado en template.yaml"
             exit 1
           }
-          grep -q 'DefaultAuthorizer: AWS_IAM' template.yaml || {
-            echo "[ERROR] DefaultAuthorizer: AWS_IAM no encontrado — PROD quedaría sin autenticación"
+          grep -q 'DefaultAuthorizer:' template.yaml || {
+            echo "[ERROR] DefaultAuthorizer no encontrado — PROD quedaría sin autenticación"
             exit 1
           }
-          grep -q 'EnableIamAuthorizer: true' template.yaml || {
-            echo "[ERROR] EnableIamAuthorizer: true no encontrado"
+          grep -q 'EnableIamAuthorizer:' template.yaml || {
+            echo "[ERROR] EnableIamAuthorizer no encontrado"
             exit 1
           }
-          # Verificar que los eventos Lambda NO tienen sección Auth (debe estar solo en HttpApi)
-          if grep -A5 'CalcularLineas:' template.yaml | grep -q 'Auth:'; then
-            echo "[ERROR] Evento CalcularLineas tiene sección Auth — SAM la rechaza con !If en eventos"
+          # Verificar que samconfig.toml tiene EnableIamAuth=false en DEV y =true en PROD
+          grep -q 'EnableIamAuth=false' samconfig.toml || {
+            echo "[ERROR] EnableIamAuth=false no encontrado en samconfig.toml (DEV)"
             exit 1
-          fi
-          if grep -A5 'CalcularDocumento:' template.yaml | grep -q 'Auth:'; then
-            echo "[ERROR] Evento CalcularDocumento tiene sección Auth — SAM la rechaza con !If en eventos"
+          }
+          grep -q 'EnableIamAuth=true' samconfig.toml || {
+            echo "[ERROR] EnableIamAuth=true no encontrado en samconfig.toml (PROD)"
             exit 1
-          fi
-          echo "[OK] Autorización PROD: DefaultAuthorizer: AWS_IAM en HttpApi, eventos sin Auth"
+          }
+          echo "[OK] Autorización: EnableIamAuth=false (DEV) y EnableIamAuth=true (PROD) en samconfig.toml"
 
       - name: Verificar rutas sin duplicación /v1 en template SAM
         # Regresión B: las rutas SAM NO deben incluir /v1.

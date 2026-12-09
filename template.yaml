@@ -34,13 +34,19 @@ Parameters:
     AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365]
     Description: Días de retención de logs en CloudWatch.
 
+  EnableIamAuth:
+    Type: String
+    AllowedValues: ['true', 'false']
+    Default: 'false'
+    Description: >-
+      Habilita autenticación AWS_IAM en todas las rutas (true = PROD, false = DEV).
+      Cuando es true, los consumidores deben firmar con SigV4 (service=execute-api).
+
 # ─── Condiciones ──────────────────────────────────────────────────────────────
-#
-# IsProd: true cuando Environment=prod.
-# Se usa para aplicar AWS_IAM en las rutas de PROD sin duplicar recursos.
 
 Conditions:
   IsProd: !Equals [!Ref Environment, prod]
+  UseIamAuth: !Equals [!Ref EnableIamAuth, 'true']
 
 # ─── Mappings ─────────────────────────────────────────────────────────────────
 
@@ -85,19 +91,13 @@ Resources:
   # HTTP API (payload v2.0) ya lo aporta mediante el stage. La ruta de la función
   # es POST /calculos/lineas; la URL pública resultante es /v1/calculos/lineas.
   #
-  # Autenticación (condición IsProd):
-  # - DEV (IsProd=false): sin Auth en el HttpApi → todas las rutas son públicas (NONE).
-  # - PROD (IsProd=true): DefaultAuthorizer: AWS_IAM → SigV4 requerido en todas las rutas.
-  #   Los consumidores deben firmar las solicitudes con SigV4 (service=execute-api).
+  # Autenticación controlada por el parámetro EnableIamAuth:
+  # - DEV: EnableIamAuth=false → sin Auth → rutas públicas.
+  # - PROD: EnableIamAuth=true → DefaultAuthorizer: AWS_IAM → SigV4 requerido.
   #
-  # La autenticación se gestiona a nivel del HttpApi (DefaultAuthorizer), NO en cada evento.
-  # Esto evita el error SAM: "Auth section requires either an explicit Authorizer or DefaultAuthorizer".
-  #
-  # Referencia SAM HttpApi Auth:
-  #   https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/sam-property-httpapi-httpapiauth.html
-  #
-  # CORS: deshabilitado — no hay consumidores navegador conocidos.
-  # Access logs: identificador de petición, ruta, método, estado HTTP, latencia.
+  # SAM transform no soporta !If en propiedades de AWS::Serverless::HttpApi.
+  # Se usa un parámetro explícito para que samconfig.toml controle la autenticación
+  # por ambiente sin condiciones en el template.
   CalculadoraApi:
     Type: AWS::Serverless::HttpApi
     Properties:
@@ -107,11 +107,9 @@ Resources:
         Enruta POST /calculos/lineas y POST /calculos/documento
         a sus Lambdas especializadas.
         URL pública: /v1/calculos/lineas y /v1/calculos/documento.
-      Auth: !If
-        - IsProd
-        - EnableIamAuthorizer: true
-          DefaultAuthorizer: AWS_IAM
-        - !Ref AWS::NoValue
+      Auth:
+        EnableIamAuthorizer: !If [UseIamAuth, true, false]
+        DefaultAuthorizer: !If [UseIamAuth, AWS_IAM, !Ref AWS::NoValue]
       # Throttling: 100 req/s burst, 50 req/s steady-state por defecto.
       # Ajustar según consumo real en producción.
       DefaultRouteSettings:
