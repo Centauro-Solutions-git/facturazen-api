@@ -29,7 +29,7 @@ Cambios vs anterior: ninguno (verificado en análisis de Incremento 5C)
 | Incremento 3.2B | Fase 1 | ✅ Completado | Exoneraciones verificadas (R-EXO-01) para IVA 01 estándar |
 | Incremento 3.2C | Fase 1 | ✅ Completado | IVA de cálculo especial (código 07, R-IVA-07) |
 | Incremento 3.2D | Fase 1 | ✅ Completado | IVA régimen de bienes usados (código 08, R-IVA-08) |
-| Incremento 4 | Fase 1 | ✅ Completado | Adaptador HTTP (`POST /v1/calculos/lineas`, `POST /v1/calculos/documento`, `GET /health`), handler AWS Lambda |
+| Incremento 4 | Fase 1 | ✅ Completado | Adaptador HTTP (`POST /v1/calculos/documento`), `CalculatorFunction` AWS Lambda |
 | Incremento 5A | Fase 2 | ✅ Completado | Totales documentales básicos: TotalVenta, TotalDescuentos, TotalVentaNeta, TotalDesgloseImpuesto, TotalImpuesto, TotalImpAsumEmisorFabrica, TotalComprobante |
 | Incremento 5B | Fase 2 | ✅ Completado | Clasificación CAByS, totales por categoría, bloqueo AMB-5C-01 con exoneradas |
 | Incremento 5C | Fase 2 | ✅ Completado (parcial) | Categorías exoneradas — bloqueo selectivo AMB-5C-01; subconjunto sin categoría mixta implementado; QA-5C-01 aplicado (denominador cero, IVA exonerado + específico) |
@@ -41,7 +41,7 @@ Cambios vs anterior: ninguno (verificado en análisis de Incremento 5C)
 | QA-API-01 cierre | Fase 1 | ✅ Completado | Bloqueo preventivo AMB-08: regalía/bonificación + IVACobradoFabrica='01' rechazado con `422 NORMATIVE_RULE_PENDING_VALIDATION` |
 | QA-DEPLOY-03 | Infra | ✅ Completado | Suite 6 en lambda-function-url.test.ts: distinción envelope handler vs respuesta HTTP Function URL |
 | QA-DEPLOY-04 | Infra | ✅ Completado | Correcciones IAM S3, extracción segura tar, comentario SHA-256, GitHub Artifact Attestations documentado |
-| DT-04 | Infra | ✅ Completado | Migración a API Gateway HTTP API + dos Lambdas especializadas (CalculadoraLineaFunction, CalculadoraDocumentalFunction) |
+| DT-04 | Infra | ✅ Completado | Migración a API Gateway HTTP API + `CalculatorFunction` (`facturazen-api-calculator-{env}`) |
 | QA-APIGW-01 | Infra | ✅ Completado | Corrección de dos defectos críticos: (A) autenticación PROD real vía condición IsProd + EnableIamAuthorizer; (B) rutas SAM sin /v1 (stage ya lo aporta), output ApiUrl corregido, smoke tests corregidos, 6 pruebas de regresión de rutas agregadas |
 
 > La numeración de incrementos es histórica y no se renumera. El salto de 3.2D a 4 refleja el cierre de Fase 1 antes del adaptador HTTP. El salto de 4 a 5A refleja el cambio de fase funcional.
@@ -136,8 +136,8 @@ Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
 
 | Métrica | Valor |
 | :--- | :--- |
-| Suites | 38 |
-| Pruebas | 1180 / 1180 (100% pass) |
+| Suites | 37 |
+| Pruebas | 1164 / 1164 (100% pass) |
 | Statements | ~97% |
 | Branches | ~89% |
 | Functions | 100% |

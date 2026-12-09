@@ -57,7 +57,7 @@ Agrega los resultados de Fase 1 para producir el `ResumenFactura`:
 - **Incremento 5B** (completado): clasificación CAByS (servicio/mercancía), totales por categoría (`TotalServGravados`, `TotalMercanciasGravadas`, `TotalServExentos`, `TotalMercanciasExentas`, `TotalServNoSujeto`, `TotalMercNoSujeta`, `TotalGravado`, `TotalExento`, `TotalNoSujeto`)
 - **Incremento 5C** (completado, parcial): categorías exoneradas — bloqueo selectivo AMB-5C-01; implementado para categorías con solo líneas exoneradas; bloqueado cuando categoría mixta, denominador cero, IVA exonerado + específico, o inconsistencia de `TotalVentaNeta`
 - **Incremento 5D** (completado, parcial): `TotalOtrosCargos` y actualización de `TotalComprobante` — `TotalIVADevuelto` bloqueado (AMB-5D-01)
-- **Incremento 4** (completado): adaptador HTTP (`POST /v1/calculos/lineas`, `POST /v1/calculos/documento`, `GET /health`), handler AWS Lambda
+- **Incremento 4** (completado): adaptador HTTP (`POST /v1/calculos/documento`), `CalculatorFunction` AWS Lambda
 
 ### Escenarios bloqueados
 
@@ -93,27 +93,11 @@ npm run test:coverage  # Pruebas con reporte de cobertura v8
 npm run test:watch     # Pruebas en modo observador
 ```
 
-> El handler Lambda se encuentra en `src/infrastructure/http/lambda.handler.ts`. No existe servidor HTTP ejecutable local; el despliegue es mediante AWS Lambda + API Gateway.
+> El handler Lambda se encuentra en `src/infrastructure/http/calculator.ts`. No existe servidor HTTP ejecutable local; el despliegue es mediante AWS Lambda + API Gateway.
 
 ---
 
 ## Uso HTTP (Incremento 4)
-
-### POST /v1/calculos/lineas
-
-```bash
-curl -X POST https://<api-gateway>/v1/calculos/lineas \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "tipoDocumento": "FE",
-    "lineas": [{
-      "numeroLinea": 1,
-      "cantidad": "2",
-      "precioUnitario": "500000",
-      "impuestos": [{ "codigo": "01", "codigoTarifaIVA": "08", "tarifa": "13.00" }]
-    }]
-  }'
-```
 
 ### POST /v1/calculos/documento
 
@@ -133,7 +117,7 @@ curl -X POST https://<api-gateway>/v1/calculos/documento \
   }'
 ```
 
-`lineasConCABYS` y `otrosCargos` son opcionales.
+`lineasConCABYS` y `otrosCargos` son opcionales. La respuesta incluye tanto los resultados por línea (`lineas[]`) como los totales del `ResumenFactura` (`resumen`).
 
 Ver [`docs/contratos/http-api.md`](docs/contratos/http-api.md) para el contrato HTTP completo.
 
@@ -141,64 +125,27 @@ Ver [`docs/contratos/http-api.md`](docs/contratos/http-api.md) para el contrato 
 
 ## Uso
 
-### Fase 1 — Cálculo por línea
-
 ```typescript
-import { LineCalculationService } from './src/application/services/line-calculation.service.js';
+import { DocumentoCalculationService } from './src/application/services/documento-calculation.service.js';
 
-const resultados = LineCalculationService.calcularLineas({
+const resultado = DocumentoCalculationService.calcularDocumento({
   tipoDocumento: 'FE',
   lineas: [
     {
       numeroLinea: 1,
-      cantidad: '2.000',
-      precioUnitario: '500000.00000',
+      cantidad: '1',
+      precioUnitario: '1000000',
       impuestos: [
         { codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }
       ],
     },
   ],
+  lineasConCABYS: [{ numeroLinea: 1, codigoCABYS: '9000000000000' }],
 });
 
-// resultados[0].montoTotal.toFixedString()      → "1000000.00000"
-// resultados[0].impuestos[0].monto.toFixedString() → "130000.00000"
-// resultados[0].montoTotalLinea.toFixedString() → "1130000.00000"
-```
-
-### Fase 2 — Totales documentales (sin categorías)
-
-```typescript
-import { DocumentSummaryService } from './src/application/services/document-summary.service.js';
-
-const resumen = DocumentSummaryService.calcularResumen('FE', resultados);
-
-// resumen.totalVenta.toFixedString()       → "1000000.00000"
-// resumen.totalImpuesto?.toFixedString()   → "130000.00000"
-// resumen.totalComprobante.toFixedString() → "1130000.00000"
-```
-
-### Fase 2 — Totales por categoría CAByS (Incremento 5B)
-
-```typescript
-const resumen = DocumentSummaryService.calcularResumen('FE', resultados, [
-  { numeroLinea: 1, codigoCABYS: '9000000000000' } // dígito 9 → servicio
-]);
-
-// resumen.categorias?.totalServGravados?.toFixedString() → "1000000.00000"
-// resumen.categorias?.totalGravado?.toFixedString()      → "1000000.00000"
-```
-
-> Cuando hay líneas con exoneración y se proveen `lineasConCABYS`, la calculadora calcula `TotalServExonerado`/`TotalMercExonerada` si la categoría tiene solo líneas exoneradas (sin mezcla, sin denominador cero, sin específico, sin inconsistencia de `TotalVentaNeta`). En los demás casos rechaza con `AMB-5C-01`. Omitir `lineasConCABYS` produce los totales básicos de 5A sin restricción.
-
-### Fase 2 — OtrosCargos (Incremento 5D)
-
-```typescript
-const resumen = DocumentSummaryService.calcularResumen('FE', resultados, undefined, [
-  { tipoDocumentoOC: '01', detalle: 'Cargo adicional', montoCargo: '500' }
-]);
-
-// resumen.totalOtrosCargos?.toFixedString() → "500.00000"
-// resumen.totalComprobante.toFixedString()  → "1130500.00000"
+// resultado.lineas[0].montoTotalLinea.toFixedString() → "1130000.00000"
+// resultado.resumen.totalVenta.toFixedString()        → "1000000.00000"
+// resultado.resumen.totalComprobante.toFixedString()  → "1130000.00000"
 ```
 
 Para el contrato completo de entrada y salida, ver [`docs/contratos/servicios-calculo.md`](docs/contratos/servicios-calculo.md).
@@ -221,7 +168,7 @@ facturazen-api/
 │   │   ├── schemas/     # Esquemas Zod de validación de entrada
 │   │   └── services/    # LineCalculationService, DocumentSummaryService, DocumentoCalculationService
 │   ├── infrastructure/
-│   │   └── http/        # Adaptador HTTP: handler Lambda, serializador, mapeador de errores
+│   │   └── http/        # Adaptador HTTP: CalculatorFunction handler, serializador, mapeador de errores
 │   └── index.ts         # Exportaciones públicas del paquete
 ├── tests/unit/          # Pruebas unitarias y de integración
 ├── docs/                # Documentación técnica — ver docs/README.md

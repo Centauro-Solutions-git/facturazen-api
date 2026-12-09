@@ -37,7 +37,7 @@ facturazen-api               ← calcula importes por línea y ResumenFactura
 Servicio de emisión          ← construye XML, firma, envía a Hacienda
 ```
 
-El adaptador HTTP (`POST /v1/calculos/lineas`, `POST /v1/calculos/documento`, `GET /health`) y el handler AWS Lambda están implementados en `src/infrastructure/http/` (Incremento 4).
+El adaptador HTTP (`POST /v1/calculos/documento`) y el handler AWS Lambda están implementados en `src/infrastructure/http/` (Incremento 4).
 
 ---
 
@@ -101,14 +101,12 @@ Servicio de orquestación de aplicación para el endpoint documental. Combina `L
 
 ### Adaptador HTTP (`src/infrastructure/http/`)
 
-Capa delgada que expone las capacidades de cálculo mediante tres endpoints:
+Capa delgada que expone las capacidades de cálculo mediante un único endpoint:
 
-- `POST /v1/calculos/lineas` → `LineCalculationService` (Fase 1)
 - `POST /v1/calculos/documento` → `DocumentoCalculationService` (Fase 1 + Fase 2)
-- `GET /health` → salud del proceso
 
 Componentes:
-- `lambda.handler.ts`: handler AWS Lambda (API Gateway v2), enrutamiento, validación de transporte
+- `calculator.ts`: handler AWS Lambda (`CalculatorFunction`), enrutamiento, validación de transporte
 - `response-serializer.ts`: convierte tipos internos al contrato HTTP externo (strings decimales, omisión de Condición 4)
 - `error-mapper.ts`: traduce errores de dominio a respuestas HTTP coherentes (400/413/422/500)
 - `http.types.ts`: tipos del contrato HTTP externo, independientes del dominio
@@ -168,7 +166,7 @@ Queda prohibido el uso de `number` IEEE 754 para cualquier operación monetaria 
 | `OtrosCargos` y `TotalOtrosCargos` (5D) | ✅ Implementado |
 | Categorías exoneradas (5C) | 🔒 Bloqueado — AMB-5C-01 |
 | `TotalIVADevuelto` (5D) | 🔒 Bloqueado — AMB-5D-01 |
-| Adaptador HTTP + handler Lambda (Incremento 4) | ✅ Implementado |
+| Adaptador HTTP + `CalculatorFunction` Lambda (Incremento 4) | ✅ Implementado |
 
 Ver [`docs/estado-proyecto.md`](../estado-proyecto.md) para el estado completo.
 

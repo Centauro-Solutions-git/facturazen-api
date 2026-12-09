@@ -38,7 +38,7 @@ Para el historial detallado de incrementos completados, consultar [Fase 1](histo
 1. `src/infrastructure/http/http.types.ts` — tipos del contrato HTTP externo.
 2. `src/infrastructure/http/response-serializer.ts` — serializa `DecimalMoney` a strings, omite Condición 4.
 3. `src/infrastructure/http/error-mapper.ts` — mapea errores de dominio/Zod a respuestas HTTP.
-4. `src/infrastructure/http/lambda.handler.ts` — handler AWS Lambda (API Gateway v2), tres endpoints.
+4. `src/infrastructure/http/calculator.ts` — handler AWS Lambda (`CalculatorFunction`, API Gateway v2), endpoint `POST /v1/calculos/documento`.
 5. `src/application/services/documento-calculation.service.ts` — orquestación Fase 1 + Fase 2.
 6. `tests/unit/infrastructure/http-adapter.test.ts` — 35 pruebas de integración HTTP.
 7. `tests/unit/infrastructure/lambda-test-helper.ts` — helper de invocación directa del handler.

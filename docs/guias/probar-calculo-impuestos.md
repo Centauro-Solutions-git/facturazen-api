@@ -11,15 +11,15 @@ npm run build
 Crea `test.mjs` en la raíz del proyecto:
 
 ```js
-import { handler } from './dist/infrastructure/http/lambda.handler.js';
+import { handler } from './dist/infrastructure/http/calculator.js';
 
 function invocar(body) {
   const result = handler({
-    routeKey: 'POST /v1/calculos/lineas',
-    rawPath: '/v1/calculos/lineas',
+    routeKey: 'POST /v1/calculos/documento',
+    rawPath: '/v1/calculos/documento',
     requestContext: {
       requestId: 'local-001',
-      http: { method: 'POST', path: '/v1/calculos/lineas' },
+      http: { method: 'POST', path: '/v1/calculos/documento' },
     },
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),

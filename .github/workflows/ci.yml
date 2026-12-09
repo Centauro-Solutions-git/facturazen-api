@@ -70,17 +70,13 @@ jobs:
       - name: Build Lambda (TypeScript + dependencias de producción)
         run: npm run build:lambda
 
-      - name: Verificar handlers en dist/
+      - name: Verificar handler en dist/
         run: |
-          test -f dist/infrastructure/http/lambda.linea.js || {
-            echo "[ERROR] dist/infrastructure/http/lambda.linea.js no encontrado"
+          test -f dist/infrastructure/http/calculator.js || {
+            echo "[ERROR] dist/infrastructure/http/calculator.js no encontrado"
             exit 1
           }
-          test -f dist/infrastructure/http/lambda.documental.js || {
-            echo "[ERROR] dist/infrastructure/http/lambda.documental.js no encontrado"
-            exit 1
-          }
-          echo "[OK] Ambos handlers encontrados"
+          echo "[OK] Handler encontrado"
 
       - name: Verificar dependencias de producción en dist/
         run: |
@@ -94,19 +90,18 @@ jobs:
           }
           echo "[OK] Dependencias de producción presentes"
 
-      - name: Verificar formato ESM de los handlers
+      - name: Verificar formato ESM del handler
         run: |
-          for HANDLER in dist/infrastructure/http/lambda.linea.js dist/infrastructure/http/lambda.documental.js; do
-            if grep -q '^"use strict"' "${HANDLER}"; then
-              echo "[ERROR] ${HANDLER} usa CJS. Se esperaba ESM."
-              exit 1
-            fi
-            if ! grep -q '^import ' "${HANDLER}"; then
-              echo "[ERROR] ${HANDLER} no contiene sentencias import ESM."
-              exit 1
-            fi
-          done
-          echo "[OK] Formato ESM verificado en ambos handlers"
+          HANDLER=dist/infrastructure/http/calculator.js
+          if grep -q '^"use strict"' "${HANDLER}"; then
+            echo "[ERROR] ${HANDLER} usa CJS. Se esperaba ESM."
+            exit 1
+          fi
+          if ! grep -q '^import ' "${HANDLER}"; then
+            echo "[ERROR] ${HANDLER} no contiene sentencias import ESM."
+            exit 1
+          fi
+          echo "[OK] Formato ESM verificado"
 
       - name: Prueba de carga aislada del handler
         run: npm run verify:lambda
@@ -124,8 +119,8 @@ jobs:
         # AWS::ApiGatewayV2::Route con AuthorizationType: AWS_IAM y Condition: UseIamAuth.
         # SAM no soporta condiciones en propiedades de Auth ni en ApiId de eventos.
         run: |
-          grep -q 'LineasRouteProd' template.yaml || {
-            echo "[ERROR] LineasRouteProd no encontrado — PROD quedaría sin autenticación"
+          grep -q 'CalculatorRouteProd' template.yaml || {
+            echo "[ERROR] CalculatorRouteProd no encontrado — PROD quedaría sin autenticación"
             exit 1
           }
           grep -q 'AuthorizationType: AWS_IAM' template.yaml || {
@@ -133,7 +128,7 @@ jobs:
             exit 1
           }
           grep -q 'Condition: UseIamAuth' template.yaml || {
-            echo "[ERROR] Condition: UseIamAuth no encontrado en rutas PROD"
+            echo "[ERROR] Condition: UseIamAuth no encontrado en ruta PROD"
             exit 1
           }
           grep -q 'EnableIamAuth=false' samconfig.toml || {
@@ -146,48 +141,35 @@ jobs:
           }
           echo "[OK] Autorización PROD: AWS::ApiGatewayV2::Route con AWS_IAM y Condition: UseIamAuth"
 
-      - name: Verificar rutas sin duplicación /v1 en template SAM
-        # Regresión B: las rutas SAM NO deben incluir /v1.
+      - name: Verificar ruta sin duplicación /v1 en template SAM
+        # Regresión B: la ruta SAM NO debe incluir /v1.
         # El stage v1 ya aporta el prefijo en la URL pública.
-        # Si una ruta SAM fuera /v1/calculos/lineas, la URL pública sería /v1/v1/calculos/lineas.
         run: |
-          # Buscar rutas de eventos HttpApi que incluyan /v1
           if grep -E 'Path:\s+/v1/' template.yaml; then
             echo "[ERROR] Ruta SAM con /v1/ detectada — produciría duplicación /v1/v1/ en URL pública"
-            echo "        Las rutas SAM deben ser /calculos/lineas y /calculos/documento"
             exit 1
           fi
-          # Verificar que las rutas correctas existen
-          grep -q 'Path: /calculos/lineas' template.yaml || {
-            echo "[ERROR] Ruta /calculos/lineas no encontrada en template.yaml"
-            exit 1
-          }
           grep -q 'Path: /calculos/documento' template.yaml || {
             echo "[ERROR] Ruta /calculos/documento no encontrada en template.yaml"
             exit 1
           }
-          echo "[OK] Rutas SAM correctas: /calculos/lineas y /calculos/documento (sin /v1 duplicado)"
+          echo "[OK] Ruta SAM correcta: /calculos/documento (sin /v1 duplicado)"
 
       - name: Verificar outputs de CloudFormation en template SAM
         # Regresión C: el output ApiUrl debe usar !Sub con el ApiId, no .Stage (atributo inexistente).
         run: |
-          # Verificar que NO se usa el atributo .Stage (no existe en AWS::Serverless::HttpApi)
           if grep -E '\$\{FacturazenApi\.Stage\}' template.yaml; then
             echo "[ERROR] \${FacturazenApi.Stage} detectado — AWS::Serverless::HttpApi no tiene atributo Stage"
-            echo "        Usar: !Sub 'https://\${FacturazenApi}.execute-api.\${AWS::Region}.amazonaws.com/v1/'"
             exit 1
           fi
-          # Verificar que ApiUrl existe en Outputs
           grep -q 'ApiUrl:' template.yaml || {
             echo "[ERROR] Output ApiUrl no encontrado en template.yaml"
             exit 1
           }
-          echo "[OK] Output ApiUrl correcto: usa ApiId sin atributo .Stage inexistente"
+          echo "[OK] Output ApiUrl correcto"
 
-      - name: Verificar rutas conectadas a la Lambda correcta
-        # Regresión D: cada ruta debe estar en el evento de su Lambda correspondiente.
-        # CalcularLineas (LineaFunction) → /calculos/lineas
-        # CalcularDocumento (DocumentalFunction) → /calculos/documento
+      - name: Verificar ruta conectada a CalculatorFunction
+        # Regresión D: Calculate debe apuntar a /calculos/documento.
         run: |
           python3 - <<'PYEOF'
           import re, sys
@@ -195,38 +177,22 @@ jobs:
           with open('template.yaml') as f:
               content = f.read()
 
-          # Extraer el Path de cada evento por su nombre lógico (CalcularLineas, CalcularDocumento).
-          # Anclar en el nombre del evento evita falsos positivos por comentarios que
-          # mencionan ambas rutas en el mismo bloque de texto.
-          linea_path_m = re.search(r'CalcularLineas:.*?Path:\s*(\S+)', content, re.DOTALL)
-          doc_path_m = re.search(r'CalcularDocumento:.*?Path:\s*(\S+)', content, re.DOTALL)
-
-          if not linea_path_m or not doc_path_m:
-              print('[ERROR] No se encontraron los eventos CalcularLineas o CalcularDocumento')
+          m = re.search(r'Calculate:.*?Path:\s*(\S+)', content, re.DOTALL)
+          if not m:
+              print('[ERROR] Evento Calculate no encontrado')
               sys.exit(1)
 
-          linea_path = linea_path_m.group(1)
-          doc_path = doc_path_m.group(1)
-
-          if linea_path != '/calculos/lineas':
-              print(f'[ERROR] CalcularLineas tiene ruta incorrecta: {linea_path} (esperado /calculos/lineas)')
+          path = m.group(1)
+          if path != '/calculos/documento':
+              print(f'[ERROR] Calculate tiene ruta incorrecta: {path} (esperado /calculos/documento)')
               sys.exit(1)
 
-          if doc_path != '/calculos/documento':
-              print(f'[ERROR] CalcularDocumento tiene ruta incorrecta: {doc_path} (esperado /calculos/documento)')
-              sys.exit(1)
-
-          if linea_path == doc_path:
-              print(f'[ERROR] Ambos eventos tienen la misma ruta: {linea_path}')
-              sys.exit(1)
-
-          print(f'[OK] CalcularLineas → {linea_path}, CalcularDocumento → {doc_path}')
+          print(f'[OK] Calculate → {path}')
           PYEOF
 
       - name: SAM build
-        # BuildMethod: makefile — SAM invoca make build-LineaFunction
-        # y make build-DocumentalFunction.
-        # Los artefactos quedan en .aws-sam/build/<LogicalId>/
+        # BuildMethod: makefile — SAM invoca make build-CalculatorFunction.
+        # El artefacto queda en .aws-sam/build/CalculatorFunction/
         run: sam build --config-env dev --config-file "$GITHUB_WORKSPACE/samconfig.toml"
 
       - name: Verificar artefacto SAM build
@@ -235,33 +201,18 @@ jobs:
             echo "[ERROR] .aws-sam/build/template.yaml no encontrado"
             exit 1
           }
-          # Verificar LineaFunction
-          test -f .aws-sam/build/LineaFunction/infrastructure/http/lambda.linea.js || {
-            echo "[ERROR] Handler línea no encontrado en artefacto SAM"
-            exit 1
-          }
-          test -f .aws-sam/build/LineaFunction/node_modules/decimal.js/decimal.js || {
-            echo "[ERROR] decimal.js no encontrado en LineaFunction"
-            exit 1
-          }
-          # Verificar DocumentalFunction
-          test -f .aws-sam/build/DocumentalFunction/infrastructure/http/lambda.documental.js || {
+          test -f .aws-sam/build/CalculatorFunction/infrastructure/http/calculator.js || {
             echo "[ERROR] Handler documental no encontrado en artefacto SAM"
             exit 1
           }
-          test -f .aws-sam/build/DocumentalFunction/node_modules/decimal.js/decimal.js || {
-            echo "[ERROR] decimal.js no encontrado en DocumentalFunction"
+          test -f .aws-sam/build/CalculatorFunction/node_modules/decimal.js/decimal.js || {
+            echo "[ERROR] decimal.js no encontrado en CalculatorFunction"
             exit 1
           }
-          echo "[OK] Artefacto SAM verificado (ambas funciones)"
+          echo "[OK] Artefacto SAM verificado"
 
       - name: Empaquetar artefacto SAM en tar con SHA-256
         # Solo en develop y main — son las ramas que activan despliegue.
-        # Se empaqueta .aws-sam/build/ en tar para:
-        #   1. Preservar archivos ocultos (ej. .build-info/) que upload-artifact omite.
-        #   2. Calcular SHA-256 del paquete para verificación de integridad en deploy.
-        #   3. Evitar incluir .git, .env u otros archivos sensibles del workspace.
-        # El SHA-256 se escribe en sam-build.sha256 y viaja junto al tar.
         if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main'
         run: |
           tar -czf /tmp/sam-build.tar.gz \
@@ -271,7 +222,6 @@ jobs:
             -C "$GITHUB_WORKSPACE" \
             .aws-sam/build
           SHA256=$(sha256sum /tmp/sam-build.tar.gz | awk '{print $1}')
-          # Escribir SHA-256 en archivo que viaja junto al tar para verificación en deploy
           echo "${SHA256}" > /tmp/sam-build.sha256
           echo "[OK] Artefacto empaquetado"
           echo "     SHA-256: ${SHA256}"
@@ -286,15 +236,11 @@ jobs:
             echo "[ERROR] template.yaml no encontrado en tar"
             exit 1
           }
-          test -f "${VERIFY_DIR}/.aws-sam/build/LineaFunction/infrastructure/http/lambda.linea.js" || {
-            echo "[ERROR] Handler línea no encontrado en tar"
-            exit 1
-          }
-          test -f "${VERIFY_DIR}/.aws-sam/build/DocumentalFunction/infrastructure/http/lambda.documental.js" || {
+          test -f "${VERIFY_DIR}/.aws-sam/build/CalculatorFunction/infrastructure/http/calculator.js" || {
             echo "[ERROR] Handler documental no encontrado en tar"
             exit 1
           }
-          test -f "${VERIFY_DIR}/.aws-sam/build/LineaFunction/node_modules/decimal.js/decimal.js" || {
+          test -f "${VERIFY_DIR}/.aws-sam/build/CalculatorFunction/node_modules/decimal.js/decimal.js" || {
             echo "[ERROR] decimal.js no encontrado en tar"
             exit 1
           }
@@ -304,7 +250,7 @@ jobs:
           fi
           rm -rf "${VERIFY_DIR}"
           SHA256=$(cat /tmp/sam-build.sha256)
-          echo "[OK] Contenido del tar verificado (ambas funciones)"
+          echo "[OK] Contenido del tar verificado"
           echo "     SHA-256: ${SHA256}"
 
       - name: Upload artefacto SAM build
@@ -312,7 +258,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sam-build-${{ github.sha }}
-          # Subir tar + archivo sha256 juntos para verificación de integridad en deploy
           path: |
             /tmp/sam-build.tar.gz
             /tmp/sam-build.sha256

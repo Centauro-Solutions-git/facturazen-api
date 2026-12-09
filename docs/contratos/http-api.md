@@ -2,7 +2,7 @@
 
 Contrato externo del adaptador HTTP implementado en el Incremento 4.
 
-El handler Lambda se encuentra en `src/infrastructure/http/lambda.handler.ts`.
+El handler Lambda se encuentra en `src/infrastructure/http/calculator.ts`.
 
 > Para el contrato TypeScript de los servicios (campos, validaciones, errores de dominio), ver [`servicios-calculo.md`](servicios-calculo.md).
 
@@ -25,9 +25,7 @@ El handler espera el formato **API Gateway HTTP API (v2)** (`APIGatewayProxyEven
 
 | Método | Ruta | Descripción |
 | :--- | :--- | :--- |
-| `POST` | `/v1/calculos/lineas` | Cálculo por línea (Fase 1) |
-| `POST` | `/v1/calculos/documento` | Cálculo documental completo (Fase 1 + Fase 2) |
-| `GET` | `/health` | Salud del proceso |
+| `POST` | `/v1/calculos/documento` | Cálculo completo: líneas (Fase 1) + ResumenFactura (Fase 2) |
 
 ---
 
@@ -46,76 +44,7 @@ El handler espera el formato **API Gateway HTTP API (v2)** (`APIGatewayProxyEven
 
 ## GET /health
 
-### Response 200
-
-```json
-{ "status": "ok", "versionNormativa": "4.4" }
-```
-
-`versionNormativa` identifica la versión del Anexo y Estructuras de Hacienda que implementa el servicio. No es la versión de la API ni del software.
-
----
-
-## POST /v1/calculos/lineas
-
-Expone `LineCalculationService`. Ver [`servicios-calculo.md §1`](servicios-calculo.md#1-linecalculationservice) para el detalle completo de campos, validaciones y errores de dominio.
-
-### Request
-
-Ejemplo verificado: FE, 2 unidades a 500 000, IVA 13%.
-
-```json
-{
-  "tipoDocumento": "FE",
-  "lineas": [
-    {
-      "numeroLinea": 1,
-      "cantidad": "2",
-      "precioUnitario": "500000",
-      "impuestos": [
-        { "codigo": "01", "codigoTarifaIVA": "08", "tarifa": "13.00" }
-      ]
-    }
-  ]
-}
-```
-
-### Response 200
-
-Resultado verificado contra el código (2 × 500 000 = 1 000 000; IVA = 130 000; total = 1 130 000):
-
-```json
-{
-  "tipoDocumento": "FE",
-  "versionNormativa": "4.4",
-  "lineas": [
-    {
-      "numeroLinea": 1,
-      "montoTotal": "1000000.00000",
-      "descuentos": [],
-      "subTotal": "1000000.00000",
-      "baseImponible": "1000000.00000",
-      "impuestos": [
-        {
-          "codigo": "01",
-          "codigoTarifaIVA": "08",
-          "monto": "130000.00000",
-          "esAsumidoPorEmisor": false
-        }
-      ],
-      "impuestoAsumidoEmisorFabrica": "0.00000",
-      "impuestoNeto": "130000.00000",
-      "montoTotalLinea": "1130000.00000",
-      "reglasAplicadas": ["R-LIN-01", "R-LIN-03", "R-BAS-01", "R-IVA-03", "R-ASU-01", "R-NET-01", "R-TOT-01"]
-    }
-  ]
-}
-```
-
-**Campos omitidos por Condición 4:**
-- `FEE`: `baseImponible`, `impuestoNeto`, `impuestoAsumidoEmisorFabrica`
-- `REP`: `baseImponible`, `impuestoAsumidoEmisorFabrica`
-- `FEC`: `impuestoAsumidoEmisorFabrica`
+Este endpoint fue eliminado. El único endpoint activo es `POST /v1/calculos/documento`.
 
 ---
 

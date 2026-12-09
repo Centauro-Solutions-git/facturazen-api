@@ -1,57 +1,23 @@
-# Despliegue — `facturazen-api` (DT-04)
+# Despliegue — `facturazen-api`
 
-## Estado
+## Estado actual
 
 | Componente | Estado |
 | :--- | :--- |
 | `template.yaml` (SAM) | ✅ Definido |
 | `samconfig.toml` | ✅ Definido |
 | `Makefile` (SAM BuildMethod) | ✅ Definido |
-| `scripts/build-lambda.sh` | ✅ Definido |
-| `scripts/verify-lambda-artifact.sh` | ✅ Definido |
-| Handler Lambda | ✅ Implementado (existente) |
+| `src/infrastructure/http/calculator.ts` | ✅ Implementado |
 | CI GitHub Actions (`ci.yml`) | ✅ Definido |
 | Deploy DEV (`deploy-dev.yml`) | ✅ Definido |
 | Deploy PROD (`deploy-prod.yml`) | ✅ Definido |
 | Bootstrap IAM (`scripts/aws/infra/bootstrap-iam.yml`) | ✅ Definido |
-| Stack DEV desplegada en AWS | ⏳ Pendiente de primer despliegue |
-| Stack PROD desplegada en AWS | ⏳ Pendiente |
-| Roles IAM creados en AWS | ⏳ Prerrequisito pendiente |
-| Entornos GitHub configurados | ⏳ Prerrequisito pendiente |
+| Stack DEV (`facturazen-api-dev`, us-west-2) | ✅ Desplegada |
+| Stack PROD (`facturazen-api-prod`, us-east-1) | ⏳ Pendiente |
 
 ---
 
-## Arquitectura de empaquetado
-
-El artefacto Lambda es autónomo: contiene el código compilado TypeScript y las
-dependencias de producción (`decimal.js`, `zod`) dentro de `dist/node_modules/`.
-
-```
-dist/
-├── infrastructure/http/lambda.handler.js   ← handler ESM
-├── application/
-├── domain/
-├── node_modules/
-│   ├── decimal.js/
-│   └── zod/
-├── package.json
-└── package-lock.json
-```
-
-SAM CLI usa `BuildMethod: makefile`. El `Makefile` invoca `npm run build:lambda`
-(que ejecuta `scripts/build-lambda.sh`) y copia el resultado a `$(ARTIFACTS_DIR)`.
-
-### Alternativas evaluadas
-
-| Opción | Descripción | Decisión |
-| :--- | :--- | :--- |
-| `npm ci --omit=dev` en `dist/` | Instala solo prod deps. Sin herramientas adicionales. | ✅ **Elegida** |
-| esbuild bundle | Un archivo JS con todo incluido. Requiere esbuild como devDep. | Descartada: complejidad ESM innecesaria para 2 deps |
-| SAM esbuild nativo | SAM gestiona esbuild. Requiere SAM CLI en build local. | Descartada: dependencia de SAM CLI para build local |
-
----
-
-## Arquitectura de despliegue
+## Arquitectura
 
 ```
 GitHub push a develop
@@ -67,40 +33,71 @@ Quality Gate (ci.yml)
 Deploy DEV (deploy-dev.yml)
   verificaciones de seguridad (evento, repo, rama, Quality Gate)
   verificar SHA no obsoleto vs HEAD actual de develop
-  desempaquetar artefacto SAM del CI
+  desempaquetar artefacto SAM
   OIDC → facturazen-api-deploy-dev
-  sam deploy --config-file samconfig.toml --template-file .aws-sam/build/template.yaml
-  smoke test: lambda invoke + HTTPS SigV4
+  sam deploy
+  smoke test: POST /v1/calculos/documento
        │
        ▼
-Lambda Function URL (AuthType: AWS_IAM)
-  https://<id>.lambda-url.us-west-2.on.aws
+API Gateway HTTP API + CalculatorFunction
+  https://<id>.execute-api.us-west-2.amazonaws.com/v1/
 ```
 
-### Rama predeterminada y workflow_run
+### Recursos AWS por ambiente
 
-La rama predeterminada de este repositorio es **`develop`**.
+| Aspecto | DEV | PROD |
+| :--- | :--- | :--- |
+| Trigger | Push a `develop` (via `workflow_run`) | Push a `main` + aprobación manual |
+| Región | `us-west-2` | `us-east-1` |
+| Stack | `facturazen-api-dev` | `facturazen-api-prod` |
+| Función Lambda | `facturazen-api-calculator-dev` | `facturazen-api-calculator-prod` |
+| Rol IAM deploy | `facturazen-api-deploy-dev` | `facturazen-api-deploy-prod` |
+| Rol IAM ejecución | `facturazen-api-lambda-calculator-dev` | `facturazen-api-lambda-calculator-prod` |
+| Autenticación | `NONE` (público HTTPS) | `AWS_IAM` (SigV4 requerido) |
+| Memoria | 256 MB | 512 MB |
+| Timeout | 10 s | 15 s |
+| Retención logs | 30 días | 90 días |
 
-`workflow_run` evalúa los workflows desde la rama predeterminada del repositorio.
-Esto significa:
+### Artefacto Lambda
 
-- `deploy-dev.yml` (escucha `branches: [develop]`) se activa correctamente porque
-  existe en `develop` (rama predeterminada).
-- `deploy-prod.yml` (escucha `branches: [main]`) también se activa correctamente
-  porque GitHub lo evalúa desde `develop` (rama predeterminada), no desde `main`.
+El artefacto es autónomo: código TypeScript compilado + dependencias de producción en `dist/node_modules/`.
 
-Ambos workflows deben existir en la rama predeterminada (`develop`) para funcionar.
+```
+dist/
+├── infrastructure/http/calculator.js   ← handler ESM (CalculatorFunction)
+├── application/
+├── domain/
+├── node_modules/
+│   ├── decimal.js/
+│   └── zod/
+├── package.json
+└── package-lock.json
+```
+
+SAM usa `BuildMethod: makefile`. El `Makefile` compila TypeScript, instala dependencias de producción y copia el resultado a `$(ARTIFACTS_DIR)`.
+
+### Nota sobre el handler
+
+Lambda Node.js divide el string del handler en el **último punto** para separar módulo de función exportada. El handler `infrastructure/http/calculator.handler` resuelve correctamente a:
+
+- Módulo: `infrastructure/http/calculator` → `calculator.js`
+- Export: `handler`
+
+Nombres de archivo con puntos intermedios (ej. `lambda.linea.handler`) causan `Runtime.ImportModuleError` porque Lambda toma todo antes del primer punto como ruta del módulo.
+
+### Nota sobre SAM y condiciones en Auth
+
+SAM transform evalúa las propiedades de `Auth` del `HttpApi` **antes** que CloudFormation, por lo que no acepta `!If` en ninguna propiedad de `Auth`, ni en `ApiId` de eventos, ni `Condition` en eventos.
+
+La autenticación `AWS_IAM` en PROD se implementa mediante `AWS::ApiGatewayV2::Route` nativo con `Condition: UseIamAuth` — CloudFormation sí resuelve condiciones en recursos nativos.
 
 ---
 
-## Prerrequisitos en AWS
+## Prerrequisitos (primera vez)
 
-### 1. Verificar sub OIDC de GitHub (OBLIGATORIO antes del bootstrap)
+### 1. Verificar sub OIDC de GitHub
 
-Antes de desplegar `bootstrap-iam.yml`, verificar el formato real del `sub` OIDC
-que GitHub emite para este repositorio.
-
-Crear un workflow temporal en este repositorio (no en facturazen-web):
+Antes de desplegar `bootstrap-iam.yml`, verificar el formato exacto del `sub` OIDC que GitHub emite para este repositorio. Crear un workflow temporal:
 
 ```yaml
 # .github/workflows/debug-oidc-sub.yml  (eliminar después de verificar)
@@ -120,7 +117,6 @@ jobs:
             -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
             "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" \
             | python3 -c "import sys,json; print(json.load(sys.stdin)['value'])")
-          # Solo imprimir el campo sub — no el token completo
           echo "${TOKEN}" | cut -d. -f2 | \
             python3 -c "
           import sys, json, base64
@@ -132,14 +128,9 @@ jobs:
           "
 ```
 
-Ejecutar manualmente desde `develop` (workflow_dispatch). Revisar el campo `sub`.
-Eliminar el workflow temporal después de verificar.
+Ejecutar manualmente desde `develop`. Eliminar el workflow después. No imprimir el token JWT completo.
 
-**No imprimir el token JWT completo en logs.** No asumir roles de otros proyectos.
-
-### 2. Verificar proveedor OIDC de GitHub
-
-El proveedor OIDC ya fue creado por `facturazen-web`. Verificar que existe:
+### 2. Verificar proveedor OIDC de GitHub en AWS
 
 ```bash
 aws iam list-open-id-connect-providers \
@@ -147,7 +138,7 @@ aws iam list-open-id-connect-providers \
   --query "OpenIDConnectProviderList[?contains(Arn,'token.actions.githubusercontent.com')]"
 ```
 
-Si no existe, crearlo:
+Si no existe:
 
 ```bash
 aws iam create-open-id-connect-provider \
@@ -157,13 +148,9 @@ aws iam create-open-id-connect-provider \
   --profile centauro
 ```
 
-### 3. Crear roles IAM de despliegue
-
-Desplegar el template `scripts/aws/infra/bootstrap-iam.yml` **una sola vez**:
+### 3. Crear roles IAM de despliegue (bootstrap)
 
 ```bash
-# Verificar sub OIDC primero (paso 1)
-# Luego desplegar en us-west-2 (los roles son globales IAM, la región es solo para el stack)
 aws cloudformation deploy \
   --template-file scripts/aws/infra/bootstrap-iam.yml \
   --stack-name facturazen-api-iam-bootstrap \
@@ -171,7 +158,7 @@ aws cloudformation deploy \
   --capabilities CAPABILITY_NAMED_IAM \
   --profile centauro
 
-# Obtener ARNs de los roles creados
+# Obtener ARNs
 aws cloudformation describe-stacks \
   --stack-name facturazen-api-iam-bootstrap \
   --region us-west-2 \
@@ -179,154 +166,85 @@ aws cloudformation describe-stacks \
   --profile centauro
 ```
 
-Los outputs son:
-- `DeployRoleDevArn` → usar como `AWS_DEPLOY_ROLE_ARN` en el environment `dev` de GitHub
-- `DeployRoleProdArn` → usar como `AWS_DEPLOY_ROLE_ARN` en el environment `prod` de GitHub
+Outputs:
+- `DeployRoleDevArn` → secret `AWS_DEPLOY_ROLE_ARN` en el environment `dev` de GitHub
+- `DeployRoleProdArn` → secret `AWS_DEPLOY_ROLE_ARN` en el environment `prod` de GitHub
 
----
+### 4. Configurar entornos en GitHub
 
-## Prerrequisitos en GitHub
-
-### Rama predeterminada
-
-`workflow_run` solo activa workflows que existen en la **rama predeterminada** del
-repositorio. Verificar que `main` (o la rama predeterminada configurada) contiene
-`deploy-dev.yml` y `deploy-prod.yml`.
-
-Si la rama predeterminada es `develop`, los workflows de deploy deben existir allí.
-
-### Entorno `dev`
-
+**Environment `dev`:**
 1. Settings → Environments → New environment → `dev`
-2. No requiere revisores (despliegue automático al merge en `develop`)
-3. Agregar secret: `AWS_DEPLOY_ROLE_ARN` = ARN del rol `facturazen-api-deploy-dev`
+2. Sin revisores requeridos (despliegue automático)
+3. Secret: `AWS_DEPLOY_ROLE_ARN` = ARN de `facturazen-api-deploy-dev`
 
-### Entorno `prod`
-
+**Environment `prod`:**
 1. Settings → Environments → New environment → `prod`
-2. Agregar revisores requeridos (aprobación manual antes de desplegar)
+2. Revisores requeridos (aprobación manual)
 3. Restringir a rama `main`
-4. Agregar secret: `AWS_DEPLOY_ROLE_ARN` = ARN del rol `facturazen-api-deploy-prod`
+4. Secret: `AWS_DEPLOY_ROLE_ARN` = ARN de `facturazen-api-deploy-prod`
 
-### Reglas de protección de ramas (recomendadas)
+### Nota sobre workflow_run y rama predeterminada
 
-Configurar en Settings → Branches:
-
-- `develop`: requerir PR, requerir Quality Gate exitoso antes de merge
-- `main`: requerir PR desde `develop`, requerir Quality Gate exitoso, requerir aprobación
-
----
-
-## Instalación de AWS SAM CLI
-
-```bash
-# macOS
-brew install aws-sam-cli
-
-# Linux
-pip install aws-sam-cli
-
-# Verificar
-sam --version
-```
+La rama predeterminada de este repositorio es **`develop`**. `workflow_run` evalúa los workflows desde la rama predeterminada, por lo que `deploy-dev.yml` y `deploy-prod.yml` deben existir en `develop` para activarse — incluso `deploy-prod.yml` que escucha `branches: [main]`.
 
 ---
 
 ## Comandos locales
 
-### Validar template
-
 ```bash
+# Validar template SAM
 sam validate --lint
-```
 
-### Build Lambda (TypeScript + dependencias de producción)
-
-```bash
+# Compilar TypeScript + instalar dependencias de producción en dist/
 npm run build:lambda
-```
 
-### Verificar artefacto Lambda de forma aislada
-
-```bash
+# Verificar que el handler carga correctamente de forma aislada
 npm run verify:lambda
-```
 
-### SAM build (para despliegue)
-
-```bash
-npm run build:lambda   # Prepara dist/ con dependencias
+# SAM build (genera .aws-sam/build/)
 sam build --config-env dev
-```
 
-### Despliegue DEV local (requiere perfil "centauro")
-
-```bash
+# Despliegue DEV local (requiere perfil "centauro")
 npm run build:lambda
 sam build --config-env dev
 AWS_PROFILE=centauro sam deploy --config-env dev
-```
 
-### Consultar outputs de la stack DEV
-
-```bash
+# Consultar outputs de la stack DEV
 aws cloudformation describe-stacks \
   --stack-name facturazen-api-dev \
   --region us-west-2 \
   --query "Stacks[0].Outputs" \
   --profile centauro
-```
 
----
-
-## Invocar el endpoint
-
-La Lambda Function URL usa `AuthType: AWS_IAM`. Las solicitudes deben firmarse con AWS Signature Version 4.
-
-### Opción A — Invocación directa Lambda (sin HTTP, para diagnóstico)
-
-```bash
-aws lambda invoke \
-  --function-name facturazen-api-dev \
-  --region us-west-2 \
-  --payload '{"routeKey":"GET /health","rawPath":"/health","requestContext":{"requestId":"local","http":{"method":"GET","path":"/health"}}}' \
-  --cli-binary-format raw-in-base64-out \
-  --profile centauro \
-  response.json && cat response.json
-```
-
-### Opción B — awscurl (HTTP firmado con SigV4)
-
-```bash
-pip install awscurl
-awscurl \
-  --service lambda \
-  --region us-west-2 \
-  --profile centauro \
-  -X GET \
-  https://<id>.lambda-url.us-west-2.on.aws/health
-```
-
-### Opción C — Desde código (SDK AWS v3)
-
-Los consumidores deben usar `@aws-sdk/signature-v4` para firmar las solicitudes HTTP. Ver documentación de AWS SDK v3.
-
----
-
-## Visualizar logs
-
-```bash
-aws logs tail /aws/lambda/facturazen-api-dev \
+# Ver logs en tiempo real
+aws logs tail /aws/lambda/facturazen-api-calculator-dev \
   --follow \
   --region us-west-2 \
   --profile centauro
+```
+
+## Invocar el endpoint DEV
+
+```bash
+curl -X POST https://<api-id>.execute-api.us-west-2.amazonaws.com/v1/calculos/documento \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "tipoDocumento": "FE",
+    "lineas": [{
+      "numeroLinea": 1,
+      "cantidad": "1",
+      "precioUnitario": "1000",
+      "impuestos": [{ "codigo": "01", "codigoTarifaIVA": "08", "tarifa": "13.00" }]
+    }]
+  }'
+# Esperado: HTTP 200, resumen.totalComprobante = "1130.00000"
 ```
 
 ---
 
 ## Rollback
 
-El método más seguro es hacer `git revert` del commit problemático en `develop` y dejar que el workflow `deploy-dev.yml` se ejecute automáticamente tras el Quality Gate.
+El método preferido es `git revert` en `develop` y dejar que el pipeline CI/CD despliegue automáticamente.
 
 Para rollback manual inmediato:
 
@@ -339,47 +257,127 @@ AWS_PROFILE=centauro sam deploy --config-env dev
 
 ---
 
-## Gestión DEV y PROD
+## Troubleshooting
 
-| Aspecto | DEV | PROD |
-| :--- | :--- | :--- |
-| Trigger | Push a `develop` (via `workflow_run`) | Push a `main` + aprobación manual |
-| Región | `us-west-2` | `us-east-1` |
-| Stack | `facturazen-api-dev` | `facturazen-api-prod` |
-| Función | `facturazen-api-dev` | `facturazen-api-prod` |
-| Rol IAM deploy | `facturazen-api-deploy-dev` | `facturazen-api-deploy-prod` |
-| Rol IAM ejecución | `facturazen-api-lambda-dev` | `facturazen-api-lambda-prod` |
-| Memoria | 256 MB | 512 MB |
-| Timeout | 10 s | 15 s |
-| Retención logs | 30 días | 90 días |
+Problemas encontrados durante el proceso de despliegue inicial (DT-04), documentados para referencia futura.
 
 ---
 
-## Seguridad del endpoint
+### `Runtime.ImportModuleError: Cannot find module 'X'`
 
-`AuthType: AWS_IAM` — solo identidades AWS con permiso `lambda:InvokeFunctionUrl` pueden invocar el endpoint. No es accesible públicamente desde un navegador sin configuración adicional.
+**Síntoma:** La Lambda arranca y falla inmediatamente con este error en CloudWatch.
 
-Para habilitar acceso desde aplicaciones web o móviles sin firma AWS, se requiere una decisión explícita de arquitectura (fuera del alcance de DT-04).
+**Causa:** El string del `Handler` en `template.yaml` tiene puntos en el nombre del archivo. Lambda Node.js divide en el **primer** punto para separar la ruta del módulo del nombre del export. Por ejemplo, `infrastructure/http/lambda.linea.handler` resuelve a módulo `infrastructure/http/lambda` (no existe) en lugar de `infrastructure/http/lambda.linea`.
+
+**Solución:** Los archivos handler no deben tener puntos en el nombre. Usar nombres simples como `calculator.ts` con handler `infrastructure/http/calculator.handler`.
 
 ---
 
-## Seguridad del pipeline CI/CD
+### `SAM transform rechaza !If en propiedades de Auth`
 
-Los workflows `deploy-dev.yml` y `deploy-prod.yml` verifican antes de obtener credenciales AWS:
+**Síntoma:** `sam validate` o `sam deploy` falla con error de transform al intentar usar `!If` en `Auth`, `ApiId` de eventos, o `Condition` en eventos de una `AWS::Serverless::HttpApi`.
 
-1. Evento de origen `push` (no `pull_request` ni `workflow_dispatch` externo)
-2. Repositorio de origen coincide con el repositorio oficial (bloquea forks)
-3. Rama exacta autorizada (`develop` para DEV, `main` para PROD)
-4. Quality Gate concluido con `success`
-5. SHA del workflow_run coincide con el HEAD actual de la rama (bloquea despliegues obsoletos)
-6. Integridad del artefacto (handler, dependencias, template.yaml)
+**Causa:** SAM transform evalúa las propiedades de `Auth` antes que CloudFormation resuelva las condiciones. No es un bug — es una limitación de diseño del transform.
 
-Los valores no confiables (`head_branch`, `head_repository.full_name`, `conclusion`) se pasan
-como variables de entorno, no interpolados directamente en scripts shell.
+**Solución:** Usar un único `HttpApi` sin `Auth`. Implementar la autenticación PROD mediante `AWS::ApiGatewayV2::Route` nativo con `Condition: UseIamAuth` y `AuthorizationType: AWS_IAM`. CloudFormation sí resuelve condiciones en recursos nativos.
 
-### Protección contra despliegues obsoletos
+---
 
-`cancel-in-progress: false` encola despliegues pero no garantiza orden cronológico
-si dos runs se solapan. La verificación de SHA resuelve esto: si el SHA del
-workflow_run no coincide con el HEAD actual de la rama, el despliegue se omite
-con un mensaje auditable. El run del commit más reciente desplegará correctamente.
+### `AccessLogSettings.Format` rechazado por API Gateway
+
+**Síntoma:** El deploy falla con error de validación en `AccessLogSettings.Format`.
+
+**Causa:** El formato multilínea YAML (`>-`) introduce espacios o saltos de línea en el string, que API Gateway rechaza. El formato debe ser JSON en una sola línea.
+
+**Solución:** Escribir el formato como string en una sola línea en el YAML:
+
+```yaml
+Format: '{"requestId":"$context.requestId","status":"$context.status"}'
+```
+
+---
+
+### Stack en estado `ROLLBACK_COMPLETE`
+
+**Síntoma:** `sam deploy` falla con `Stack is in ROLLBACK_COMPLETE state and can not be updated`.
+
+**Causa:** Un deploy anterior falló y CloudFormation dejó la stack en estado `ROLLBACK_COMPLETE`. Este estado no permite updates — solo eliminación.
+
+**Solución:** Eliminar la stack manualmente antes de volver a desplegar:
+
+```bash
+aws cloudformation delete-stack \
+  --stack-name facturazen-api-dev \
+  --region us-west-2 \
+  --profile centauro
+
+# Esperar a que se elimine completamente
+aws cloudformation wait stack-delete-complete \
+  --stack-name facturazen-api-dev \
+  --region us-west-2 \
+  --profile centauro
+```
+
+---
+
+### Permisos IAM faltantes en el rol de despliegue
+
+**Síntoma:** El deploy falla con `AccessDenied` en algún paso de CloudFormation.
+
+**Causa:** El rol de despliegue (`facturazen-api-deploy-dev`) no tiene el permiso requerido para la operación que CloudFormation intenta ejecutar.
+
+**Solución:** Agregar el permiso faltante en `scripts/aws/infra/bootstrap-iam.yml` y re-ejecutar el bootstrap:
+
+```bash
+aws cloudformation deploy \
+  --template-file scripts/aws/infra/bootstrap-iam.yml \
+  --stack-name facturazen-api-iam-bootstrap \
+  --region us-west-2 \
+  --capabilities CAPABILITY_NAMED_IAM \
+  --profile centauro
+```
+
+Permisos que requieren `resource: "*"` (no aceptan ARN específico):
+- `logs:DescribeLogGroups` — API Gateway lo invoca internamente al configurar `AccessLogSettings`
+- `logs:CreateLogDelivery` y relacionados (`GetLogDelivery`, `UpdateLogDelivery`, `DeleteLogDelivery`, `ListLogDeliveries`, `PutResourcePolicy`, `DescribeResourcePolicies`)
+
+---
+
+### `logs:DescribeLogGroups` con ARN específico falla
+
+**Síntoma:** El deploy falla con `AccessDenied` en `logs:DescribeLogGroups` aunque el permiso esté definido con el ARN del log group.
+
+**Causa:** API Gateway invoca `logs:DescribeLogGroups` internamente al configurar `AccessLogSettings`, y lo hace con un scope más amplio que el ARN específico del log group.
+
+**Solución:** Definir el permiso con `Resource: "*"` en el bootstrap IAM.
+
+---
+
+### CloudWatch Logs role de cuenta ya existe
+
+**Síntoma:** El deploy falla con error al intentar crear el rol de CloudWatch Logs para API Gateway, indicando que ya existe uno.
+
+**Causa:** API Gateway requiere un único rol de cuenta para escribir logs en CloudWatch. Si ya existe (creado por otro stack), no se puede crear otro.
+
+**Solución:** No crear el rol en `template.yaml`. El rol existente en la cuenta (`arn:aws:iam::191127002560:role/ftp-marketing-stack-ApiCloudWatchLogsRole-18I59TB8S1B7K`) ya está configurado y API Gateway lo usa automáticamente.
+
+---
+
+### Smoke test falla con HTTP 500 tras deploy exitoso
+
+**Síntoma:** La infraestructura se despliega sin errores pero el smoke test retorna `{"message":"Internal Server Error"}`.
+
+**Diagnóstico:** Ver logs de CloudWatch inmediatamente después del fallo:
+
+```bash
+aws logs tail /aws/lambda/facturazen-api-calculator-dev \
+  --region us-west-2 \
+  --since 10m \
+  --format short \
+  --profile centauro
+```
+
+**Causas comunes:**
+- `Runtime.ImportModuleError` → ver sección de handler más arriba
+- Error de importación de módulo interno → verificar que `npm run build:lambda` completó sin errores y que `dist/` contiene todos los archivos esperados
+- Variable de entorno faltante → verificar `Environment.Variables` en `template.yaml`
