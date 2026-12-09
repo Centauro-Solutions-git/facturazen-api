@@ -1,0 +1,45 @@
+# samconfig.toml — Configuración de despliegue AWS SAM para facturazen-api
+#
+# Uso local (requiere perfil AWS "centauro"):
+#   npm run build:lambda && sam build --config-env dev
+#   AWS_PROFILE=centauro sam deploy --config-env dev
+#
+# En CI/CD las credenciales se obtienen via OIDC; no se usa perfil local.
+#
+# Nota: parameter_overrides debe ser un string con formato "Key=Value Key2=Value2".
+# Las tablas TOML anidadas ([env.global.parameters.parameter_overrides]) son
+# sintaxis TOML válida pero SAM CLI las rechaza — requiere string plano.
+#
+# Autenticación:
+#   La autenticación de las rutas ya no es un parámetro de despliegue.
+#   Se controla mediante la condición IsProd en template.yaml:
+#     Environment=dev  → IsProd=false → AuthorizationType: NONE (acceso público)
+#     Environment=prod → IsProd=true  → AuthorizationType: AWS_IAM (SigV4 requerido)
+
+version = 0.1
+
+# ─── DEV — us-west-2 (Oregon) ─────────────────────────────────────────────────
+
+[dev.global.parameters]
+stack_name              = "facturazen-api-dev"
+region                  = "us-west-2"
+confirm_changeset       = false
+fail_on_empty_changeset = false
+resolve_s3              = true
+s3_prefix               = "facturazen-api-dev"
+capabilities            = "CAPABILITY_IAM CAPABILITY_NAMED_IAM"
+tags                    = "Enviroment=Dev Product=Facturazen Project=\"Facturazen 3.0\" Service=SAM"
+parameter_overrides     = "Environment=dev MemorySize=256 Timeout=10 LogRetentionDays=30"
+
+# ─── PROD — us-east-1 (N. Virginia) ───────────────────────────────────────────
+
+[prod.global.parameters]
+stack_name              = "facturazen-api-prod"
+region                  = "us-east-1"
+confirm_changeset       = false
+fail_on_empty_changeset = false
+resolve_s3              = true
+s3_prefix               = "facturazen-api-prod"
+capabilities            = "CAPABILITY_IAM CAPABILITY_NAMED_IAM"
+tags                    = "Enviroment=Prod Product=Facturazen Project=\"Facturazen 3.0\" Service=SAM"
+parameter_overrides     = "Environment=prod MemorySize=512 Timeout=15 LogRetentionDays=90"

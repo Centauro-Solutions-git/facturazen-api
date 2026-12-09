@@ -1,0 +1,378 @@
+# .github/workflows/deploy-dev.yml
+# Deploy DEV — facturazen-api
+#
+# Se activa cuando Quality Gate completa exitosamente en develop.
+# Descarga el artefacto SAM build del CI y despliega sin reconstruir,
+# garantizando que se despliega exactamente el commit validado.
+# Despliega en AWS us-west-2 (Oregon) usando OIDC.
+#
+# Arquitectura: API Gateway HTTP API + dos Lambdas especializadas.
+# DEV: RouteAuthorizationType=NONE (acceso público HTTPS sin credenciales).
+#
+# RAMA PREDETERMINADA: la rama predeterminada de este repositorio es 'develop'.
+# workflow_run evalúa los workflows desde la rama predeterminada, por lo que
+# este archivo debe existir en 'develop' para activarse correctamente.
+#
+# Seguridad workflow_run:
+# - Verifica evento push (no pull_request).
+# - Verifica repositorio de origen (bloquea forks).
+# - Verifica rama develop.
+# - Verifica Quality Gate exitoso.
+# - Primera verificación SHA: antes de descargar el artefacto.
+# - Verificación SHA-256 del artefacto: detecta corrupción en tránsito.
+#   No es prueba de procedencia independiente (ver comentario en el step).
+# - Segunda verificación SHA: inmediatamente antes de sam deploy.
+# - Extracción segura: directorio temporal, validación de rutas, symlinks, hardlinks.
+# - Valores no confiables pasados como variables de entorno, no interpolados en shell.
+#
+# Smoke tests: invocaciones funcionales reales a ambas Lambdas via API Gateway.
+# El despliegue se considera verificado solo cuando ambas Lambdas responden
+# correctamente a través del API Gateway real.
+
+name: Deploy DEV
+
+on:
+  workflow_run:
+    workflows: ['Quality Gate']
+    types: [completed]
+    branches: [develop]
+
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false # Encolar; no cancelar despliegues en curso
+
+jobs:
+  deploy-dev:
+    name: Deploy → DEV (us-west-2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: dev
+
+    permissions:
+      id-token: write  # Requerido para OIDC
+      contents: read
+      actions: read    # Requerido para download-artifact cross-workflow
+
+    steps:
+      # ── Verificaciones de seguridad ANTES de obtener credenciales AWS ────────
+
+      - name: Verificar evento de origen (push, no pull_request)
+        env:
+          EVENT_NAME: ${{ github.event.workflow_run.event }}
+        run: |
+          if [ "${EVENT_NAME}" != "push" ]; then
+            echo "[SEGURIDAD] Despliegue bloqueado: evento '${EVENT_NAME}' no es 'push'."
+            exit 1
+          fi
+          echo "[OK] Evento de origen: ${EVENT_NAME}"
+
+      - name: Verificar repositorio de origen
+        env:
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          EXPECTED_REPO: ${{ github.repository }}
+        run: |
+          if [ "${HEAD_REPO}" != "${EXPECTED_REPO}" ]; then
+            echo "[SEGURIDAD] Despliegue bloqueado: repositorio '${HEAD_REPO}' != '${EXPECTED_REPO}'."
+            echo "            Los forks no pueden desplegar."
+            exit 1
+          fi
+          echo "[OK] Repositorio de origen: ${HEAD_REPO}"
+
+      - name: Verificar rama autorizada para DEV
+        env:
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          if [ "${HEAD_BRANCH}" != "develop" ]; then
+            echo "[SEGURIDAD] Despliegue DEV bloqueado: rama '${HEAD_BRANCH}' no autorizada."
+            exit 1
+          fi
+          echo "[OK] Rama: ${HEAD_BRANCH}"
+
+      - name: Verificar Quality Gate exitoso
+        env:
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          if [ "${CONCLUSION}" != "success" ]; then
+            echo "[ERROR] Quality Gate terminó con: ${CONCLUSION}"
+            exit 1
+          fi
+          echo "[OK] Quality Gate: ${CONCLUSION}"
+
+      - name: Verificar SHA vigente (primera comprobación)
+        id: sha-check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          CURRENT_SHA=$(gh api "repos/${REPO}/branches/develop" --jq '.commit.sha')
+          if [ "${WORKFLOW_SHA}" != "${CURRENT_SHA}" ]; then
+            echo "[OMITIDO] SHA ${WORKFLOW_SHA} superado por HEAD ${CURRENT_SHA}."
+            echo "          El run del commit más reciente desplegará correctamente."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "[OK] SHA vigente: ${WORKFLOW_SHA}"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # ── Checkout y artefacto ─────────────────────────────────────────────────
+
+      - name: Checkout en SHA exacto
+        if: steps.sha-check.outputs.skip != 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Download artefacto SAM build (tar + sha256)
+        if: steps.sha-check.outputs.skip != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: sam-build-${{ github.event.workflow_run.head_sha }}
+          path: /tmp/artifacts/
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Verificar integridad SHA-256 del artefacto
+        if: steps.sha-check.outputs.skip != 'true'
+        # El archivo sam-build.sha256 y el tar provienen del mismo artefacto
+        # de GitHub Actions. La comparación detecta corrupción o modificación
+        # accidental en tránsito (descarga parcial, error de almacenamiento),
+        # pero NO constituye prueba criptográfica de procedencia independiente:
+        # ambos archivos fueron subidos por el mismo job de CI y descargados
+        # juntos. Ver docs/estado-proyecto.md para evaluación de Artifact Attestations.
+        run: |
+          EXPECTED_SHA=$(cat /tmp/artifacts/sam-build.sha256 | tr -d '[:space:]')
+          ACTUAL_SHA=$(sha256sum /tmp/artifacts/sam-build.tar.gz | awk '{print $1}')
+          if [ "${EXPECTED_SHA}" != "${ACTUAL_SHA}" ]; then
+            echo "[ERROR] SHA-256 del artefacto no coincide."
+            echo "        Esperado (CI)   : ${EXPECTED_SHA}"
+            echo "        Calculado (aquí): ${ACTUAL_SHA}"
+            exit 1
+          fi
+          echo "[OK] SHA-256 verificado (detección de corrupción en tránsito): ${ACTUAL_SHA}"
+
+      - name: Desempaquetar artefacto SAM (extracción segura)
+        if: steps.sha-check.outputs.skip != 'true'
+        env:
+          EXPECTED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          # 1. Extraer en directorio temporal aislado
+          EXTRACT_DIR=$(mktemp -d)
+          tar -xzf /tmp/artifacts/sam-build.tar.gz \
+            --no-same-owner \
+            --no-overwrite-dir \
+            -C "${EXTRACT_DIR}"
+
+          # 2. Rechazar rutas absolutas o con traversal (..)
+          BAD_PATHS=$(tar -tzf /tmp/artifacts/sam-build.tar.gz \
+            | grep -E '^/|(\.\.\/|\/\.\.)' || true)
+          if [ -n "${BAD_PATHS}" ]; then
+            echo "[SEGURIDAD] Rutas peligrosas detectadas en el tar:"
+            echo "${BAD_PATHS}"
+            rm -rf "${EXTRACT_DIR}"
+            exit 1
+          fi
+
+          # 3. Rechazar enlaces simbólicos
+          SYMLINKS=$(find "${EXTRACT_DIR}" -type l 2>/dev/null || true)
+          if [ -n "${SYMLINKS}" ]; then
+            echo "[SEGURIDAD] Enlaces simbólicos detectados en el artefacto:"
+            echo "${SYMLINKS}"
+            rm -rf "${EXTRACT_DIR}"
+            exit 1
+          fi
+
+          # 4. Rechazar hardlinks (nlink > 1 en archivos regulares)
+          HARDLINKS=$(find "${EXTRACT_DIR}" -type f -links +1 2>/dev/null || true)
+          if [ -n "${HARDLINKS}" ]; then
+            echo "[SEGURIDAD] Hardlinks detectados en el artefacto:"
+            echo "${HARDLINKS}"
+            rm -rf "${EXTRACT_DIR}"
+            exit 1
+          fi
+
+          # 5. Verificar estructura esperada (dos funciones) antes de mover
+          test -f "${EXTRACT_DIR}/.aws-sam/build/template.yaml" || {
+            echo "[ERROR] template.yaml no encontrado en artefacto"
+            rm -rf "${EXTRACT_DIR}"; exit 1
+          }
+          test -f "${EXTRACT_DIR}/.aws-sam/build/CalculadoraLineaFunction/infrastructure/http/lambda.linea.js" || {
+            echo "[ERROR] Handler línea no encontrado en artefacto"
+            rm -rf "${EXTRACT_DIR}"; exit 1
+          }
+          test -f "${EXTRACT_DIR}/.aws-sam/build/CalculadoraDocumentalFunction/infrastructure/http/lambda.documental.js" || {
+            echo "[ERROR] Handler documental no encontrado en artefacto"
+            rm -rf "${EXTRACT_DIR}"; exit 1
+          }
+          test -f "${EXTRACT_DIR}/.aws-sam/build/CalculadoraLineaFunction/node_modules/decimal.js/decimal.js" || {
+            echo "[ERROR] decimal.js no encontrado en artefacto"
+            rm -rf "${EXTRACT_DIR}"; exit 1
+          }
+
+          # 6. Mover a ubicación definitiva
+          cp -a "${EXTRACT_DIR}/.aws-sam" "$GITHUB_WORKSPACE/"
+          rm -rf "${EXTRACT_DIR}"
+          echo "[OK] Artefacto SAM desempaquetado de forma segura para SHA: ${EXPECTED_SHA}"
+
+      # ── Despliegue ───────────────────────────────────────────────────────────
+
+      - name: Setup AWS SAM CLI
+        if: steps.sha-check.outputs.skip != 'true'
+        uses: aws-actions/setup-sam@v2
+        with:
+          use-installer: true
+
+      - name: Configurar credenciales AWS (OIDC)
+        if: steps.sha-check.outputs.skip != 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-west-2
+
+      - name: Verificar SHA vigente (segunda comprobación, pre-deploy)
+        if: steps.sha-check.outputs.skip != 'true'
+        id: sha-check-pre-deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_SHA: ${{ github.event.workflow_run.head_sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          CURRENT_SHA=$(gh api "repos/${REPO}/branches/develop" --jq '.commit.sha')
+          if [ "${WORKFLOW_SHA}" != "${CURRENT_SHA}" ]; then
+            echo "[OMITIDO] SHA ${WORKFLOW_SHA} superado por HEAD ${CURRENT_SHA} (pre-deploy)."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "[OK] SHA pre-deploy confirmado: ${WORKFLOW_SHA}"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: SAM deploy DEV
+        if: steps.sha-check.outputs.skip != 'true' && steps.sha-check-pre-deploy.outputs.skip != 'true'
+        run: |
+          sam deploy \
+            --config-env dev \
+            --config-file "$GITHUB_WORKSPACE/samconfig.toml" \
+            --template-file "$GITHUB_WORKSPACE/.aws-sam/build/template.yaml" \
+            --no-confirm-changeset \
+            --no-fail-on-empty-changeset \
+            --no-progressbar
+
+      # ── Outputs y smoke tests ────────────────────────────────────────────────
+
+      - name: Obtener outputs de la stack DEV
+        if: steps.sha-check.outputs.skip != 'true' && steps.sha-check-pre-deploy.outputs.skip != 'true'
+        id: stack-outputs
+        run: |
+          API_URL=$(aws cloudformation describe-stacks \
+            --stack-name facturazen-api-dev \
+            --region us-west-2 \
+            --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" \
+            --output text)
+          LINEA_FUNCTION=$(aws cloudformation describe-stacks \
+            --stack-name facturazen-api-dev \
+            --region us-west-2 \
+            --query "Stacks[0].Outputs[?OutputKey=='LineaFunctionName'].OutputValue" \
+            --output text)
+          DOCUMENTAL_FUNCTION=$(aws cloudformation describe-stacks \
+            --stack-name facturazen-api-dev \
+            --region us-west-2 \
+            --query "Stacks[0].Outputs[?OutputKey=='DocumentalFunctionName'].OutputValue" \
+            --output text)
+          echo "api_url=${API_URL}" >> "$GITHUB_OUTPUT"
+          echo "linea_function=${LINEA_FUNCTION}" >> "$GITHUB_OUTPUT"
+          echo "documental_function=${DOCUMENTAL_FUNCTION}" >> "$GITHUB_OUTPUT"
+          echo "[OK] API URL: ${API_URL}"
+          echo "[OK] Lambda línea: ${LINEA_FUNCTION}"
+          echo "[OK] Lambda documental: ${DOCUMENTAL_FUNCTION}"
+
+      - name: Smoke test — CalculadoraLineaFunction via API Gateway (DEV, sin auth)
+        if: steps.sha-check.outputs.skip != 'true' && steps.sha-check-pre-deploy.outputs.skip != 'true'
+        # DEV: AuthorizationType=NONE (condición IsProd=false) — solicitud HTTPS sin credenciales.
+        # ApiUrl ya incluye el stage: https://<id>.execute-api.<region>.amazonaws.com/v1/
+        # La ruta completa es ${API_URL}calculos/lineas (NO concatenar v1 nuevamente).
+        # Payload determinista: FE, 1 unidad a 1000, IVA 13%.
+        # Resultado esperado: montoTotal=1000.00000, montoTotalLinea=1130.00000.
+        env:
+          API_URL: ${{ steps.stack-outputs.outputs.api_url }}
+        run: |
+          # Verificar que API_URL no produce duplicación /v1/v1/
+          if echo "${API_URL}" | grep -qE '/v1/v1'; then
+            echo "[ERROR] API_URL contiene /v1/v1/ — duplicación de stage detectada: ${API_URL}"
+            exit 1
+          fi
+
+          RESPONSE=$(curl -sf \
+            -X POST "${API_URL}calculos/lineas" \
+            -H 'Content-Type: application/json' \
+            -d '{"tipoDocumento":"FE","lineas":[{"numeroLinea":1,"cantidad":"1","precioUnitario":"1000","impuestos":[{"codigo":"01","codigoTarifaIVA":"08","tarifa":"13.00"}]}]}' \
+            -w '\n%{http_code}' 2>/dev/null)
+          HTTP_STATUS=$(echo "${RESPONSE}" | tail -1)
+          BODY=$(echo "${RESPONSE}" | head -n -1)
+
+          if [ "${HTTP_STATUS}" != "200" ]; then
+            echo "[ERROR] Smoke test línea: HTTP ${HTTP_STATUS} — se esperaba 200"
+            echo "Body: ${BODY}"
+            exit 1
+          fi
+
+          MONTO_TOTAL=$(echo "${BODY}" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['lineas'][0]['montoTotal'])")
+          MONTO_LINEA=$(echo "${BODY}" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['lineas'][0]['montoTotalLinea'])")
+
+          if [ "${MONTO_TOTAL}" != "1000.00000" ]; then
+            echo "[ERROR] montoTotal esperado 1000.00000, obtenido: ${MONTO_TOTAL}"
+            exit 1
+          fi
+          if [ "${MONTO_LINEA}" != "1130.00000" ]; then
+            echo "[ERROR] montoTotalLinea esperado 1130.00000, obtenido: ${MONTO_LINEA}"
+            exit 1
+          fi
+          echo "[OK] Smoke test CalculadoraLineaFunction — HTTP ${HTTP_STATUS}, montoTotal=${MONTO_TOTAL}, montoTotalLinea=${MONTO_LINEA}"
+
+      - name: Smoke test — CalculadoraDocumentalFunction via API Gateway (DEV, sin auth)
+        if: steps.sha-check.outputs.skip != 'true' && steps.sha-check-pre-deploy.outputs.skip != 'true'
+        # DEV: AuthorizationType=NONE (condición IsProd=false) — solicitud HTTPS sin credenciales.
+        # ApiUrl ya incluye el stage — la ruta completa es ${API_URL}calculos/documento.
+        # Payload determinista: FE, 1 unidad a 1000, IVA 13%.
+        # Resultado esperado: totalVenta=1000.00000, totalComprobante=1130.00000.
+        env:
+          API_URL: ${{ steps.stack-outputs.outputs.api_url }}
+        run: |
+          RESPONSE=$(curl -sf \
+            -X POST "${API_URL}calculos/documento" \
+            -H 'Content-Type: application/json' \
+            -d '{"tipoDocumento":"FE","lineas":[{"numeroLinea":1,"cantidad":"1","precioUnitario":"1000","impuestos":[{"codigo":"01","codigoTarifaIVA":"08","tarifa":"13.00"}]}]}' \
+            -w '\n%{http_code}' 2>/dev/null)
+          HTTP_STATUS=$(echo "${RESPONSE}" | tail -1)
+          BODY=$(echo "${RESPONSE}" | head -n -1)
+
+          if [ "${HTTP_STATUS}" != "200" ]; then
+            echo "[ERROR] Smoke test documental: HTTP ${HTTP_STATUS} — se esperaba 200"
+            echo "Body: ${BODY}"
+            exit 1
+          fi
+
+          TOTAL_VENTA=$(echo "${BODY}" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['resumen']['totalVenta'])")
+          TOTAL_COMPROBANTE=$(echo "${BODY}" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['resumen']['totalComprobante'])")
+
+          if [ "${TOTAL_VENTA}" != "1000.00000" ]; then
+            echo "[ERROR] totalVenta esperado 1000.00000, obtenido: ${TOTAL_VENTA}"
+            exit 1
+          fi
+          if [ "${TOTAL_COMPROBANTE}" != "1130.00000" ]; then
+            echo "[ERROR] totalComprobante esperado 1130.00000, obtenido: ${TOTAL_COMPROBANTE}"
+            exit 1
+          fi
+          echo "[OK] Smoke test CalculadoraDocumentalFunction — HTTP ${HTTP_STATUS}, totalVenta=${TOTAL_VENTA}, totalComprobante=${TOTAL_COMPROBANTE}"
+
+      - name: Resumen
+        if: always()
+        run: |
+          echo "Commit          : ${{ github.event.workflow_run.head_sha }}"
+          echo "Rama            : ${{ github.event.workflow_run.head_branch }}"
+          echo "Ambiente        : DEV (us-west-2)"
+          echo "API URL         : ${{ steps.stack-outputs.outputs.api_url }}"
+          echo "Lambda línea    : ${{ steps.stack-outputs.outputs.linea_function }}"
+          echo "Lambda documental: ${{ steps.stack-outputs.outputs.documental_function }}"
+          echo "Estado          : ${{ job.status }}"
+          echo "Skip (pre)      : ${{ steps.sha-check.outputs.skip }}"
+          echo "Skip (deploy)   : ${{ steps.sha-check-pre-deploy.outputs.skip }}"

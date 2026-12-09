@@ -1,0 +1,417 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  Factura Zen 3.0 - IAM bootstrap para facturazen-api:
+  roles de despliegue DEV y PROD via GitHub OIDC.
+  El proveedor OIDC ya existe (creado por facturazen-web bootstrap-iam.yml).
+  El rol de ejecución Lambda lo crea SAM en template.yaml.
+
+# ─── DECISIÓN: roles DEV y PROD en un único stack ────────────────────────────
+#
+# Ambos roles se crean en un único stack CloudFormation (IAM es global).
+# Alternativa descartada: dos stacks separados.
+#
+# Justificación:
+# - El bootstrap lo ejecuta un administrador una sola vez; dos stacks añaden
+#   complejidad operativa sin beneficio de seguridad adicional.
+# - Los roles son independientes: trust policies distintas, condicionadas a
+#   rama y environment diferentes (develop/dev vs main/prod).
+# - El rol PROD no se activa hasta que exista el environment 'prod' en GitHub
+#   con AWS_DEPLOY_ROLE_ARN configurado.
+# - Si se requiere separación de responsabilidades estricta en el futuro,
+#   dividir en dos stacks es un cambio menor y reversible.
+#
+# ─────────────────────────────────────────────────────────────────────────────
+
+# ─── VERIFICACIÓN DEL SUB OIDC ANTES DE DESPLEGAR ────────────────────────────
+#
+# GitHub OIDC emite tokens con un campo "sub" que identifica el origen del
+# workflow. El formato estándar para repositorios en organizaciones es:
+#
+#   repo:<Org>/<Repo>:ref:refs/heads/<branch>
+#   repo:<Org>/<Repo>:environment:<env>
+#
+# CÓMO VERIFICAR EL SUB REAL sin asumir ningún rol externo:
+#
+# Crear un workflow temporal en este repositorio (no en facturazen-web):
+#
+#   name: Debug OIDC sub
+#   on:
+#     workflow_dispatch:
+#   jobs:
+#     debug:
+#       runs-on: ubuntu-latest
+#       permissions:
+#         id-token: write
+#         contents: read
+#       steps:
+#         - name: Obtener y decodificar token OIDC
+#           run: |
+#             TOKEN=$(curl -sSf \
+#               -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+#               "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com" \
+#               | python3 -c "import sys,json; print(json.load(sys.stdin)['value'])")
+#             # Decodificar solo el payload (parte central del JWT)
+#             # No se imprime el token completo — solo el campo sub
+#             echo "${TOKEN}" | cut -d. -f2 | \
+#               python3 -c "
+#             import sys, json, base64
+#             p = sys.stdin.read().strip()
+#             p += '=' * (4 - len(p) % 4)
+#             payload = json.loads(base64.b64decode(p))
+#             print('sub:', payload.get('sub'))
+#             print('aud:', payload.get('aud'))
+#             print('iss:', payload.get('iss'))
+#             "
+#
+# Ejecutar el workflow manualmente desde la rama develop (workflow_dispatch).
+# Revisar el campo "sub" en los logs.
+# Eliminar el workflow temporal después de verificar.
+#
+# IMPORTANTE:
+# - No imprimir el token JWT completo en logs (contiene firma criptográfica).
+# - No asumir roles de otros proyectos (facturazen-web) para este diagnóstico.
+# - Si el sub difiere del formato esperado, actualizar las condiciones
+#   StringLike en este template antes de desplegarlo.
+#
+# ─────────────────────────────────────────────────────────────────────────────
+
+Parameters:
+  GitHubOrg:
+    Type: String
+    Default: Centauro-Solutions-git
+    Description: Organización GitHub (case-sensitive).
+
+  GitHubRepo:
+    Type: String
+    Default: facturazen-api
+    Description: Nombre del repositorio GitHub (sin org/).
+
+  AwsAccountId:
+    Type: String
+    Default: '191127002560'
+    Description: ID de cuenta AWS (12 dígitos).
+
+Resources:
+
+  # ─── Rol de despliegue DEV ───────────────────────────────────────────────────
+  # Permite a GitHub Actions desplegar la stack SAM en us-west-2.
+  # Restricción: solo desde la rama develop o el environment dev.
+  DeployRoleDev:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: facturazen-api-deploy-dev
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub 'arn:aws:iam::${AwsAccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                'token.actions.githubusercontent.com:aud': sts.amazonaws.com
+              StringLike:
+                'token.actions.githubusercontent.com:sub':
+                  - !Sub 'repo:${GitHubOrg}/${GitHubRepo}:ref:refs/heads/develop'
+                  - !Sub 'repo:${GitHubOrg}/${GitHubRepo}:environment:dev'
+      Policies:
+        - PolicyName: facturazen-api-deploy-dev-sam
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # CloudFormation — stack DEV y stack SAM CLI managed
+              - Sid: CloudFormationDev
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateStack
+                  - cloudformation:UpdateStack
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:GetTemplate
+                  - cloudformation:GetTemplateSummary
+                  - cloudformation:ValidateTemplate
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:ListStackResources
+                Resource:
+                  - !Sub 'arn:aws:cloudformation:us-west-2:${AwsAccountId}:stack/facturazen-api-dev/*'
+                  - !Sub 'arn:aws:cloudformation:us-west-2:${AwsAccountId}:stack/aws-sam-cli-managed-default/*'
+              # CloudFormation transform — requerido por AWS::Serverless-2016-10-31
+              - Sid: CloudFormationTransformDev
+                Effect: Allow
+                Action:
+                  - cloudformation:GetTemplateSummary
+                Resource: '*'
+              # Lambda — dos funciones DEV (línea y documental)
+              # Sin permisos de Function URL (eliminados en DT-04: se usa API Gateway).
+              - Sid: LambdaDev
+                Effect: Allow
+                Action:
+                  - lambda:CreateFunction
+                  - lambda:UpdateFunctionCode
+                  - lambda:UpdateFunctionConfiguration
+                  - lambda:GetFunction
+                  - lambda:GetFunctionConfiguration
+                  - lambda:AddPermission
+                  - lambda:RemovePermission
+                  - lambda:InvokeFunction
+                  - lambda:TagResource
+                  - lambda:ListTags
+                Resource:
+                  - !Sub 'arn:aws:lambda:us-west-2:${AwsAccountId}:function:facturazen-api-linea-dev'
+                  - !Sub 'arn:aws:lambda:us-west-2:${AwsAccountId}:function:facturazen-api-documental-dev'
+              # API Gateway HTTP API — DEV
+              # Permisos para crear/actualizar la API, rutas, integraciones y stage.
+              - Sid: ApiGatewayDev
+                Effect: Allow
+                Action:
+                  - apigateway:GET
+                  - apigateway:POST
+                  - apigateway:PUT
+                  - apigateway:PATCH
+                  - apigateway:DELETE
+                  - apigateway:TagResource
+                Resource:
+                  - !Sub 'arn:aws:apigateway:us-west-2::/apis'
+                  - !Sub 'arn:aws:apigateway:us-west-2::/apis/*'
+              # IAM — roles de ejecución Lambda (SAM los crea/actualiza)
+              - Sid: IamLambdaRoleDev
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:AttachRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:PutRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:GetRole
+                  - iam:GetRolePolicy
+                  - iam:PassRole
+                  - iam:TagRole
+                  - iam:UntagRole
+                  - iam:UpdateRole
+                  - iam:DeleteRole
+                Resource:
+                  - !Sub 'arn:aws:iam::${AwsAccountId}:role/facturazen-api-lambda-linea-dev'
+                  - !Sub 'arn:aws:iam::${AwsAccountId}:role/facturazen-api-lambda-documental-dev'
+              # CloudWatch Logs — grupos de logs DEV (dos Lambdas + API Gateway)
+              - Sid: LogsDev
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:PutRetentionPolicy
+                  - logs:DescribeLogGroups
+                  - logs:TagLogGroup
+                  - logs:TagResource
+                  - logs:DeleteLogGroup
+                Resource:
+                  - !Sub 'arn:aws:logs:us-west-2:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-linea-dev'
+                  - !Sub 'arn:aws:logs:us-west-2:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-linea-dev:*'
+                  - !Sub 'arn:aws:logs:us-west-2:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-documental-dev'
+                  - !Sub 'arn:aws:logs:us-west-2:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-documental-dev:*'
+                  - !Sub 'arn:aws:logs:us-west-2:${AwsAccountId}:log-group:/aws/apigateway/facturazen-api-dev'
+                  - !Sub 'arn:aws:logs:us-west-2:${AwsAccountId}:log-group:/aws/apigateway/facturazen-api-dev:*'
+              # S3 — bucket SAM CLI managed (para artefactos de despliegue)
+              # Permisos de configuración requeridos por SAM CLI managed stack
+              # en el primer despliegue desde cero (crea y configura el bucket):
+              #   - PutBucketPublicAccessBlock: SAM bloquea acceso público explícitamente.
+              #   - PutBucketTagging: SAM etiqueta el bucket con metadatos del proyecto.
+              #   - GetBucketPublicAccessBlock / GetBucketTagging: lectura de estado
+              #     actual antes de aplicar configuración (idempotencia en re-despliegues).
+              # KMS: el bucket SAM managed usa SSE-S3 por defecto; no se requieren
+              # permisos KMS salvo que se configure una CMK explícita.
+              - Sid: S3SamDev
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:ListBucket
+                  - s3:CreateBucket
+                  - s3:GetBucketLocation
+                  - s3:GetEncryptionConfiguration
+                  - s3:PutEncryptionConfiguration
+                  - s3:GetBucketPolicy
+                  - s3:PutBucketPolicy
+                  - s3:GetBucketVersioning
+                  - s3:PutBucketVersioning
+                  - s3:PutBucketPublicAccessBlock
+                  - s3:GetBucketPublicAccessBlock
+                  - s3:PutBucketTagging
+                  - s3:GetBucketTagging
+                Resource:
+                  - !Sub 'arn:aws:s3:::aws-sam-cli-managed-default-samclisourcebucket-*'
+                  - !Sub 'arn:aws:s3:::aws-sam-cli-managed-default-samclisourcebucket-*/*'
+      Tags:
+        - Key: Enviroment
+          Value: Dev
+        - Key: Name
+          Value: facturazen-api-deploy-dev
+        - Key: Product
+          Value: Facturazen
+        - Key: Project
+          Value: Facturazen 3.0
+        - Key: Service
+          Value: IAM
+
+  # ─── Rol de despliegue PROD ──────────────────────────────────────────────────
+  # Permite a GitHub Actions desplegar la stack SAM en us-east-1.
+  # Restricción: solo desde la rama main o el environment prod.
+  DeployRoleProd:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: facturazen-api-deploy-prod
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub 'arn:aws:iam::${AwsAccountId}:oidc-provider/token.actions.githubusercontent.com'
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                'token.actions.githubusercontent.com:aud': sts.amazonaws.com
+              StringLike:
+                'token.actions.githubusercontent.com:sub':
+                  - !Sub 'repo:${GitHubOrg}/${GitHubRepo}:ref:refs/heads/main'
+                  - !Sub 'repo:${GitHubOrg}/${GitHubRepo}:environment:prod'
+      Policies:
+        - PolicyName: facturazen-api-deploy-prod-sam
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: CloudFormationProd
+                Effect: Allow
+                Action:
+                  - cloudformation:CreateStack
+                  - cloudformation:UpdateStack
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:GetTemplate
+                  - cloudformation:GetTemplateSummary
+                  - cloudformation:ValidateTemplate
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:ListStackResources
+                Resource:
+                  - !Sub 'arn:aws:cloudformation:us-east-1:${AwsAccountId}:stack/facturazen-api-prod/*'
+                  - !Sub 'arn:aws:cloudformation:us-east-1:${AwsAccountId}:stack/aws-sam-cli-managed-default/*'
+              - Sid: CloudFormationTransformProd
+                Effect: Allow
+                Action:
+                  - cloudformation:GetTemplateSummary
+                Resource: '*'
+              # Lambda — dos funciones PROD (línea y documental)
+              # Sin permisos de Function URL (eliminados en DT-04: se usa API Gateway).
+              - Sid: LambdaProd
+                Effect: Allow
+                Action:
+                  - lambda:CreateFunction
+                  - lambda:UpdateFunctionCode
+                  - lambda:UpdateFunctionConfiguration
+                  - lambda:GetFunction
+                  - lambda:GetFunctionConfiguration
+                  - lambda:AddPermission
+                  - lambda:RemovePermission
+                  - lambda:InvokeFunction
+                  - lambda:TagResource
+                  - lambda:ListTags
+                Resource:
+                  - !Sub 'arn:aws:lambda:us-east-1:${AwsAccountId}:function:facturazen-api-linea-prod'
+                  - !Sub 'arn:aws:lambda:us-east-1:${AwsAccountId}:function:facturazen-api-documental-prod'
+              # API Gateway HTTP API — PROD
+              - Sid: ApiGatewayProd
+                Effect: Allow
+                Action:
+                  - apigateway:GET
+                  - apigateway:POST
+                  - apigateway:PUT
+                  - apigateway:PATCH
+                  - apigateway:DELETE
+                  - apigateway:TagResource
+                Resource:
+                  - !Sub 'arn:aws:apigateway:us-east-1::/apis'
+                  - !Sub 'arn:aws:apigateway:us-east-1::/apis/*'
+              # IAM — roles de ejecución Lambda (SAM los crea/actualiza)
+              - Sid: IamLambdaRoleProd
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:AttachRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:PutRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:GetRole
+                  - iam:GetRolePolicy
+                  - iam:PassRole
+                  - iam:TagRole
+                  - iam:UntagRole
+                  - iam:UpdateRole
+                  - iam:DeleteRole
+                Resource:
+                  - !Sub 'arn:aws:iam::${AwsAccountId}:role/facturazen-api-lambda-linea-prod'
+                  - !Sub 'arn:aws:iam::${AwsAccountId}:role/facturazen-api-lambda-documental-prod'
+              # CloudWatch Logs — grupos de logs PROD (dos Lambdas + API Gateway)
+              - Sid: LogsProd
+                Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:PutRetentionPolicy
+                  - logs:DescribeLogGroups
+                  - logs:TagLogGroup
+                  - logs:TagResource
+                  - logs:DeleteLogGroup
+                Resource:
+                  - !Sub 'arn:aws:logs:us-east-1:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-linea-prod'
+                  - !Sub 'arn:aws:logs:us-east-1:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-linea-prod:*'
+                  - !Sub 'arn:aws:logs:us-east-1:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-documental-prod'
+                  - !Sub 'arn:aws:logs:us-east-1:${AwsAccountId}:log-group:/aws/lambda/facturazen-api-documental-prod:*'
+                  - !Sub 'arn:aws:logs:us-east-1:${AwsAccountId}:log-group:/aws/apigateway/facturazen-api-prod'
+                  - !Sub 'arn:aws:logs:us-east-1:${AwsAccountId}:log-group:/aws/apigateway/facturazen-api-prod:*'
+              - Sid: S3SamProd
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:GetObject
+                  - s3:ListBucket
+                  - s3:CreateBucket
+                  - s3:GetBucketLocation
+                  - s3:GetEncryptionConfiguration
+                  - s3:PutEncryptionConfiguration
+                  - s3:GetBucketPolicy
+                  - s3:PutBucketPolicy
+                  - s3:GetBucketVersioning
+                  - s3:PutBucketVersioning
+                  - s3:PutBucketPublicAccessBlock
+                  - s3:GetBucketPublicAccessBlock
+                  - s3:PutBucketTagging
+                  - s3:GetBucketTagging
+                Resource:
+                  - !Sub 'arn:aws:s3:::aws-sam-cli-managed-default-samclisourcebucket-*'
+                  - !Sub 'arn:aws:s3:::aws-sam-cli-managed-default-samclisourcebucket-*/*'
+      Tags:
+        - Key: Enviroment
+          Value: Prod
+        - Key: Name
+          Value: facturazen-api-deploy-prod
+        - Key: Product
+          Value: Facturazen
+        - Key: Project
+          Value: Facturazen 3.0
+        - Key: Service
+          Value: IAM
+
+Outputs:
+  DeployRoleDevArn:
+    Description: ARN del rol de despliegue DEV — usar como AWS_DEPLOY_ROLE_ARN en environment dev de GitHub.
+    Value: !GetAtt DeployRoleDev.Arn
+    Export:
+      Name: facturazen-api-deploy-dev-arn
+
+  DeployRoleProdArn:
+    Description: ARN del rol de despliegue PROD — usar como AWS_DEPLOY_ROLE_ARN en environment prod de GitHub.
+    Value: !GetAtt DeployRoleProd.Arn
+    Export:
+      Name: facturazen-api-deploy-prod-arn

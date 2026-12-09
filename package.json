@@ -9,6 +9,8 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "build:lambda": "bash scripts/build-lambda.sh",
+    "verify:lambda": "bash scripts/verify-lambda-artifact.sh",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\" \"*.json\"",

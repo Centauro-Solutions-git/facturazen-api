@@ -3,7 +3,7 @@
 - **Fase actual:** Fase 2 — en desarrollo
 - **Último incremento completado:** QA-5C-03 (consistencia fiscal de ResumenFactura)
 - **Siguiente incremento:** Incremento 5D/TotalIVADevuelto (bloqueado por AMB-5D-01)
-- **Última actualización:** 2026-12-08
+- **Última actualización:** 2026-12-09
 
 ---
 
@@ -39,6 +39,10 @@ Cambios vs anterior: ninguno (verificado en análisis de Incremento 5C)
 | QA-5C-02 | Fase 2 | ✅ Completado | Cierre de arquitectura 5C: redondeo acumulado dos categorías documentado (QA-5C-02-A), auditoría documental (QA-5C-02-B), contrato HTTP de errores normativos (QA-5C-02-C) |
 | QA-5C-03 | Fase 2 | ✅ Completado | Consistencia fiscal de ResumenFactura: identificación de inconsistencia TotalVentaNeta en 5C, bloqueo preventivo R-5C-TVENTA-NETA-INCONSISTENTE, actualización de pruebas QA-5C-01-A y QA-5C-02-A |
 | QA-API-01 cierre | Fase 1 | ✅ Completado | Bloqueo preventivo AMB-08: regalía/bonificación + IVACobradoFabrica='01' rechazado con `422 NORMATIVE_RULE_PENDING_VALIDATION` |
+| QA-DEPLOY-03 | Infra | ✅ Completado | Suite 6 en lambda-function-url.test.ts: distinción envelope handler vs respuesta HTTP Function URL |
+| QA-DEPLOY-04 | Infra | ✅ Completado | Correcciones IAM S3, extracción segura tar, comentario SHA-256, GitHub Artifact Attestations documentado |
+| DT-04 | Infra | ✅ Completado | Migración a API Gateway HTTP API + dos Lambdas especializadas (CalculadoraLineaFunction, CalculadoraDocumentalFunction) |
+| QA-APIGW-01 | Infra | ✅ Completado | Corrección de dos defectos críticos: (A) autenticación PROD real vía condición IsProd + EnableIamAuthorizer; (B) rutas SAM sin /v1 (stage ya lo aporta), output ApiUrl corregido, smoke tests corregidos, 6 pruebas de regresión de rutas agregadas |
 
 > La numeración de incrementos es histórica y no se renumera. El salto de 3.2D a 4 refleja el cierre de Fase 1 antes del adaptador HTTP. El salto de 4 a 5A refleja el cambio de fase funcional.
 
@@ -132,18 +136,20 @@ Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
 
 | Métrica | Valor |
 | :--- | :--- |
-| Suites | 35 |
-| Pruebas | 1127 / 1127 (100% pass) |
-| Statements | 97.38% |
-| Branches | 93.92% |
-| Functions | 99.37% |
-| Lines | 98.36% |
+| Suites | 38 |
+| Pruebas | 1180 / 1180 (100% pass) |
+| Statements | ~97% |
+| Branches | ~89% |
+| Functions | 100% |
+| Lines | ~97% |
 
 ---
 
 ## Próximos pasos
 
 1. **Incremento 5D/TotalIVADevuelto** — Requiere resolución de AMB-5D-01 (catálogo de CAByS de servicios médicos y `montoPagadoTarjeta`).
+
+2. **GitHub Artifact Attestations (DT-04)** — Mejora de seguridad pendiente para el pipeline CI/CD. Implementar `actions/attest-build-provenance@v1` en ci.yml para firmar el artefacto SAM con prueba de procedencia verificable via `gh attestation verify`. Requiere permiso `attestations: write` en ci.yml y `attestations: read` en deploy-dev.yml / deploy-prod.yml. Compatible con el repositorio (organización Centauro-Solutions-git, todos los planes desde mayo 2024). Diferido por estar fuera del alcance de DT-04.
 
 ---
 
