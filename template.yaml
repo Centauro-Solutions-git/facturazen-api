@@ -183,10 +183,18 @@ Resources:
       Handler: infrastructure/http/lambda.linea.handler
       Role: !GetAtt LambdaLineaExecutionRole.Arn
       Events:
-        CalcularLineas:
+        CalcularLineasDev:
           Type: HttpApi
+          Condition: IsDev
           Properties:
-            ApiId: !If [UseIamAuth, !Ref CalculadoraApiProd, !Ref CalculadoraApiDev]
+            ApiId: !Ref CalculadoraApiDev
+            Method: POST
+            Path: /calculos/lineas
+        CalcularLineasProd:
+          Type: HttpApi
+          Condition: UseIamAuth
+          Properties:
+            ApiId: !Ref CalculadoraApiProd
             Method: POST
             Path: /calculos/lineas
 
@@ -209,10 +217,18 @@ Resources:
       Handler: infrastructure/http/lambda.documental.handler
       Role: !GetAtt LambdaDocumentalExecutionRole.Arn
       Events:
-        CalcularDocumento:
+        CalcularDocumentoDev:
           Type: HttpApi
+          Condition: IsDev
           Properties:
-            ApiId: !If [UseIamAuth, !Ref CalculadoraApiProd, !Ref CalculadoraApiDev]
+            ApiId: !Ref CalculadoraApiDev
+            Method: POST
+            Path: /calculos/documento
+        CalcularDocumentoProd:
+          Type: HttpApi
+          Condition: UseIamAuth
+          Properties:
+            ApiId: !Ref CalculadoraApiProd
             Method: POST
             Path: /calculos/documento
 
