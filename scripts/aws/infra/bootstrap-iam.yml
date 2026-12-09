@@ -116,6 +116,7 @@ Resources:
   # Restricción: solo desde la rama develop o el environment dev.
   DeployRoleDev:
     Type: AWS::IAM::Role
+    DeletionPolicy: Retain
     Properties:
       RoleName: facturazen-api-deploy-dev
       AssumeRolePolicyDocument:
@@ -303,6 +304,7 @@ Resources:
   # Restricción: solo desde la rama main o el environment prod.
   DeployRoleProd:
     Type: AWS::IAM::Role
+    DeletionPolicy: Retain
     Properties:
       RoleName: facturazen-api-deploy-prod
       AssumeRolePolicyDocument:
