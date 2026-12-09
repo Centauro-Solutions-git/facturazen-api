@@ -20,7 +20,7 @@
 | :--- | :--- |
 | [`arquitectura/vision-general.md`](arquitectura/vision-general.md) | Propósito, capas, componentes, flujo Fase 1 → Fase 2, estado de implementación |
 | [`arquitectura/calculo-por-linea.md`](arquitectura/calculo-por-linea.md) | Pipeline DAG: etapas, impuestos específicos, exoneraciones, REP |
-| [`arquitectura/calculo-documental.md`](arquitectura/calculo-documental.md) | Agregador: modalidades 5A/5B, clasificación CAByS, bloqueo AMB-5C-01 |
+| [`arquitectura/calculo-documental.md`](arquitectura/calculo-documental.md) | Agregador: modalidades 5A/5B/5C, clasificación CAByS, bloqueos selectivos AMB-5C-01 |
 
 ### Contratos
 

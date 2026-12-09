@@ -20,7 +20,7 @@ Para el historial detallado de incrementos completados, consultar [Fase 1](histo
 | **Incremento 4** | Fase 1 | ✅ **Completado** | Adaptador HTTP, handler AWS Lambda |
 | Incremento 5A | Fase 2 | ✅ Completado | Totales documentales básicos |
 | Incremento 5B | Fase 2 | ✅ Completado | Clasificación CAByS, totales por categoría |
-| **Incremento 5C** | Fase 2 | 🔒 **Bloqueado** | Categorías exoneradas (AMB-5C-01) |
+| **Incremento 5C** | Fase 2 | ✅ **Completado (parcial)** | Categorías exoneradas — bloqueo selectivo AMB-5C-01; implementado para categorías con solo líneas exoneradas; bloqueado cuando categoría mixta, denominador cero, IVA exonerado + específico, o inconsistencia de TotalVentaNeta |
 | **Incremento 5D** | Fase 2 | ✅ **Completado (parcial)** | OtrosCargos y TotalOtrosCargos — TotalIVADevuelto bloqueado (AMB-5D-01) |
 
 > La numeración es histórica y no se renumera. El salto de 3.2D a 4 refleja el cierre de Fase 1 antes del adaptador HTTP. El salto de 4 a 5A refleja el cambio de fase funcional. No existe un "Incremento 5" monolítico; la unidad implementable más pequeña es el Incremento 5A.
@@ -56,37 +56,44 @@ Para el historial detallado de incrementos completados, consultar [Fase 1](histo
 
 ## Incremento 5C — Categorías Exoneradas
 
+**Estado: Completado (parcial). Bloqueo selectivo activo (AMB-5C-01).**
+
 **Objetivo:** Implementar `TotalServExonerado`, `TotalMercExonerada` y `TotalExonerado`.
 
-**Bloqueado por AMB-5C-01.** No puede iniciarse sin las decisiones previas.
+### Implementación completada (5C-I1)
+
+Subconjunto habilitado mediante bloqueo selectivo en `categoriaEsAmbigua()`:
+- Categoría con **solo líneas exoneradas** (sin gravadas sin exoneración en la misma categoría): **IMPLEMENTADO**.
+- Categoría con líneas exoneradas **y** gravadas sin exoneración: **BLOQUEADO** (denominador ambiguo).
+
+Bloqueos adicionales implementados (QA-5C-01 y QA-5C-03):
+- **Denominador cero** (`R-5C-DENOMINADOR-CERO-SVC`/`MER`): cuando `MontoIVA` se redondea a `0.00000` en Fase 1.
+- **IVA exonerado + específico** (`R-5C-IVA-EXO-ESPECIFICO`): combinación no cubierta por REQ-MS-7413.
+- **Inconsistencia TotalVentaNeta** (`R-5C-TVENTA-NETA-INCONSISTENTE`): cuando el redondeo independiente produce `TotalVenta − TotalDescuentos ≠ Σ SubTotal`.
+
+Decisiones arquitectónicas internas aprobadas: (1) cociente agregado `pct = Σ MontoExo / Σ MontoIVA`; (2) solo IVA en el cociente (específicos excluidos); (3) redondeo independiente de cada campo; (4) base = `Σ MontoTotal`.
 
 ### Ambigüedades registradas (AMB-5C-01)
 
 El análisis normativo del Incremento 5C (verificado contra el PDF SHA-256 `6e093226...`) identificó dos ambigüedades materiales en las fórmulas de las págs. 50–52:
 
-**Ambigüedad 1 — Nivel de agregación del porcentaje:**
+**Ambigüedad 1 — Nivel de agregación del porcentaje:** Resuelta por REQ-MS-7413 (7 dic 2026) — confirmado cálculo por categoría. Sub-ambigüedad pendiente: si el denominador incluye solo las líneas exoneradas de la categoría o todas las líneas con IVA de la categoría (el ejemplo de REQ-MS-7413 tenía una sola línea exonerada y no discrimina entre las dos interpretaciones).
 
-El texto dice *"Porcentaje de exoneración: (Suma de los montos exonerados / Suma de los montos de impuesto)"* sin especificar si la suma incluye solo las líneas de la categoría (servicios o mercancías) o todas las líneas del comprobante. Las dos interpretaciones divergen en cualquier documento que tenga líneas con IVA en ambas categorías con cocientes efectivos distintos. Esto incluye el caso de una sola categoría exonerada cuando la otra tiene líneas con IVA. La diferencia puede superar los 19000 en documentos con una categoría exonerada y otra no.
-
-**Ambigüedad 2 — Escala del cociente intermedio:**
-
-El cociente `Σ MontoExonerado / Σ MontoImpuesto` no es un campo monetario ni una tarifa. El Anexo 1 no especifica su escala. Las diferencias entre opciones van de 0.46 (5 decimales) a 461 (2 decimales) en casos con cocientes no exactos.
+**Ambigüedad 2 — Escala del cociente intermedio:** Resuelta como decisión interna — precisión completa (FiscalDecimal 40 dígitos), redondeo ROUND_HALF_UP solo al resultado monetario final. REQ-MS-7413 confirmó que el redondeo del cociente es política interna.
 
 Ver análisis completo en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
 
-### Decisiones previas requeridas
+### Pendiente para desbloqueo completo
 
-1. Confirmar si el porcentaje de exoneración se calcula por categoría (solo líneas de servicio para `TotalServExonerado`) o globalmente (todas las líneas del comprobante). La evidencia semántica del Anexo 1 apunta a por categoría, pero no es certeza normativa.
-2. Confirmar la escala del cociente intermedio `Σ MontoExonerado / Σ MontoImpuesto`. La opción técnicamente preferible es sin redondeo intermedio, pero requiere confirmación.
-3. Alternativamente: proveer un comprobante XML real aceptado por Hacienda con líneas de servicio **y** mercancía, donde al menos una categoría tenga exoneración y la otra tenga líneas con IVA. Un comprobante con una única categoría (solo servicios o solo mercancías) no discrimina entre las dos interpretaciones.
+Para habilitar el cálculo en categorías mixtas (exoneradas + gravadas sin exoneración) se requiere confirmación de Hacienda sobre si el denominador del cociente incluye solo las líneas exoneradas de la categoría o todas las líneas con IVA de la categoría. Un comprobante XML real aceptado por Hacienda con ambas categorías y cocientes efectivos distintos también sería suficiente.
 
-### Criterios de aceptación (una vez desbloqueado)
+### Criterios de aceptación (para desbloqueo completo)
 
-- [ ] `TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado` calculados con fórmula verificada.
-- [ ] `TotalVenta` (5C) = TotalGravado + TotalExento + TotalExonerado + TotalNoSujeto.
-- [ ] Invariante `TotalVentaNeta = TotalVenta − TotalDescuentos` preservada con exoneradas.
-- [ ] Bloqueo AMB-5C-01 eliminado o refinado para los escenarios habilitados.
-- [ ] Pruebas con casos numéricos independientes del código bajo prueba, incluyendo documentos mixtos.
+- [x] `TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado` calculados con fórmula verificada (implementado para categorías sin mezcla).
+- [x] `TotalVenta` (5C) = TotalGravado + TotalExento + TotalExonerado + TotalNoSujeto.
+- [x] Invariante `TotalVentaNeta = TotalVenta − TotalDescuentos` preservada (bloqueo preventivo cuando no se satisface).
+- [ ] Bloqueo AMB-5C-01 eliminado para categorías mixtas — pendiente de confirmación normativa.
+- [x] Pruebas con casos numéricos independientes del código bajo prueba.
 
 ---
 

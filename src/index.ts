@@ -124,7 +124,7 @@ export {
 // Fachada de cálculo (punto de entrada único al pipeline de dominio)
 export { LineCalculationService } from './application/services/line-calculation.service.js';
 
-// Fase 2 — Incrementos 5A y 5B: cálculo documental (ResumenFactura)
+// Fase 2 — Incrementos 5A, 5B y 5C (parcial): cálculo documental (ResumenFactura)
 export { DocumentSummaryService } from './application/services/document-summary.service.js';
 export type {
   DocumentSummaryInput,

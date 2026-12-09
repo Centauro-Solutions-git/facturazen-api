@@ -55,8 +55,8 @@ Agrega los resultados de Fase 1 para producir el `ResumenFactura`:
 
 - **Incremento 5A** (completado): `TotalVenta`, `TotalDescuentos`, `TotalVentaNeta`, `TotalDesgloseImpuesto`, `TotalImpuesto`, `TotalImpAsumEmisorFabrica`, `TotalComprobante`
 - **Incremento 5B** (completado): clasificación CAByS (servicio/mercancía), totales por categoría (`TotalServGravados`, `TotalMercanciasGravadas`, `TotalServExentos`, `TotalMercanciasExentas`, `TotalServNoSujeto`, `TotalMercNoSujeta`, `TotalGravado`, `TotalExento`, `TotalNoSujeto`)
+- **Incremento 5C** (completado, parcial): categorías exoneradas — bloqueo selectivo AMB-5C-01; implementado para categorías con solo líneas exoneradas; bloqueado cuando categoría mixta, denominador cero, IVA exonerado + específico, o inconsistencia de `TotalVentaNeta`
 - **Incremento 5D** (completado, parcial): `TotalOtrosCargos` y actualización de `TotalComprobante` — `TotalIVADevuelto` bloqueado (AMB-5D-01)
-- **Incremento 5C** (pendiente): categorías exoneradas — bloqueado por AMB-5C-01
 - **Incremento 4** (completado): adaptador HTTP (`POST /v1/calculos/lineas`, `POST /v1/calculos/documento`, `GET /health`), handler AWS Lambda
 
 ### Escenarios bloqueados
@@ -188,7 +188,7 @@ const resumen = DocumentSummaryService.calcularResumen('FE', resultados, [
 // resumen.categorias?.totalGravado?.toFixedString()      → "1000000.00000"
 ```
 
-> Cuando hay líneas con exoneración y se proveen `lineasConCABYS`, la calculadora rechaza la solicitud con `AMB-5C-01` (fórmula de categorías exoneradas pendiente). Omitir `lineasConCABYS` produce los totales básicos de 5A sin restricción.
+> Cuando hay líneas con exoneración y se proveen `lineasConCABYS`, la calculadora calcula `TotalServExonerado`/`TotalMercExonerada` si la categoría tiene solo líneas exoneradas (sin mezcla, sin denominador cero, sin específico, sin inconsistencia de `TotalVentaNeta`). En los demás casos rechaza con `AMB-5C-01`. Omitir `lineasConCABYS` produce los totales básicos de 5A sin restricción.
 
 ### Fase 2 — OtrosCargos (Incremento 5D)
 

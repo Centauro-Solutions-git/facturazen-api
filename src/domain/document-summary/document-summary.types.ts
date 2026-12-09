@@ -193,8 +193,10 @@ export interface TotalesCategorias {
 
   /**
    * Total servicios exonerados del IVA.
-   * PENDIENTE (AMB-5C-01): fórmula con división de escala no definida.
-   * No se calcula en 5B; se implementará en 5C.
+   * Implementado parcialmente en 5C (bloqueo selectivo AMB-5C-01).
+   * Se calcula cuando la categoría tiene solo líneas exoneradas (sin gravadas sin
+   * exoneración, sin denominador cero, sin específico, sin inconsistencia TotalVentaNeta).
+   * Bloqueado con NormativePendingValidationError en los demás casos.
    */
   readonly totalServExonerado?: DecimalMoney | undefined;
 
@@ -225,8 +227,10 @@ export interface TotalesCategorias {
 
   /**
    * Total mercancías exoneradas del IVA.
-   * PENDIENTE (AMB-5C-01): fórmula con división de escala no definida.
-   * No se calcula en 5B; se implementará en 5C.
+   * Implementado parcialmente en 5C (bloqueo selectivo AMB-5C-01).
+   * Se calcula cuando la categoría tiene solo líneas exoneradas (sin gravadas sin
+   * exoneración, sin denominador cero, sin específico, sin inconsistencia TotalVentaNeta).
+   * Bloqueado con NormativePendingValidationError en los demás casos.
    */
   readonly totalMercExonerada?: DecimalMoney | undefined;
 
@@ -255,7 +259,8 @@ export interface TotalesCategorias {
 
   /**
    * Total exonerado = TotalServExonerado + TotalMercExonerada.
-   * PENDIENTE (AMB-5C-01): no se calcula en 5B.
+   * Implementado parcialmente en 5C (bloqueo selectivo AMB-5C-01).
+   * Presente cuando al menos una categoría tiene líneas exoneradas habilitadas.
    */
   readonly totalExonerado?: DecimalMoney | undefined;
 
@@ -292,7 +297,7 @@ export interface ImpuestoDesglose {
 }
 
 /**
- * Resultado del cálculo documental (Fase 2 — Incrementos 5A y 5B).
+ * Resultado del cálculo documental (Fase 2 — Incrementos 5A, 5B y 5C parcial).
  *
  * Contiene los totales del `ResumenFactura`.
  *
@@ -302,9 +307,10 @@ export interface ImpuestoDesglose {
  * - `totalImpAsumEmisorFabrica`: Condición 4 en FEE, FEC y REP (pág. 54).
  * - Todos los campos de `categorias`: Condición 4 en REP (págs. 50–52).
  *
- * Campos pendientes de implementación:
- * - `TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`: AMB-5C-01 (5C).
- * - `TotalIVADevuelto`: requiere `MedioPago` y CAByS de servicios de salud (5D).
+ * Campos con implementación parcial o pendiente:
+ * - `TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`: implementados en 5C
+ *   para categorías con solo líneas exoneradas; bloqueados selectivamente (AMB-5C-01).
+ * - `TotalIVADevuelto`: requiere `MedioPago` y CAByS de servicios de salud (AMB-5D-01).
  *
  * Fundamento: Anexo 1 v4.4, págs. 49–56.
  */
@@ -315,8 +321,8 @@ export interface DocumentSummaryResult {
    * R-RES-05: Total de venta.
    *
    * - Sin `lineasConCABYS` (5A): Σ MontoTotal para FE/FEE/FEC/TE/NC/ND (INFERIDA, aprobada).
-   * - Con `lineasConCABYS` (5B), sin exoneración: TotalGravado + TotalExento + TotalNoSujeto
-   *   (VERIFICADA). Cuando 5C esté implementado se sumará TotalExonerado.
+   * - Con `lineasConCABYS` (5B/5C): TotalGravado + TotalExento + TotalExonerado + TotalNoSujeto
+   *   (VERIFICADA). TotalExonerado se suma cuando está presente (5C, bloqueo selectivo AMB-5C-01).
    * - REP: Σ MontoTotalLinea (excepción explícita, pág. 52–53, VERIFICADA).
    *
    * Condición: 1 (Obligatorio) en todos los comprobantes.

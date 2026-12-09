@@ -29,9 +29,6 @@ function materializar(acum: FiscalDecimalInstance): DecimalMoney {
 const IVA_CODES: ReadonlySet<string> = new Set(['01', '07', '08']);
 
 /**
- * Detecta si alguna línea calculada tiene exoneración en alguno de sus impuestos IVA.
- */
-/**
  * Detecta si una categoría específica (SERVICIO o MERCANCIA) tiene simultáneamente:
  * - Líneas con IVA y exoneración (EXONERADAS), Y
  * - Líneas con IVA gravadas sin exoneración (GRAVADAS)
@@ -91,6 +88,36 @@ function hayLineasConMultiplesIVA(lineasCalculadas: readonly LineCalculationResu
   return lineasCalculadas.some(
     (linea) => linea.impuestos.filter((imp) => IVA_CODES.has(imp.codigo)).length > 1,
   );
+}
+
+/** Códigos de impuesto específico (no IVA). */
+const ESPECIFICO_CODES: ReadonlySet<string> = new Set(['03', '05', '06', '12']);
+
+/**
+ * Detecta si alguna línea EXONERADA tiene simultáneamente un impuesto específico
+ * (códigos 03, 05, 06, 12) en la misma línea.
+ *
+ * Esta combinación está fuera del alcance aprobado de 5C-I1:
+ * - El cociente usa MontoExo calculado sobre BaseImponible (que puede incluir el
+ *   específico cuando addsToIvaBaseImponible=true, p. ej. código 05 y 12).
+ * - La base de distribución de TotalServExonerado/TotalMercExonerada es MontoTotal
+ *   (que no incluye el específico).
+ * - REQ-MS-7413 no abordó esta combinación; su tratamiento en el denominador
+ *   es una inferencia técnica sin respaldo normativo.
+ *
+ * Fundamento: AGENTS.md §6 — no ejecutar escenarios PENDIENTES como verificados.
+ * Bloqueo focalizado en 5C: no afecta Fase 1 ni la modalidad 5A.
+ */
+function hayLineasExoneradasConEspecifico(
+  lineasCalculadas: readonly LineCalculationResult[],
+): boolean {
+  return lineasCalculadas.some((linea) => {
+    const tieneIVAExonerado = linea.impuestos.some(
+      (imp) => IVA_CODES.has(imp.codigo) && imp.montoExoneracion !== undefined,
+    );
+    if (!tieneIVAExonerado) return false;
+    return linea.impuestos.some((imp) => ESPECIFICO_CODES.has(imp.codigo));
+  });
 }
 
 /**
@@ -189,7 +216,8 @@ function construirMapaCABYS(
  * - EXENTA: codigoTarifaIVA = "10" (tarifa exenta).
  * - NO_SUJETA: codigoTarifaIVA ∈ {"01", "11"} (tarifa 0%).
  * - EXONERADA: tiene IVA con tarifa > 0% y con exoneración (montoExoneracion presente).
- *   PENDIENTE (AMB-5C-01): no se implementa en 5B.
+ *   Implementado en 5C (parcialmente): se acumula cuando la categoría no es ambigua,
+ *   el denominador es > 0 y no hay impuesto específico en la misma línea.
  * - SIN_IVA: no tiene impuesto IVA (solo específicos o sin impuestos).
  *
  * Fundamento: Anexo 1 v4.4, págs. 50–52 (condiciones de cada campo de categoría).
@@ -216,7 +244,7 @@ function clasificarTributariamente(linea: LineCalculationResult): ClasificacionT
   // No sujeta: CodigoTarifaIVA ∈ {"01", "11"} (tarifa 0%)
   if (tarifa === '01' || tarifa === '11') return 'NO_SUJETA';
 
-  // Exonerada: tiene montoExoneracion (PENDIENTE AMB-5C-01 — se detecta pero no se acumula)
+  // Exonerada: tiene montoExoneracion — implementado en 5C (bloqueo selectivo AMB-5C-01)
   if (impuestoIVA.montoExoneracion !== undefined) return 'EXONERADA';
 
   // Gravada: tarifa positiva sin exoneración
@@ -370,6 +398,43 @@ export function calcularTotalesCategorias(
     );
   }
 
+  // Bloqueo QA-5C-01-C: línea con IVA exonerado + impuesto específico en la misma línea.
+  // El cociente de 5C usa MontoExo calculado sobre BaseImponible (que puede incluir el
+  // específico cuando addsToIvaBaseImponible=true), pero la base de distribución es
+  // MontoTotal (que no incluye el específico). Esta combinación no fue cubierta por
+  // REQ-MS-7413 y su tratamiento en el denominador es una inferencia técnica.
+  // Bloqueo focalizado en 5C: no afecta Fase 1 ni la modalidad 5A (sin lineasConCABYS).
+  // Fundamento: AGENTS.md §6 — no ejecutar escenarios PENDIENTES como verificados.
+  if (hayLineasExoneradasConEspecifico(lineasCalculadas)) {
+    throw new NormativePendingValidationError(
+      'La agregación categorizada (5C) no puede calcularse cuando una línea tiene ' +
+        'simultáneamente IVA exonerado e impuesto específico (códigos 03, 05, 06, 12). ' +
+        'El cociente de exoneración usa MontoExo calculado sobre BaseImponible (que puede ' +
+        'incluir el específico), pero la base de distribución es MontoTotal (que no lo incluye). ' +
+        'Esta combinación no fue cubierta por REQ-MS-7413 (AMB-5C-01). ' +
+        'Omita lineasConCABYS para obtener TotalVenta mediante la fórmula 5A (Σ MontoTotal).',
+      [
+        {
+          campo: 'lineasConCABYS',
+          regla: 'R-5C-IVA-EXO-ESPECIFICO',
+          descripcion:
+            'Línea con IVA exonerado e impuesto específico detectada. ' +
+            'Tratamiento del específico en el cociente de exoneración es una inferencia técnica (AMB-5C-01).',
+          estadoNormativo: 'PENDIENTE',
+          referenciaNormativa: {
+            document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
+            pages: [50, 51, 52],
+            sectionOrNote:
+              'Págs. 50–52 — fórmula de categorías exoneradas. ' +
+              'REQ-MS-7413 (7 dic 2026) no abordó la combinación IVA exonerado + específico.',
+            status: 'PENDIENTE',
+            ambiguityId: 'AMB-5C-01',
+          },
+        },
+      ],
+    );
+  }
+
   // Acumuladores por clasificación y tipo (servicio/mercancía)
   let servGravados: FiscalDecimalInstance = new FiscalDecimal(0);
   let servExentos: FiscalDecimalInstance = new FiscalDecimal(0);
@@ -485,7 +550,73 @@ export function calcularTotalesCategorias(
   let totalServExonerado: DecimalMoney | undefined;
   let totalMercExonerada: DecimalMoney | undefined;
 
-  if (hayServExonerado && !servExoDen.isZero()) {
+  // QA-5C-01-B: denominador cero — ocurre cuando MontoTotal es tan pequeño que
+  // MontoIVA se redondea a 0.00000 en Fase 1. En ese caso el cociente es indefinido
+  // y la venta no puede clasificarse sin inventar una proporción.
+  // R-EXO-01 garantiza MontoExo ≤ Monto; si Monto=0 entonces MontoExo=0 también.
+  // Una venta positiva no puede desaparecer silenciosamente del resumen documental.
+  // Fundamento: AGENTS.md §6 — no ejecutar escenarios PENDIENTES como verificados.
+  if (hayServExonerado && servExoDen.isZero()) {
+    throw new NormativePendingValidationError(
+      'La agregación categorizada (5C) no puede calcularse cuando el denominador del ' +
+        'porcentaje de exoneración es cero para la categoría SERVICIO. ' +
+        'Esto ocurre cuando MontoTotal es tan pequeño que MontoIVA se redondea a 0.00000 ' +
+        'en Fase 1, haciendo indefinido el cociente Σ MontoExo / Σ MontoIVA. ' +
+        'Una venta positiva no puede desaparecer silenciosamente del resumen documental. ' +
+        'Omita lineasConCABYS para obtener TotalVenta mediante la fórmula 5A (Σ MontoTotal).',
+      [
+        {
+          campo: 'lineasConCABYS',
+          regla: 'R-5C-DENOMINADOR-CERO-SVC',
+          descripcion:
+            'Denominador cero en categoría SERVICIO: Σ MontoIVA = 0.00000 tras redondeo de Fase 1. ' +
+            'El cociente de exoneración es indefinido (AMB-5C-01).',
+          estadoNormativo: 'PENDIENTE',
+          referenciaNormativa: {
+            document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
+            pages: [50, 51, 52],
+            sectionOrNote:
+              'Págs. 50–52 — Porcentaje de exoneración: (Suma de los montos exonerados / Suma de los montos de impuesto). ' +
+              'Denominador cero hace indefinida la división.',
+            status: 'PENDIENTE',
+            ambiguityId: 'AMB-5C-01',
+          },
+        },
+      ],
+    );
+  }
+
+  if (hayMercExonerada && mercExoDen.isZero()) {
+    throw new NormativePendingValidationError(
+      'La agregación categorizada (5C) no puede calcularse cuando el denominador del ' +
+        'porcentaje de exoneración es cero para la categoría MERCANCIA. ' +
+        'Esto ocurre cuando MontoTotal es tan pequeño que MontoIVA se redondea a 0.00000 ' +
+        'en Fase 1, haciendo indefinido el cociente Σ MontoExo / Σ MontoIVA. ' +
+        'Una venta positiva no puede desaparecer silenciosamente del resumen documental. ' +
+        'Omita lineasConCABYS para obtener TotalVenta mediante la fórmula 5A (Σ MontoTotal).',
+      [
+        {
+          campo: 'lineasConCABYS',
+          regla: 'R-5C-DENOMINADOR-CERO-MER',
+          descripcion:
+            'Denominador cero en categoría MERCANCIA: Σ MontoIVA = 0.00000 tras redondeo de Fase 1. ' +
+            'El cociente de exoneración es indefinido (AMB-5C-01).',
+          estadoNormativo: 'PENDIENTE',
+          referenciaNormativa: {
+            document: 'ANEXOS_Y_ESTRUCTURAS_V4.4.pdf',
+            pages: [50, 51, 52],
+            sectionOrNote:
+              'Págs. 50–52 — Porcentaje de exoneración: (Suma de los montos exonerados / Suma de los montos de impuesto). ' +
+              'Denominador cero hace indefinida la división.',
+            status: 'PENDIENTE',
+            ambiguityId: 'AMB-5C-01',
+          },
+        },
+      ],
+    );
+  }
+
+  if (hayServExonerado) {
     const pctSvc = servExoNum.div(servExoDen);
     const exoSvc = materializar(pctSvc.times(servExoBase));
     const gravSvcExo = materializar(new FiscalDecimal(1).minus(pctSvc).times(servExoBase));
@@ -495,7 +626,7 @@ export function calcularTotalesCategorias(
     hayServGravados = true;
   }
 
-  if (hayMercExonerada && !mercExoDen.isZero()) {
+  if (hayMercExonerada) {
     const pctMer = mercExoNum.div(mercExoDen);
     const exoMer = materializar(pctMer.times(mercExoBase));
     const gravMerExo = materializar(new FiscalDecimal(1).minus(pctMer).times(mercExoBase));
@@ -546,9 +677,8 @@ export function calcularTotalesCategorias(
  * "Se obtiene de la sumatoria de los campos 'total gravado', 'total exento',
  * 'Total Exonerado' y 'Total No Sujeto'."
  *
- * En 5B, TotalExonerado no está implementado (AMB-5C-01), por lo que la fórmula
- * es: TotalGravado + TotalExento + TotalNoSujeto.
- * Cuando 5C esté implementado, se sumará TotalExonerado.
+ * En 5C (implementado parcialmente), TotalExonerado se suma cuando está presente.
+ * La fórmula completa es: TotalGravado + TotalExento + TotalExonerado + TotalNoSujeto.
  *
  * Solo se usa cuando se proveen CAByS. Para REP se usa Σ MontoTotalLinea (excepción).
  */

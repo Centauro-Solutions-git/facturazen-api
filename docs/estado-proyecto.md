@@ -1,9 +1,9 @@
 # Estado del Proyecto — `facturazen-api`
 
 - **Fase actual:** Fase 2 — en desarrollo
-- **Último incremento completado:** Incremento 5D (OtrosCargos y TotalOtrosCargos) — TotalIVADevuelto bloqueado (AMB-5D-01)
-- **Siguiente incremento:** Incremento 5C (bloqueado por AMB-5C-01) o Incremento 5D/TotalIVADevuelto (bloqueado por AMB-5D-01)
-- **Última actualización:** 2026-11-23
+- **Último incremento completado:** QA-5C-03 (consistencia fiscal de ResumenFactura)
+- **Siguiente incremento:** Incremento 5D/TotalIVADevuelto (bloqueado por AMB-5D-01)
+- **Última actualización:** 2026-12-08
 
 ---
 
@@ -32,9 +32,12 @@ Cambios vs anterior: ninguno (verificado en análisis de Incremento 5C)
 | Incremento 4 | Fase 1 | ✅ Completado | Adaptador HTTP (`POST /v1/calculos/lineas`, `POST /v1/calculos/documento`, `GET /health`), handler AWS Lambda |
 | Incremento 5A | Fase 2 | ✅ Completado | Totales documentales básicos: TotalVenta, TotalDescuentos, TotalVentaNeta, TotalDesgloseImpuesto, TotalImpuesto, TotalImpAsumEmisorFabrica, TotalComprobante |
 | Incremento 5B | Fase 2 | ✅ Completado | Clasificación CAByS, totales por categoría, bloqueo AMB-5C-01 con exoneradas |
-| Incremento 5C | Fase 2 | ✅ Completado (parcial) | Categorías exoneradas — bloqueo selectivo AMB-5C-01; subconjunto sin categoría mixta implementado |
+| Incremento 5C | Fase 2 | ✅ Completado (parcial) | Categorías exoneradas — bloqueo selectivo AMB-5C-01; subconjunto sin categoría mixta implementado; QA-5C-01 aplicado (denominador cero, IVA exonerado + específico) |
 | Incremento 5D | Fase 2 | ✅ Completado (parcial) | OtrosCargos y TotalOtrosCargos — TotalIVADevuelto bloqueado (AMB-5D-01) |
 | QA-API-01 | Fase 1+2 | ✅ Completado | Correcciones de integridad: FZ-AUD-01 (asociación exoneraciones), FZ-AUD-02 (Decimal 7,2), FZ-AUD-03 (codigo obligatorio) |
+| QA-5C-01 | Fase 2 | ✅ Completado | Correcciones de revisión independiente: redondeo 5C documentado (QA-5C-01-A), denominador cero bloqueado (QA-5C-01-B), IVA exonerado + específico bloqueado (QA-5C-01-C), documentación actualizada (QA-5C-01-D) |
+| QA-5C-02 | Fase 2 | ✅ Completado | Cierre de arquitectura 5C: redondeo acumulado dos categorías documentado (QA-5C-02-A), auditoría documental (QA-5C-02-B), contrato HTTP de errores normativos (QA-5C-02-C) |
+| QA-5C-03 | Fase 2 | ✅ Completado | Consistencia fiscal de ResumenFactura: identificación de inconsistencia TotalVentaNeta en 5C, bloqueo preventivo R-5C-TVENTA-NETA-INCONSISTENTE, actualización de pruebas QA-5C-01-A y QA-5C-02-A |
 | QA-API-01 cierre | Fase 1 | ✅ Completado | Bloqueo preventivo AMB-08: regalía/bonificación + IVACobradoFabrica='01' rechazado con `422 NORMATIVE_RULE_PENDING_VALIDATION` |
 
 > La numeración de incrementos es histórica y no se renumera. El salto de 3.2D a 4 refleja el cierre de Fase 1 antes del adaptador HTTP. El salto de 4 a 5A refleja el cambio de fase funcional.
@@ -78,7 +81,7 @@ Punto de entrada: `DocumentSummaryService.calcularResumen(tipoDocumento, lineasC
 - `TotalServGravados`, `TotalMercanciasGravadas`, `TotalServExentos`, `TotalMercanciasExentas`, `TotalServNoSujeto`, `TotalMercNoSujeta`
 - `TotalGravado`, `TotalExento`, `TotalNoSujeto`
 - Asociación por `numeroLinea` (no por posición de arreglo)
-- **Cuando hay líneas exoneradas:** rechaza con `NormativePendingValidationError` (AMB-5C-01) — no devuelve `TotalVenta` incorrecto ni categorías parciales
+- **Cuando hay líneas exoneradas (5C):** calcula `TotalServExonerado`/`TotalMercExonerada` cuando la categoría tiene solo líneas exoneradas (sin mezcla, sin denominador cero, sin específico, sin inconsistencia de TotalVentaNeta); rechaza con `NormativePendingValidationError` (AMB-5C-01) en los demás casos
 
 **Con `otrosCargos` (Incremento 5D):**
 
@@ -92,7 +95,7 @@ Punto de entrada: `DocumentSummaryService.calcularResumen(tipoDocumento, lineasC
 
 | Capacidad | Incremento | Bloqueo |
 | :--- | :--- | :--- |
-| Categorías exoneradas (`TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`) | 5C | AMB-5C-01 (parcial): implementado para categorías sin mezcla exoneradas+gravadas; bloqueado cuando una categoría tiene ambas |
+| Categorías exoneradas (`TotalServExonerado`, `TotalMercExonerada`, `TotalExonerado`) | 5C | AMB-5C-01 (parcial): implementado para categorías sin mezcla exoneradas+gravadas; bloqueado cuando una categoría tiene ambas; bloqueado cuando denominador=0 (QA-5C-01-B); bloqueado cuando IVA exonerado + específico (QA-5C-01-C); bloqueado cuando redondeo produce inconsistencia TotalVentaNeta (QA-5C-03) |
 | `TotalIVADevuelto` | 5D | AMB-5D-01: requiere catálogo de CAByS de servicios médicos (no listado en el Anexo 1) y `montoPagadoTarjeta` como entrada |
 
 ---
@@ -112,7 +115,7 @@ Escenarios rechazados por la Guardia Normativa con `422 NORMATIVE_RULE_PENDING_V
 | AMB-FEE-01 | IVA tarifa positiva en FEE | Base de cálculo no definida explícitamente para FEE |
 | AMB-FEE-08 | Código 08 en FEE | `ImpuestoNeto` es Condición 4 en FEE; cálculo incompleto |
 | AMB-REP-08 | Código 08 en REP | Fórmula de IVA en REP definida como `SubTotal × Tarifa`; sin excepción para factor |
-| AMB-5C-01 | Categorías exoneradas con CAByS | Fórmula con división de escala no definida |
+| AMB-5C-01 | Categorías exoneradas con CAByS | Fórmula con división de escala no definida; bloqueo selectivo: activo cuando categoría mixta (exoneradas + gravadas sin exo), denominador cero, IVA exonerado + específico, o inconsistencia TotalVentaNeta (QA-5C-03) |
 | AMB-SIN-IVA-01 | `lineasConCABYS` con líneas sin IVA | Sin categoría normativa para líneas con solo impuestos específicos o sin impuestos |
 | AMB-MULTI-IVA-01 | `lineasConCABYS` con línea con más de un IVA | Clasificación tributaria no determinista en 5B |
 | AMB-5D-01 | `TotalIVADevuelto` | Dos condiciones acumulativas: CAByS de servicio médico (condición A) y `CodigoTarifaIVA="04"` (condición B). Pendiente: confirmación del criterio oficial de elegibilidad CAByS y tratamiento IVA bruto/neto con exoneración |
@@ -125,23 +128,22 @@ Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
 
 ## Calidad
 
-Última ejecución verificada al cierre de la Corrección Final de Pruebas y Trazabilidad R-01/R-02/R-03:
+Última ejecución verificada al cierre de QA-5C-03 (Ajuste A):
 
 | Métrica | Valor |
 | :--- | :--- |
-| Suites | 32 |
-| Pruebas | 990 / 990 (100% pass) |
-| Statements | 97.33% |
-| Branches | 93.80% |
-| Functions | 99.35% |
-| Lines | 98.34% |
+| Suites | 35 |
+| Pruebas | 1127 / 1127 (100% pass) |
+| Statements | 97.38% |
+| Branches | 93.92% |
+| Functions | 99.37% |
+| Lines | 98.36% |
 
 ---
 
 ## Próximos pasos
 
-1. **Incremento 5C** — Requiere resolución de AMB-5C-01.
-2. **Incremento 5D/TotalIVADevuelto** — Requiere resolución de AMB-5D-01.
+1. **Incremento 5D/TotalIVADevuelto** — Requiere resolución de AMB-5D-01 (catálogo de CAByS de servicios médicos y `montoPagadoTarjeta`).
 
 ---
 
