@@ -138,11 +138,13 @@ Resources:
             Version: '2012-10-17'
             Statement:
               # CloudFormation — stack DEV y stack SAM CLI managed
+              # DeleteStack: requerido para rollback completo (ROLLBACK_COMPLETE → delete).
               - Sid: CloudFormationDev
                 Effect: Allow
                 Action:
                   - cloudformation:CreateStack
                   - cloudformation:UpdateStack
+                  - cloudformation:DeleteStack
                   - cloudformation:DescribeStacks
                   - cloudformation:DescribeStackEvents
                   - cloudformation:GetTemplate
@@ -214,6 +216,8 @@ Resources:
                   - iam:DeleteRolePolicy
                   - iam:GetRole
                   - iam:GetRolePolicy
+                  - iam:ListRolePolicies
+                  - iam:ListAttachedRolePolicies
                   - iam:PassRole
                   - iam:TagRole
                   - iam:UntagRole
@@ -223,12 +227,18 @@ Resources:
                   - !Sub 'arn:aws:iam::${AwsAccountId}:role/facturazen-api-lambda-linea-dev'
                   - !Sub 'arn:aws:iam::${AwsAccountId}:role/facturazen-api-lambda-documental-dev'
               # CloudWatch Logs — grupos de logs DEV (dos Lambdas + API Gateway)
+              # logs:DescribeLogGroups requiere resource: * (no acepta ARN específico)
+              # API Gateway lo invoca internamente al configurar AccessLogSettings.
+              - Sid: LogsDescribeDev
+                Effect: Allow
+                Action:
+                  - logs:DescribeLogGroups
+                Resource: '*'
               - Sid: LogsDev
                 Effect: Allow
                 Action:
                   - logs:CreateLogGroup
                   - logs:PutRetentionPolicy
-                  - logs:DescribeLogGroups
                   - logs:TagLogGroup
                   - logs:TagResource
                   - logs:DeleteLogGroup
@@ -307,11 +317,13 @@ Resources:
           PolicyDocument:
             Version: '2012-10-17'
             Statement:
+              # CloudFormation — stack PROD y stack SAM CLI managed
               - Sid: CloudFormationProd
                 Effect: Allow
                 Action:
                   - cloudformation:CreateStack
                   - cloudformation:UpdateStack
+                  - cloudformation:DeleteStack
                   - cloudformation:DescribeStacks
                   - cloudformation:DescribeStackEvents
                   - cloudformation:GetTemplate
@@ -377,6 +389,8 @@ Resources:
                   - iam:DeleteRolePolicy
                   - iam:GetRole
                   - iam:GetRolePolicy
+                  - iam:ListRolePolicies
+                  - iam:ListAttachedRolePolicies
                   - iam:PassRole
                   - iam:TagRole
                   - iam:UntagRole
@@ -386,12 +400,16 @@ Resources:
                   - !Sub 'arn:aws:iam::${AwsAccountId}:role/facturazen-api-lambda-linea-prod'
                   - !Sub 'arn:aws:iam::${AwsAccountId}:role/facturazen-api-lambda-documental-prod'
               # CloudWatch Logs — grupos de logs PROD (dos Lambdas + API Gateway)
+              - Sid: LogsDescribeProd
+                Effect: Allow
+                Action:
+                  - logs:DescribeLogGroups
+                Resource: '*'
               - Sid: LogsProd
                 Effect: Allow
                 Action:
                   - logs:CreateLogGroup
                   - logs:PutRetentionPolicy
-                  - logs:DescribeLogGroups
                   - logs:TagLogGroup
                   - logs:TagResource
                   - logs:DeleteLogGroup
