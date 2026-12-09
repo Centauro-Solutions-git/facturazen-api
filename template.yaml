@@ -1,6 +1,16 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 
+# cfn-lint W1001: los eventos *Dev referencian CalculadoraApiDev (Condition: IsDev) y los
+# eventos *Prod referencian CalculadoraApiProd (Condition: UseIamAuth). Las condiciones
+# son simétricas — el recurso siempre existe cuando el evento está activo. cfn-lint no
+# infiere la simetría, por lo que se suprime la regla explícitamente.
+Metadata:
+  cfn-lint:
+    config:
+      ignore_checks:
+        - W1001
+
 Description: >
   Factura Zen 3.0 - Motor de cálculo tributario: API Gateway HTTP API + dos Lambdas.
   Calculadora determinista para comprobantes electrónicos de Costa Rica
