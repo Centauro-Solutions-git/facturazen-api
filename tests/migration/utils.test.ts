@@ -1,16 +1,22 @@
 /**
  * Tests de utils.ts — validateOutputPath y funciones auxiliares.
  *
- * Cubre: permisos 0o700, symlinks, rutas hermanas, rutas internas,
- * sanitización de errores y funciones puras.
+ * Todos los tests de filesystem usan directorios temporales creados con
+ * mkdtemp. Ningún test depende de rutas absolutas del entorno de desarrollo
+ * ni del runner de CI.
+ *
+ * Estructura de fixtures para tests de validateOutputPath:
+ *
+ *   fakeRoot/          ← simula la raíz del repositorio (projectRoot)
+ *     src/             ← subdirectorio interno
+ *     tmp-output/      ← subdirectorio interno existente
+ *   outputDir/         ← directorio de salida legítimo (fuera de fakeRoot)
  */
-import { mkdir, rm, symlink } from 'node:fs/promises';
-import { existsSync, statSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-
 import {
   analyzeBcryptHash,
   buildCognitoUsername,
@@ -22,13 +28,21 @@ import {
   validateOutputPath,
 } from '../../scripts/migration/cognito/utils.js';
 
-// Raíz del repositorio derivada dinámicamente — funciona en cualquier entorno CI
-const PROJECT_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..', '..');
-let testBase: string;
+// ─── Fixtures temporales ──────────────────────────────────────────────────────
+
+let testBase: string; // directorio raíz de todos los fixtures del test
+let fakeRoot: string; // simula la raíz del repositorio
+let outputDir: string; // directorio de salida legítimo (fuera de fakeRoot)
 
 beforeEach(async () => {
-  testBase = join(tmpdir(), `fz-utils-test-${Date.now()}`);
-  await mkdir(testBase, { recursive: true });
+  testBase = await mkdtemp(join(tmpdir(), 'fz-utils-test-'));
+  // fakeRoot simula el repositorio: tiene subdirectorios internos reales
+  fakeRoot = join(testBase, 'fake-project');
+  await mkdir(join(fakeRoot, 'src'), { recursive: true });
+  await mkdir(join(fakeRoot, 'tmp-output'), { recursive: true });
+  // outputDir es un directorio hermano de fakeRoot — fuera del "repositorio"
+  outputDir = join(testBase, 'output');
+  await mkdir(outputDir);
 });
 
 afterEach(async () => {
@@ -39,15 +53,14 @@ afterEach(async () => {
 
 describe('validateOutputPath — directorio nuevo', () => {
   it('crea el directorio con permisos 0o700', () => {
-    const newDir = join(testBase, 'output-new');
-    validateOutputPath(newDir, PROJECT_ROOT);
-    const s = statSync(newDir);
-    expect(s.mode & 0o777).toBe(0o700);
+    const newDir = join(outputDir, 'new-subdir');
+    validateOutputPath(newDir, fakeRoot);
+    expect(statSync(newDir).mode & 0o777).toBe(0o700);
   });
 
-  it('retorna la ruta absoluta real', () => {
-    const newDir = join(testBase, 'output-abs');
-    const result = validateOutputPath(newDir, PROJECT_ROOT);
+  it('retorna la ruta absoluta del directorio creado', () => {
+    const newDir = join(outputDir, 'new-subdir-abs');
+    const result = validateOutputPath(newDir, fakeRoot);
     expect(result).toBe(newDir);
   });
 });
@@ -56,17 +69,16 @@ describe('validateOutputPath — directorio nuevo', () => {
 
 describe('validateOutputPath — directorio existente', () => {
   it('aplica chmod 0o700 a directorio existente con permisos más amplios', async () => {
-    const existingDir = join(testBase, 'output-existing');
+    const existingDir = join(outputDir, 'existing-755');
     await mkdir(existingDir, { mode: 0o755 });
-    validateOutputPath(existingDir, PROJECT_ROOT);
-    const s = statSync(existingDir);
-    expect(s.mode & 0o777).toBe(0o700);
+    validateOutputPath(existingDir, fakeRoot);
+    expect(statSync(existingDir).mode & 0o777).toBe(0o700);
   });
 
   it('acepta directorio existente con permisos ya correctos', async () => {
-    const existingDir = join(testBase, 'output-700');
+    const existingDir = join(outputDir, 'existing-700');
     await mkdir(existingDir, { mode: 0o700 });
-    expect(() => validateOutputPath(existingDir, PROJECT_ROOT)).not.toThrow();
+    expect(() => validateOutputPath(existingDir, fakeRoot)).not.toThrow();
   });
 });
 
@@ -74,40 +86,40 @@ describe('validateOutputPath — directorio existente', () => {
 
 describe('validateOutputPath — symlinks', () => {
   it('lanza si outputPath es un symlink', async () => {
-    const realDir = join(testBase, 'real-dir');
+    const realDir = join(testBase, 'real-target');
     const linkPath = join(testBase, 'link-to-real');
     await mkdir(realDir);
     await symlink(realDir, linkPath);
-    expect(() => validateOutputPath(linkPath, PROJECT_ROOT)).toThrow('enlace simbólico');
+    expect(() => validateOutputPath(linkPath, fakeRoot)).toThrow('enlace simbólico');
   });
 
   it('lanza si un componente intermedio de la ruta es un symlink', async () => {
-    // /testBase/link-parent/child — link-parent es un symlink
+    // testBase/link-parent → testBase/real-parent
+    // La ruta testBase/link-parent/child tiene un symlink en el medio
     const realParent = join(testBase, 'real-parent');
     const linkParent = join(testBase, 'link-parent');
     await mkdir(realParent);
     await symlink(realParent, linkParent);
     const childPath = join(linkParent, 'child');
-    expect(() => validateOutputPath(childPath, PROJECT_ROOT)).toThrow('enlace simbólico');
+    expect(() => validateOutputPath(childPath, fakeRoot)).toThrow('enlace simbólico');
   });
 
-  it('lanza si symlink apunta dentro del repositorio', async () => {
-    const linkPath = join(testBase, 'link-to-repo');
-    await symlink(PROJECT_ROOT, linkPath);
-    expect(() => validateOutputPath(linkPath, PROJECT_ROOT)).toThrow();
+  it('lanza si symlink apunta dentro del fakeRoot', async () => {
+    // Un symlink fuera de fakeRoot que apunta a fakeRoot
+    const linkPath = join(testBase, 'link-to-root');
+    await symlink(fakeRoot, linkPath);
+    expect(() => validateOutputPath(linkPath, fakeRoot)).toThrow();
   });
 
-  it('una ruta rechazada por symlink no crea el directorio destino', async () => {
-    const realDir = join(testBase, 'real-dir-2');
+  it('una ruta rechazada por symlink no crea ni modifica el directorio destino', async () => {
+    const realTarget = join(testBase, 'real-target-2');
     const linkPath = join(testBase, 'link-no-create');
-    await mkdir(realDir);
-    await symlink(realDir, linkPath);
-    expect(() => validateOutputPath(linkPath, PROJECT_ROOT)).toThrow();
-    // El directorio real no debe haber sido modificado por validateOutputPath
-    expect(existsSync(realDir)).toBe(true); // existía antes
-    // No se creó ningún directorio adicional dentro de realDir
-    const { readdirSync } = await import('node:fs');
-    expect(readdirSync(realDir)).toHaveLength(0);
+    await mkdir(realTarget);
+    await symlink(realTarget, linkPath);
+    expect(() => validateOutputPath(linkPath, fakeRoot)).toThrow();
+    // El directorio real existía antes y no debe tener contenido nuevo
+    expect(existsSync(realTarget)).toBe(true);
+    expect(readdirSync(realTarget)).toHaveLength(0);
   });
 });
 
@@ -115,45 +127,46 @@ describe('validateOutputPath — symlinks', () => {
 
 describe('validateOutputPath — rutas internas', () => {
   it('lanza si outputDir es la raíz del repositorio', () => {
-    expect(() => validateOutputPath(PROJECT_ROOT, PROJECT_ROOT)).toThrow('dentro del repositorio');
+    expect(() => validateOutputPath(fakeRoot, fakeRoot)).toThrow('dentro del repositorio');
   });
 
-  it('lanza si outputDir es un subdirectorio del repositorio', () => {
-    expect(() => validateOutputPath(join(PROJECT_ROOT, 'tmp-output'), PROJECT_ROOT)).toThrow(
+  it('lanza si outputDir es un subdirectorio existente del repositorio', () => {
+    // fakeRoot/tmp-output existe (creado en beforeEach)
+    expect(() => validateOutputPath(join(fakeRoot, 'tmp-output'), fakeRoot)).toThrow(
       'dentro del repositorio',
     );
   });
 
   it('lanza si outputDir es src/ dentro del repositorio', () => {
-    expect(() => validateOutputPath(join(PROJECT_ROOT, 'src'), PROJECT_ROOT)).toThrow(
+    // fakeRoot/src existe (creado en beforeEach)
+    expect(() => validateOutputPath(join(fakeRoot, 'src'), fakeRoot)).toThrow(
       'dentro del repositorio',
     );
   });
-  it('una ruta interna rechazada no crea el directorio', () => {
-    const rejectedDir = join(PROJECT_ROOT, 'tmp-output-rejected');
-    const existedBefore = existsSync(rejectedDir);
-    expect(() => validateOutputPath(rejectedDir, PROJECT_ROOT)).toThrow();
-    if (!existedBefore) {
-      expect(existsSync(rejectedDir)).toBe(false);
-    }
+
+  it('lanza si outputDir es un subdirectorio nuevo dentro del repositorio', () => {
+    // fakeRoot/new-internal no existe aún — la validación debe rechazar antes de crear
+    const internalNew = join(fakeRoot, 'new-internal');
+    expect(existsSync(internalNew)).toBe(false);
+    expect(() => validateOutputPath(internalNew, fakeRoot)).toThrow('dentro del repositorio');
+    // No debe haberse creado
+    expect(existsSync(internalNew)).toBe(false);
   });
 });
 
 // ─── validateOutputPath — rutas hermanas ─────────────────────────────────────
 
 describe('validateOutputPath — rutas hermanas', () => {
-  it('acepta ruta hermana al repositorio (no confunde prefijo de nombre)', async () => {
-    // /tmp/fz-utils-test-xxx/facturazen-api-extra no está dentro de PROJECT_ROOT
-    const siblingDir = join(testBase, 'facturazen-api-extra');
+  it('acepta ruta hermana que comparte prefijo de nombre con el repositorio', async () => {
+    // fake-project-extra es hermano de fake-project, no está dentro de él
+    const siblingDir = join(testBase, 'fake-project-extra');
     await mkdir(siblingDir);
-    // No debe lanzar — es una ruta hermana, no interna
-    expect(() => validateOutputPath(siblingDir, PROJECT_ROOT)).not.toThrow();
+    expect(() => validateOutputPath(siblingDir, fakeRoot)).not.toThrow();
   });
 
-  it('acepta /tmp como directorio de salida', async () => {
-    const tmpOut = join(testBase, 'fz-migration');
-    await mkdir(tmpOut);
-    expect(() => validateOutputPath(tmpOut, PROJECT_ROOT)).not.toThrow();
+  it('acepta directorio de salida fuera del repositorio', () => {
+    // outputDir ya existe y está fuera de fakeRoot
+    expect(() => validateOutputPath(outputDir, fakeRoot)).not.toThrow();
   });
 });
 

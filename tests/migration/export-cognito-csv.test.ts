@@ -1,14 +1,21 @@
 /**
  * Tests de export-cognito-csv.ts
  *
- * Usa un directorio temporal fuera del repositorio para las pruebas.
- * No almacena hashes de usuarios reales.
+ * Todos los tests de filesystem usan directorios temporales creados con
+ * mkdtemp. Ningún test depende de rutas absolutas del entorno de desarrollo
+ * ni del runner de CI.
+ *
+ * Estructura de fixtures:
+ *
+ *   testBase/
+ *     fake-project/    ← simula la raíz del repositorio (projectRoot)
+ *       tmp-output/    ← subdirectorio interno existente
+ *     output/          ← directorio de salida legítimo (fuera de fake-project)
  */
-import { mkdir, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   exportCognitoCsv,
@@ -37,18 +44,20 @@ function makeReady(overrides: Partial<ValidatedUser> = {}): ValidatedUser {
 
 // ─── Setup / teardown ─────────────────────────────────────────────────────────
 
-// Raíz del repositorio derivada dinámicamente — funciona en cualquier entorno CI
-const PROJECT_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..', '..');
-
-let testOutputDir: string;
+let testBase: string; // raíz de todos los fixtures del test
+let fakeRoot: string; // simula la raíz del repositorio
+let testOutputDir: string; // directorio de salida legítimo
 
 beforeEach(async () => {
-  testOutputDir = join(tmpdir(), `fz-migration-test-${Date.now()}`);
-  await mkdir(testOutputDir, { recursive: true });
+  testBase = await mkdtemp(join(tmpdir(), 'fz-csv-test-'));
+  fakeRoot = join(testBase, 'fake-project');
+  await mkdir(join(fakeRoot, 'tmp-output'), { recursive: true });
+  testOutputDir = join(testBase, 'output');
+  await mkdir(testOutputDir);
 });
 
 afterEach(async () => {
-  await rm(testOutputDir, { recursive: true, force: true });
+  await rm(testBase, { recursive: true, force: true });
 });
 
 // ─── Dry-run sin efectos secundarios ─────────────────────────────────────────
@@ -57,7 +66,7 @@ describe('dry-run', () => {
   it('no genera CSV en dry-run', async () => {
     const result = await exportCognitoCsv([makeReady()], {
       outputDir: testOutputDir,
-      projectRoot: PROJECT_ROOT,
+      projectRoot: fakeRoot,
       dryRun: true,
     });
     expect(result.csvPath).toBeNull();
@@ -67,7 +76,7 @@ describe('dry-run', () => {
   it('genera reporte y manifest en dry-run', async () => {
     const result = await exportCognitoCsv([makeReady()], {
       outputDir: testOutputDir,
-      projectRoot: PROJECT_ROOT,
+      projectRoot: fakeRoot,
       dryRun: true,
     });
     const reportContent = await readFile(result.reportPath, 'utf-8');
@@ -79,7 +88,7 @@ describe('dry-run', () => {
   it('manifest en dry-run tiene exportedAt null', async () => {
     const result = await exportCognitoCsv([makeReady()], {
       outputDir: testOutputDir,
-      projectRoot: PROJECT_ROOT,
+      projectRoot: fakeRoot,
       dryRun: true,
     });
     const manifest = JSON.parse(await readFile(result.manifestPath, 'utf-8')) as Array<{
@@ -91,7 +100,7 @@ describe('dry-run', () => {
   it('reporte en dry-run no contiene hashes', async () => {
     const result = await exportCognitoCsv([makeReady()], {
       outputDir: testOutputDir,
-      projectRoot: PROJECT_ROOT,
+      projectRoot: fakeRoot,
       dryRun: true,
     });
     const reportContent = await readFile(result.reportPath, 'utf-8');
@@ -106,29 +115,27 @@ describe('exportación real (dryRun=false)', () => {
   it('genera CSV con permisos 0o600', async () => {
     const result = await exportCognitoCsv([makeReady()], {
       outputDir: testOutputDir,
-      projectRoot: PROJECT_ROOT,
+      projectRoot: fakeRoot,
       dryRun: false,
     });
     expect(result.csvPath).not.toBeNull();
     const csvPath = result.csvPath;
     if (!csvPath) throw new Error('csvPath es null');
     const fileStat = await stat(csvPath);
-    // Verificar permisos restrictivos (0o600 = 384 decimal)
     expect(fileStat.mode & 0o777).toBe(0o600);
   });
 
   it('CSV contiene cabecera oficial de Cognito (22 columnas, orden exacto)', async () => {
     const result = await exportCognitoCsv([makeReady()], {
       outputDir: testOutputDir,
-      projectRoot: PROJECT_ROOT,
+      projectRoot: fakeRoot,
       dryRun: false,
     });
     const csvPath = result.csvPath;
     if (!csvPath) throw new Error('csvPath es null');
     const csv = await readFile(csvPath, 'utf-8');
-    const header = csv.split('\n')[0];
     // Verificar contra la constante exportada — fuente única de verdad
-    expect(header).toBe(CSV_HEADER);
+    expect(csv.split('\n')[0]).toBe(CSV_HEADER);
   });
 
   it('cabecera tiene exactamente 22 columnas en el orden correcto del User Pool DEV', () => {
@@ -140,16 +147,16 @@ describe('exportación real (dryRun=false)', () => {
     expect(columns[19]).toBe('cognito:mfa_enabled');
     expect(columns[20]).toBe('cognito:username');
     expect(columns[21]).toBe('password_hash');
-    // Columna eliminada: cognito:password no existe en este User Pool
+    // cognito:password no existe en este User Pool
     expect(columns).not.toContain('cognito:password');
-    // Columna name presente en posición 17 (requerida por el User Pool)
+    // name presente en posición 17
     expect(columns[17]).toBe('name');
   });
 
   it('CSV no contiene columna cognito:password (nombre incorrecto para este User Pool)', async () => {
     const result = await exportCognitoCsv([makeReady()], {
       outputDir: testOutputDir,
-      projectRoot: PROJECT_ROOT,
+      projectRoot: fakeRoot,
       dryRun: false,
     });
     const csvPath = result.csvPath;
@@ -161,7 +168,7 @@ describe('exportación real (dryRun=false)', () => {
   it('CSV contiene el username correcto', async () => {
     const result = await exportCognitoCsv([makeReady()], {
       outputDir: testOutputDir,
-      projectRoot: PROJECT_ROOT,
+      projectRoot: fakeRoot,
       dryRun: false,
     });
     const csvPath = result.csvPath;
@@ -173,7 +180,7 @@ describe('exportación real (dryRun=false)', () => {
   it('email_verified es FALSE en posición correcta (columna 8)', async () => {
     const result = await exportCognitoCsv([makeReady()], {
       outputDir: testOutputDir,
-      projectRoot: PROJECT_ROOT,
+      projectRoot: fakeRoot,
       dryRun: false,
     });
     const csvPath = result.csvPath;
@@ -183,7 +190,7 @@ describe('exportación real (dryRun=false)', () => {
     expect(
       dataLines.every((l) => {
         const cols = l.split(',');
-        return cols[8] === 'FALSE'; // email_verified en posición 8
+        return cols[8] === 'FALSE';
       }),
     ).toBe(true);
   });
@@ -204,7 +211,7 @@ describe('exportación real (dryRun=false)', () => {
           normalizedEmail: 'b@example.com',
         }),
       ],
-      { outputDir: testOutputDir, projectRoot: PROJECT_ROOT, dryRun: false },
+      { outputDir: testOutputDir, projectRoot: fakeRoot, dryRun: false },
     );
     expect(result.exportedCount).toBe(2);
   });
@@ -228,7 +235,7 @@ describe('duplicados de email', () => {
     ];
     const result = await exportCognitoCsv(users, {
       outputDir: testOutputDir,
-      projectRoot: PROJECT_ROOT,
+      projectRoot: fakeRoot,
       dryRun: false,
     });
     expect(result.exportedCount).toBe(0);
@@ -250,7 +257,7 @@ describe('duplicados de email', () => {
     ];
     const result = await exportCognitoCsv(users, {
       outputDir: testOutputDir,
-      projectRoot: PROJECT_ROOT,
+      projectRoot: fakeRoot,
       dryRun: true,
     });
     expect(result.report.duplicateEmailGroups).toBe(1);
@@ -298,45 +305,41 @@ describe('escape CSV', () => {
 
 describe('validación de ruta de salida', () => {
   it('lanza si outputDir está dentro del repositorio', async () => {
+    // fakeRoot/tmp-output existe (creado en beforeEach)
     await expect(
       exportCognitoCsv([makeReady()], {
-        outputDir: join(PROJECT_ROOT, 'tmp-output'),
-        projectRoot: PROJECT_ROOT,
+        outputDir: join(fakeRoot, 'tmp-output'),
+        projectRoot: fakeRoot,
         dryRun: true,
       }),
     ).rejects.toThrow('dentro del repositorio');
   });
 
   it('una ruta rechazada no crea el directorio', async () => {
-    // Usar un subdirectorio nuevo que no existe — verifica que la validación
-    // rechaza antes de crear cualquier directorio
-    const rejectedDir = join(PROJECT_ROOT, `tmp-rejected-${Date.now()}`);
-    expect(existsSync(rejectedDir)).toBe(false); // precondición: no existe
+    // Subdirectorio nuevo dentro de fakeRoot — no existe aún
+    const rejectedDir = join(fakeRoot, 'new-internal-dir');
+    expect(existsSync(rejectedDir)).toBe(false);
     await expect(
       exportCognitoCsv([makeReady()], {
         outputDir: rejectedDir,
-        projectRoot: PROJECT_ROOT,
+        projectRoot: fakeRoot,
         dryRun: true,
       }),
     ).rejects.toThrow();
-    // La validación debe haber rechazado antes de crear el directorio
+    // La validación rechazó antes de crear el directorio
     expect(existsSync(rejectedDir)).toBe(false);
   });
 
-  it('una ruta rechazada no genera ningún archivo', async () => {
-    const filesBefore = await import('node:fs/promises').then((fs) =>
-      fs.readdir(testOutputDir).catch(() => [] as string[]),
-    );
+  it('una ruta rechazada no genera ningún archivo en el directorio de trabajo', async () => {
+    const filesBefore = await readdir(testOutputDir);
     await expect(
       exportCognitoCsv([makeReady()], {
-        outputDir: join(PROJECT_ROOT, 'tmp-output'),
-        projectRoot: PROJECT_ROOT,
+        outputDir: join(fakeRoot, 'tmp-output'),
+        projectRoot: fakeRoot,
         dryRun: true,
       }),
     ).rejects.toThrow();
-    const filesAfter = await import('node:fs/promises').then((fs) =>
-      fs.readdir(testOutputDir).catch(() => [] as string[]),
-    );
+    const filesAfter = await readdir(testOutputDir);
     expect(filesAfter).toHaveLength(filesBefore.length);
   });
 });
@@ -347,7 +350,7 @@ describe('permisos restrictivos en todos los archivos', () => {
   it('manifest tiene permisos 0o600', async () => {
     const result = await exportCognitoCsv([makeReady()], {
       outputDir: testOutputDir,
-      projectRoot: PROJECT_ROOT,
+      projectRoot: fakeRoot,
       dryRun: true,
     });
     const fileStat = await stat(result.manifestPath);
@@ -357,7 +360,7 @@ describe('permisos restrictivos en todos los archivos', () => {
   it('reporte tiene permisos 0o600', async () => {
     const result = await exportCognitoCsv([makeReady()], {
       outputDir: testOutputDir,
-      projectRoot: PROJECT_ROOT,
+      projectRoot: fakeRoot,
       dryRun: true,
     });
     const fileStat = await stat(result.reportPath);
@@ -365,13 +368,13 @@ describe('permisos restrictivos en todos los archivos', () => {
   });
 });
 
-// ─── Reportes sin datos sensibles ──────────────────────────────────────────
+// ─── Reportes sin datos sensibles ────────────────────────────────────────────
 
 describe('reportes sin datos sensibles', () => {
   it('el reporte JSON no contiene hashes bcrypt', async () => {
     const result = await exportCognitoCsv([makeReady()], {
       outputDir: testOutputDir,
-      projectRoot: PROJECT_ROOT,
+      projectRoot: fakeRoot,
       dryRun: true,
     });
     const content = await readFile(result.reportPath, 'utf-8');
@@ -382,7 +385,7 @@ describe('reportes sin datos sensibles', () => {
   it('el manifest JSON no contiene hashes bcrypt', async () => {
     const result = await exportCognitoCsv([makeReady()], {
       outputDir: testOutputDir,
-      projectRoot: PROJECT_ROOT,
+      projectRoot: fakeRoot,
       dryRun: true,
     });
     const content = await readFile(result.manifestPath, 'utf-8');
@@ -403,7 +406,7 @@ describe('reportes sin datos sensibles', () => {
     };
     const result = await exportCognitoCsv([skipped], {
       outputDir: testOutputDir,
-      projectRoot: PROJECT_ROOT,
+      projectRoot: fakeRoot,
       dryRun: true,
     });
     const content = await readFile(result.exceptionsPath, 'utf-8');
@@ -414,7 +417,7 @@ describe('reportes sin datos sensibles', () => {
   it('el directorio de salida tiene permisos 0o700', async () => {
     await exportCognitoCsv([makeReady()], {
       outputDir: testOutputDir,
-      projectRoot: PROJECT_ROOT,
+      projectRoot: fakeRoot,
       dryRun: true,
     });
     const dirStat = await stat(testOutputDir);
@@ -422,7 +425,7 @@ describe('reportes sin datos sensibles', () => {
   });
 });
 
-// ─── Duplicados sobre conjunto completo ─────────────────────────────────────
+// ─── Duplicados sobre conjunto completo ──────────────────────────────────────
 
 describe('duplicados detectados sobre todos los usuarios con email válido', () => {
   it('detecta duplicado entre READY y REQUIRES_REVIEW', async () => {
@@ -445,10 +448,17 @@ describe('duplicados detectados sobre todos los usuarios con email válido', () 
     ];
     const result = await exportCognitoCsv(users, {
       outputDir: testOutputDir,
-      projectRoot: PROJECT_ROOT,
+      projectRoot: fakeRoot,
       dryRun: true,
     });
     expect(result.report.duplicateEmailGroups).toBe(1);
     expect(result.report.duplicateEmailRecords).toBe(2);
   });
 });
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+async function readdir(dir: string): Promise<string[]> {
+  const { readdir: fsReaddir } = await import('node:fs/promises');
+  return fsReaddir(dir).catch(() => []);
+}
