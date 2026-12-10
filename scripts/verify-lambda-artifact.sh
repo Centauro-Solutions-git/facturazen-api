@@ -59,7 +59,7 @@ const event = {
   isBase64Encoded: false
 };
 
-const response = handler(event);
+const response = await handler(event);
 
 if (response.statusCode !== 200) {
   console.error('[ERROR] statusCode esperado 200, obtenido:', response.statusCode);
