@@ -4,7 +4,7 @@
  * Verifica que el handler gestiona exclusivamente POST /v1/calculos/documento,
  * rechaza rutas ajenas con 404, y preserva todos los contratos HTTP existentes.
  */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { mapearError } from '../../../src/infrastructure/http/error-mapper.js';
 import {
   handler,
@@ -551,5 +551,61 @@ describe('CalculatorFunction — invariantes documentales', () => {
     const body = JSON.parse(res.body) as Record<string, unknown>;
     expect(body['error']).toBe('UNPROCESSABLE_REQUEST');
     expect('ambiguityId' in body).toBe(false);
+  });
+});
+
+// ─── Suite 8: Pruebas estructurales de seguridad (template SAM) ───────────────
+//
+// Analizan template.yaml directamente para detectar regresiones de configuración
+// sin depender de infraestructura AWS desplegada.
+
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+describe('Seguridad — configuración de autenticación en template SAM', () => {
+  const templatePath = resolve(process.cwd(), 'template.yaml');
+  let template: string;
+
+  beforeAll(() => {
+    template = readFileSync(templatePath, 'utf-8');
+  });
+
+  it('EnableIamAuth no existe en template.yaml', () => {
+    expect(template).not.toContain('EnableIamAuth');
+  });
+
+  it('IsProd derivada de Environment=prod', () => {
+    expect(template).toMatch(/IsProd:\s*!Equals\s*\[!Ref Environment,\s*prod\]/);
+  });
+
+  it('IsDev derivada de Environment (negación de IsProd)', () => {
+    expect(template).toMatch(/IsDev:/);
+    expect(template).toMatch(/!Not\s*\[!Equals\s*\[!Ref Environment,\s*prod\]\]/);
+  });
+
+  it('CalculatorRouteProd tiene AuthorizationType: AWS_IAM y Condition: IsProd', () => {
+    expect(template).toContain('CalculatorRouteProd:');
+    expect(template).toContain('AuthorizationType: AWS_IAM');
+    expect(template).toContain('Condition: IsProd');
+  });
+
+  it('CalculatorRouteDev tiene AuthorizationType: NONE y Condition: IsDev', () => {
+    expect(template).toContain('CalculatorRouteDev:');
+    expect(template).toContain('AuthorizationType: NONE');
+    expect(template).toContain('Condition: IsDev');
+  });
+
+  it('no existe evento HttpApi Calculate en CalculatorFunction', () => {
+    // El evento SAM generaría una ruta sin AuthorizationType definido
+    expect(template).not.toMatch(/Events:\s*\n\s+Calculate:/);
+  });
+
+  it('no existe ruta con RouteKey que incluya /v1/', () => {
+    expect(template).not.toMatch(/RouteKey:.*\/v1\//);
+  });
+
+  it('ambas rutas apuntan a POST /calculos/documento', () => {
+    const matches = [...template.matchAll(/RouteKey:\s*POST \/calculos\/documento/g)];
+    expect(matches.length).toBe(2);
   });
 });

@@ -8,13 +8,13 @@ npm run build
 
 ## Script base
 
-Crea `test.mjs` en la raíz del proyecto:
+Crea un archivo `.mjs` temporal (no incluir en el repositorio):
 
 ```js
 import { handler } from './dist/infrastructure/http/calculator.js';
 
-function invocar(body) {
-  const result = handler({
+async function invocar(body) {
+  const result = await handler({
     routeKey: 'POST /v1/calculos/documento',
     rawPath: '/v1/calculos/documento',
     requestContext: {
@@ -29,10 +29,10 @@ function invocar(body) {
 }
 ```
 
-Ejecutar con:
+Prerequisito: `npm run build:lambda`. Ejecutar con:
 
 ```bash
-node test.mjs
+node <archivo>.mjs
 ```
 
 ---

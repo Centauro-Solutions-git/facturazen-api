@@ -42,7 +42,8 @@ Cambios vs anterior: ninguno (verificado en análisis de Incremento 5C)
 | QA-DEPLOY-03 | Infra | ✅ Completado | Suite 6 en lambda-function-url.test.ts: distinción envelope handler vs respuesta HTTP Function URL |
 | QA-DEPLOY-04 | Infra | ✅ Completado | Correcciones IAM S3, extracción segura tar, comentario SHA-256, GitHub Artifact Attestations documentado |
 | DT-04 | Infra | ✅ Completado | Migración a API Gateway HTTP API + `CalculatorFunction` (`facturazen-api-calculator-{env}`) |
-| QA-APIGW-01 | Infra | ✅ Completado | Corrección de dos defectos críticos: (A) autenticación PROD real vía condición IsProd + EnableIamAuthorizer; (B) rutas SAM sin /v1 (stage ya lo aporta), output ApiUrl corregido, smoke tests corregidos, 6 pruebas de regresión de rutas agregadas |
+| QA-APIGW-01 | Infra | ✅ Completado | Corrección de dos defectos críticos: (A) autenticación PROD real vía condición IsProd derivada de Environment; (B) rutas SAM sin /v1 (stage ya lo aporta), output ApiUrl corregido, smoke tests corregidos, 6 pruebas de regresión de rutas agregadas |
+| QA-CLEAN-01 | Infra+Código | ✅ Completado | Auditoría integral: (A) eliminación de handlers HTTP legados (`lambda.handler.ts`), tipos sin consumidores, workflow temporal OIDC; (B) migración de tests a `calculator.test.ts`; (C) corrección `parseFloat` → regex en schema monetario; (D) eliminación `EnableIamAuth`, autenticación derivada de `Environment` vía `IsProd`/`IsDev`; (E) rutas nativas condicionales únicas (sin evento HttpApi SAM); (F) eliminación `test.mjs`; (G) 8 pruebas estructurales de seguridad agregadas |
 
 > La numeración de incrementos es histórica y no se renumera. El salto de 3.2D a 4 refleja el cierre de Fase 1 antes del adaptador HTTP. El salto de 4 a 5A refleja el cambio de fase funcional.
 
@@ -132,16 +133,16 @@ Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
 
 ## Calidad
 
-Última ejecución verificada al cierre de QA-5C-03 (Ajuste A):
+Última ejecución verificada al cierre de QA-CLEAN-01:
 
 | Métrica | Valor |
 | :--- | :--- |
-| Suites | 37 |
-| Pruebas | 1164 / 1164 (100% pass) |
+| Suites | 35 |
+| Pruebas | 1107 / 1107 (100% pass) |
 | Statements | ~97% |
-| Branches | ~89% |
-| Functions | 100% |
-| Lines | ~97% |
+| Branches | ~93% |
+| Functions | ~99% |
+| Lines | ~98% |
 
 ---
 

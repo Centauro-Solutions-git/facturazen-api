@@ -116,7 +116,7 @@ jobs:
 
       - name: Verificar autorización PROD en template SAM
         # Regresión A: un único HttpApi sin Auth. Autenticación PROD via
-        # AWS::ApiGatewayV2::Route con AuthorizationType: AWS_IAM y Condition: UseIamAuth.
+        # AWS::ApiGatewayV2::Route con AuthorizationType: AWS_IAM y Condition: IsProd.
         # SAM no soporta condiciones en propiedades de Auth ni en ApiId de eventos.
         run: |
           grep -q 'CalculatorRouteProd' template.yaml || {
@@ -127,33 +127,33 @@ jobs:
             echo "[ERROR] AuthorizationType: AWS_IAM no encontrado"
             exit 1
           }
-          grep -q 'Condition: UseIamAuth' template.yaml || {
-            echo "[ERROR] Condition: UseIamAuth no encontrado en ruta PROD"
+          grep -q 'Condition: IsProd' template.yaml || {
+            echo "[ERROR] Condition: IsProd no encontrado en ruta PROD"
             exit 1
           }
-          grep -q 'EnableIamAuth=false' samconfig.toml || {
-            echo "[ERROR] EnableIamAuth=false no encontrado en samconfig.toml (DEV)"
+          grep -q 'IsProd:' template.yaml || {
+            echo "[ERROR] Condición IsProd no definida en template.yaml"
             exit 1
           }
-          grep -q 'EnableIamAuth=true' samconfig.toml || {
-            echo "[ERROR] EnableIamAuth=true no encontrado en samconfig.toml (PROD)"
+          grep -qE 'EnableIamAuth' template.yaml && {
+            echo "[ERROR] EnableIamAuth encontrado en template.yaml — debe eliminarse"
             exit 1
-          }
-          echo "[OK] Autorización PROD: AWS::ApiGatewayV2::Route con AWS_IAM y Condition: UseIamAuth"
+          } || true
+          echo "[OK] Autorización PROD: AWS::ApiGatewayV2::Route con AWS_IAM y Condition: IsProd"
 
       - name: Verificar ruta sin duplicación /v1 en template SAM
-        # Regresión B: la ruta SAM NO debe incluir /v1.
+        # Regresión B: las rutas nativas NO deben incluir /v1 en RouteKey.
         # El stage v1 ya aporta el prefijo en la URL pública.
         run: |
-          if grep -E 'Path:\s+/v1/' template.yaml; then
-            echo "[ERROR] Ruta SAM con /v1/ detectada — produciría duplicación /v1/v1/ en URL pública"
+          if grep -E 'RouteKey:.*\/v1\/' template.yaml; then
+            echo "[ERROR] RouteKey con /v1/ detectada — produciría duplicación /v1/v1/ en URL pública"
             exit 1
           fi
-          grep -q 'Path: /calculos/documento' template.yaml || {
-            echo "[ERROR] Ruta /calculos/documento no encontrada en template.yaml"
+          grep -q 'RouteKey: POST /calculos/documento' template.yaml || {
+            echo "[ERROR] RouteKey POST /calculos/documento no encontrada en template.yaml"
             exit 1
           }
-          echo "[OK] Ruta SAM correcta: /calculos/documento (sin /v1 duplicado)"
+          echo "[OK] RouteKey correcta: POST /calculos/documento (sin /v1 duplicado)"
 
       - name: Verificar outputs de CloudFormation en template SAM
         # Regresión C: el output ApiUrl debe usar !Sub con el ApiId, no .Stage (atributo inexistente).
@@ -168,8 +168,9 @@ jobs:
           }
           echo "[OK] Output ApiUrl correcto"
 
-      - name: Verificar ruta conectada a CalculatorFunction
-        # Regresión D: Calculate debe apuntar a /calculos/documento.
+      - name: Verificar arquitectura de rutas condicionales
+        # Regresión D: una ruta DEV (NONE) y una ruta PROD (AWS_IAM), mutuamente excluyentes.
+        # Sin evento HttpApi en CalculatorFunction (evita ruta SAM sin AuthorizationType).
         run: |
           python3 - <<'PYEOF'
           import re, sys
@@ -177,17 +178,30 @@ jobs:
           with open('template.yaml') as f:
               content = f.read()
 
-          m = re.search(r'Calculate:.*?Path:\s*(\S+)', content, re.DOTALL)
-          if not m:
-              print('[ERROR] Evento Calculate no encontrado')
+          # Sin evento HttpApi en CalculatorFunction
+          if re.search(r'Events:\s*\n\s+Calculate:', content):
+              print('[ERROR] Evento HttpApi Calculate encontrado — genera ruta SAM sin AuthorizationType')
               sys.exit(1)
 
-          path = m.group(1)
-          if path != '/calculos/documento':
-              print(f'[ERROR] Calculate tiene ruta incorrecta: {path} (esperado /calculos/documento)')
+          # CalculatorRouteDev con NONE
+          if not re.search(r'CalculatorRouteDev:', content):
+              print('[ERROR] CalculatorRouteDev no encontrado')
+              sys.exit(1)
+          if not re.search(r'Condition:\s+IsDev', content):
+              print('[ERROR] Condition: IsDev no encontrado')
               sys.exit(1)
 
-          print(f'[OK] Calculate → {path}')
+          # CalculatorRouteProd con AWS_IAM
+          if not re.search(r'CalculatorRouteProd:', content):
+              print('[ERROR] CalculatorRouteProd no encontrado')
+              sys.exit(1)
+
+          # EnableIamAuth eliminado
+          if re.search(r'EnableIamAuth', content):
+              print('[ERROR] EnableIamAuth encontrado — debe eliminarse')
+              sys.exit(1)
+
+          print('[OK] Arquitectura de rutas: CalculatorRouteDev (NONE/IsDev) + CalculatorRouteProd (AWS_IAM/IsProd)')
           PYEOF
 
       - name: SAM build

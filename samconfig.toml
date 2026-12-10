@@ -11,9 +11,9 @@
 # sintaxis TOML válida pero SAM CLI las rechaza — requiere string plano.
 #
 # Autenticación:
-#   Controlada por EnableIamAuth (parámetro explícito, SAM no soporta !If en Auth del HttpApi):
-#     EnableIamAuth=false (DEV)  → sin DefaultAuthorizer → rutas públicas
-#     EnableIamAuth=true  (PROD) → DefaultAuthorizer: AWS_IAM → SigV4 requerido
+#   Derivada del parámetro Environment (no requiere parámetro independiente):
+#     Environment=dev  → Condition IsProd=false → AuthorizationType: NONE
+#     Environment=prod → Condition IsProd=true  → AuthorizationType: AWS_IAM (SigV4)
 
 version = 0.1
 
@@ -28,7 +28,7 @@ resolve_s3              = true
 s3_prefix               = "facturazen-api-dev"
 capabilities            = "CAPABILITY_IAM CAPABILITY_NAMED_IAM"
 tags                    = "Enviroment=Dev Product=Facturazen Project=\"Facturazen 3.0\" Service=SAM"
-parameter_overrides     = "Environment=dev MemorySize=256 Timeout=10 LogRetentionDays=30 EnableIamAuth=false"
+parameter_overrides     = "Environment=dev MemorySize=256 Timeout=10 LogRetentionDays=30"
 
 # ─── PROD — us-east-1 (N. Virginia) ───────────────────────────────────────────
 
@@ -41,4 +41,4 @@ resolve_s3              = true
 s3_prefix               = "facturazen-api-prod"
 capabilities            = "CAPABILITY_IAM CAPABILITY_NAMED_IAM"
 tags                    = "Enviroment=Prod Product=Facturazen Project=\"Facturazen 3.0\" Service=SAM"
-parameter_overrides     = "Environment=prod MemorySize=512 Timeout=15 LogRetentionDays=90 EnableIamAuth=true"
+parameter_overrides     = "Environment=prod MemorySize=512 Timeout=15 LogRetentionDays=90"

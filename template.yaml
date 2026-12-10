@@ -34,18 +34,11 @@ Parameters:
     AllowedValues: [1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365]
     Description: Días de retención de logs en CloudWatch.
 
-  EnableIamAuth:
-    Type: String
-    AllowedValues: ['true', 'false']
-    Default: 'false'
-    Description: >-
-      Habilita autenticación AWS_IAM en todas las rutas (true = PROD, false = DEV).
-      Cuando es true, los consumidores deben firmar con SigV4 (service=execute-api).
-
 # ─── Condiciones ──────────────────────────────────────────────────────────────
 
 Conditions:
-  UseIamAuth: !Equals [!Ref EnableIamAuth, 'true']
+  IsProd: !Equals [!Ref Environment, prod]
+  IsDev:  !Not [!Equals [!Ref Environment, prod]]
 
 # ─── Mappings ─────────────────────────────────────────────────────────────────
 
@@ -81,15 +74,15 @@ Resources:
 
   # ── API Gateway HTTP API ────────────────────────────────────────────────────
   #
-  # Un único recurso HttpApi sin Auth. SAM no soporta condiciones en propiedades
-  # de Auth ni en ApiId de eventos — el transform las evalúa antes que CloudFormation.
-  #
-  # La autenticación AWS_IAM en PROD se implementa mediante recursos nativos
-  # AWS::ApiGatewayV2::Route con Condition: UseIamAuth que reemplazan la ruta
-  # generada por SAM. Esto permite que CloudFormation resuelva la condición.
+  # Un único HttpApi sin Auth ni eventos SAM.
+  # La autenticación se implementa mediante dos rutas nativas condicionales
+  # (CalculatorRouteDev / CalculatorRouteProd) que referencian CalculatorIntegration.
+  # Eliminar el evento HttpApi de CalculatorFunction evita que SAM genere una
+  # tercera ruta con RouteKey idéntica y AuthorizationType indefinido, lo que
+  # produciría una definición ambigua en PROD.
   #
   # Stage: v1 — URL pública: https://<id>.execute-api.<region>.amazonaws.com/v1/
-  # Las rutas SAM no incluyen /v1 — API Gateway lo aporta via el stage.
+  # Las rutas nativas no incluyen /v1 — API Gateway lo aporta via el stage.
   FacturazenApi:
     Type: AWS::Serverless::HttpApi
     Properties:
@@ -97,7 +90,7 @@ Resources:
       Description: >
         API Gateway HTTP API para facturazen-api.
         Ruta: POST /calculos/documento.
-        DEV: sin autenticación. PROD: AWS_IAM via ruta condicional.
+        DEV: AuthorizationType NONE. PROD: AuthorizationType AWS_IAM (SigV4).
       DefaultRouteSettings:
         ThrottlingBurstLimit: 100
         ThrottlingRateLimit: 50
@@ -111,26 +104,9 @@ Resources:
         Project: Facturazen 3.0
         Service: APIGateway
 
-  # ── Ruta PROD con AWS_IAM (solo PROD) ───────────────────────────────────────
-  #
-  # SAM genera las rutas como AWS::ApiGatewayV2::Route al expandir los eventos.
-  # Este recurso nativo con Condition: UseIamAuth reemplaza la ruta SAM en PROD
-  # agregando AuthorizationType: AWS_IAM.
-  CalculatorRouteProd:
-    Type: AWS::ApiGatewayV2::Route
-    Condition: UseIamAuth
-    Properties:
-      ApiId: !Ref FacturazenApi
-      RouteKey: POST /calculos/documento
-      AuthorizationType: AWS_IAM
-      Target: !Sub
-        - 'integrations/${IntegrationId}'
-        - IntegrationId: !Ref CalculatorIntegration
-
   # ── Integración Lambda ──────────────────────────────────────────────────────
   #
-  # AWS::ApiGatewayV2::Integration explícita requerida para que la ruta PROD
-  # (AWS_IAM) pueda referenciar el IntegrationId.
+  # Integración explícita compartida por ambas rutas condicionales.
   CalculatorIntegration:
     Type: AWS::ApiGatewayV2::Integration
     Properties:
@@ -138,6 +114,30 @@ Resources:
       IntegrationType: AWS_PROXY
       IntegrationUri: !GetAtt CalculatorFunction.Arn
       PayloadFormatVersion: '2.0'
+
+  # ── Ruta DEV — AuthorizationType: NONE ─────────────────────────────────────
+  CalculatorRouteDev:
+    Type: AWS::ApiGatewayV2::Route
+    Condition: IsDev
+    Properties:
+      ApiId: !Ref FacturazenApi
+      RouteKey: POST /calculos/documento
+      AuthorizationType: NONE
+      Target: !Sub
+        - 'integrations/${IntegrationId}'
+        - IntegrationId: !Ref CalculatorIntegration
+
+  # ── Ruta PROD — AuthorizationType: AWS_IAM ──────────────────────────────────
+  CalculatorRouteProd:
+    Type: AWS::ApiGatewayV2::Route
+    Condition: IsProd
+    Properties:
+      ApiId: !Ref FacturazenApi
+      RouteKey: POST /calculos/documento
+      AuthorizationType: AWS_IAM
+      Target: !Sub
+        - 'integrations/${IntegrationId}'
+        - IntegrationId: !Ref CalculatorIntegration
 
   # ── Lambda — Cálculo documental ─────────────────────────────────────────────
   CalculatorFunction:
@@ -152,21 +152,24 @@ Resources:
       CodeUri: .
       Handler: infrastructure/http/calculator.handler
       Role: !GetAtt LambdaCalculatorExecutionRole.Arn
-      Events:
-        Calculate:
-          Type: HttpApi
-          Properties:
-            ApiId: !Ref FacturazenApi
-            Method: POST
-            Path: /calculos/documento
+
+  # ── Permiso Lambda DEV ───────────────────────────────────────────────────────
+  #
+  # Sin evento HttpApi, SAM no genera lambda:InvokeFunction automáticamente.
+  # Ambos permisos son necesarios para que API Gateway pueda invocar la función.
+  CalculatorPermissionDev:
+    Type: AWS::Lambda::Permission
+    Condition: IsDev
+    Properties:
+      FunctionName: !GetAtt CalculatorFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${FacturazenApi}/*/*/calculos/documento'
 
   # ── Permiso Lambda PROD ──────────────────────────────────────────────────────
-  #
-  # SAM genera lambda:InvokeFunction para los eventos HttpApi automáticamente.
-  # La integración explícita de PROD necesita permiso adicional.
   CalculatorPermissionProd:
     Type: AWS::Lambda::Permission
-    Condition: UseIamAuth
+    Condition: IsProd
     Properties:
       FunctionName: !GetAtt CalculatorFunction.Arn
       Action: lambda:InvokeFunction

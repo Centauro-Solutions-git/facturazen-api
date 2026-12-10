@@ -210,10 +210,13 @@ Ver descripción completa de cada bloqueo en [`normativa/ambiguedades.md`](../no
 - Sin exposición de stack traces en errores 500
 - Identificador de solicitud (`requestId`) en logs de error internos
 
-**Pendiente de infraestructura (API Gateway):**
-- Autenticación y autorización (IAM, JWT, API Key)
-- TLS
-- CORS
-- Rate limiting
+**Implementado en API Gateway (infraestructura):**
+- DEV (`Environment=dev`): `AuthorizationType: NONE` — acceso público HTTPS sin credenciales
+- PROD (`Environment=prod`): `AuthorizationType: AWS_IAM` — requiere firma SigV4 (`service=execute-api`)
+- La autenticación se deriva exclusivamente del parámetro `Environment` vía condición `IsProd`
+- TLS gestionado por API Gateway
+- Throttling configurado en `DefaultRouteSettings` (burst 100, rate 50)
 
-El servicio no debe exponerse públicamente sin protección de acceso configurada en API Gateway.
+**Pendiente de infraestructura:**
+- CORS
+- API Key adicional (si se requiere en el futuro)
