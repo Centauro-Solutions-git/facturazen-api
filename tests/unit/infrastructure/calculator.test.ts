@@ -166,7 +166,9 @@ describe('CalculatorFunction — contratos HTTP', () => {
       handler(makeEvent('GET', '/inexistente')),
     ]);
     for (const res of responses) {
-      expect((res as { headers: Record<string, string> }).headers['Content-Type']).toBe('application/json');
+      expect((res as { headers: Record<string, string> }).headers['Content-Type']).toBe(
+        'application/json',
+      );
     }
   });
 });
