@@ -233,7 +233,7 @@ aws logs tail /aws/lambda/facturazen-api-calculator-dev \
 ## Invocar el endpoint DEV
 
 ```bash
-curl -X POST https://iyh0a3kx0d.execute-api.us-west-2.amazonaws.com/v1/calculos/documento \
+curl -X POST https://37u3pgyqfe.execute-api.us-west-2.amazonaws.com/v1/calculos/documento \
   -H 'Content-Type: application/json' \
   -d '{
     "tipoDocumento": "FE",
