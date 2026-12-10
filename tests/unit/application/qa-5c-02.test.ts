@@ -162,7 +162,22 @@ describe('QA-5C-02-A (actualizado QA-5C-03) — Regresión: una sola categoría 
 //   DomainError ordinario → 422 UNPROCESSABLE_REQUEST (sin ambiguityId)
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { post } from '../infrastructure/lambda-test-helper.js';
+import { handler } from '../../../src/infrastructure/http/calculator.js';
+
+async function post(
+  path: string,
+  body: unknown,
+): Promise<{ statusCode: number; body: Record<string, unknown> }> {
+  const res = await handler({
+    routeKey: `POST ${path}`,
+    rawPath: path,
+    requestContext: { requestId: 'qa-test', http: { method: 'POST', path } },
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    isBase64Encoded: false,
+  });
+  return { statusCode: res.statusCode, body: JSON.parse(res.body) as Record<string, unknown> };
+}
 
 // ─── Suite: Denominador cero en servicios ────────────────────────────────────
 
@@ -194,42 +209,42 @@ describe('QA-5C-02-C — HTTP: denominador cero en SERVICIO → 422', () => {
     lineasConCABYS: [{ numeroLinea: 1, codigoCABYS: '9000000000000' }],
   };
 
-  it('retorna 422 UNPROCESSABLE_REQUEST', () => {
-    const res = post('/v1/calculos/documento', payload);
+  it('retorna 422 UNPROCESSABLE_REQUEST', async () => {
+    const res = await post('/v1/calculos/documento', payload);
     expect(res.statusCode).toBe(422);
-    expect((res.body as Record<string, unknown>)['error']).toBe('UNPROCESSABLE_REQUEST');
+    expect(res.body['error']).toBe('UNPROCESSABLE_REQUEST');
   });
 
-  it('incluye ambiguityId = AMB-5C-01', () => {
-    const res = post('/v1/calculos/documento', payload);
-    expect((res.body as Record<string, unknown>)['ambiguityId']).toBe('AMB-5C-01');
+  it('incluye ambiguityId = AMB-5C-01', async () => {
+    const res = await post('/v1/calculos/documento', payload);
+    expect(res.body['ambiguityId']).toBe('AMB-5C-01');
   });
 
-  it('el mensaje menciona el denominador', () => {
-    const res = post('/v1/calculos/documento', payload);
-    expect((res.body as Record<string, unknown>)['message']).toContain('denominador');
+  it('el mensaje menciona el denominador', async () => {
+    const res = await post('/v1/calculos/documento', payload);
+    expect(res.body['message']).toContain('denominador');
   });
 
-  it('no devuelve resumen exitoso con importes incompletos', () => {
-    const res = post('/v1/calculos/documento', payload);
-    expect('resumen' in (res.body as Record<string, unknown>)).toBe(false);
+  it('no devuelve resumen exitoso con importes incompletos', async () => {
+    const res = await post('/v1/calculos/documento', payload);
+    expect('resumen' in res.body).toBe(false);
   });
 
-  it('Fase 1 sola (sin lineasConCABYS) retorna 200 — no bloqueado', () => {
-    const res = post('/v1/calculos/lineas', {
+  it('Fase 1 sola (sin lineasConCABYS) retorna 200 — no bloqueado', async () => {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: payload.lineas,
     });
     expect(res.statusCode).toBe(200);
   });
 
-  it('modalidad 5A (sin lineasConCABYS) retorna 200 — no bloqueado', () => {
-    const res = post('/v1/calculos/documento', {
+  it('modalidad 5A (sin lineasConCABYS) retorna 200 — no bloqueado', async () => {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: payload.lineas,
     });
     expect(res.statusCode).toBe(200);
-    const resumen = (res.body as Record<string, unknown>)['resumen'] as Record<string, unknown>;
+    const resumen = res.body['resumen'] as Record<string, unknown>;
     expect(resumen['totalVenta']).toBe('0.00001');
   });
 });
@@ -263,29 +278,29 @@ describe('QA-5C-02-C — HTTP: denominador cero en MERCANCIA → 422', () => {
     lineasConCABYS: [{ numeroLinea: 1, codigoCABYS: '0000000000000' }],
   };
 
-  it('retorna 422 UNPROCESSABLE_REQUEST', () => {
-    const res = post('/v1/calculos/documento', payload);
+  it('retorna 422 UNPROCESSABLE_REQUEST', async () => {
+    const res = await post('/v1/calculos/documento', payload);
     expect(res.statusCode).toBe(422);
-    expect((res.body as Record<string, unknown>)['error']).toBe('UNPROCESSABLE_REQUEST');
+    expect(res.body['error']).toBe('UNPROCESSABLE_REQUEST');
   });
 
-  it('incluye ambiguityId = AMB-5C-01', () => {
-    const res = post('/v1/calculos/documento', payload);
-    expect((res.body as Record<string, unknown>)['ambiguityId']).toBe('AMB-5C-01');
+  it('incluye ambiguityId = AMB-5C-01', async () => {
+    const res = await post('/v1/calculos/documento', payload);
+    expect(res.body['ambiguityId']).toBe('AMB-5C-01');
   });
 
-  it('no devuelve resumen exitoso', () => {
-    const res = post('/v1/calculos/documento', payload);
-    expect('resumen' in (res.body as Record<string, unknown>)).toBe(false);
+  it('no devuelve resumen exitoso', async () => {
+    const res = await post('/v1/calculos/documento', payload);
+    expect('resumen' in res.body).toBe(false);
   });
 
-  it('modalidad 5A retorna 200 — no bloqueado', () => {
-    const res = post('/v1/calculos/documento', {
+  it('modalidad 5A retorna 200 — no bloqueado', async () => {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: payload.lineas,
     });
     expect(res.statusCode).toBe(200);
-    const resumen = (res.body as Record<string, unknown>)['resumen'] as Record<string, unknown>;
+    const resumen = res.body['resumen'] as Record<string, unknown>;
     expect(resumen['totalVenta']).toBe('0.00002');
   });
 });
@@ -326,42 +341,42 @@ describe('QA-5C-02-C — HTTP: IVA exonerado + específico 06 → 422 en 5C', ()
     lineasConCABYS: [{ numeroLinea: 1, codigoCABYS: '9000000000000' }],
   };
 
-  it('retorna 422 UNPROCESSABLE_REQUEST cuando se provee lineasConCABYS', () => {
-    const res = post('/v1/calculos/documento', payloadConCABYS);
+  it('retorna 422 UNPROCESSABLE_REQUEST cuando se provee lineasConCABYS', async () => {
+    const res = await post('/v1/calculos/documento', payloadConCABYS);
     expect(res.statusCode).toBe(422);
-    expect((res.body as Record<string, unknown>)['error']).toBe('UNPROCESSABLE_REQUEST');
+    expect(res.body['error']).toBe('UNPROCESSABLE_REQUEST');
   });
 
-  it('incluye ambiguityId = AMB-5C-01', () => {
-    const res = post('/v1/calculos/documento', payloadConCABYS);
-    expect((res.body as Record<string, unknown>)['ambiguityId']).toBe('AMB-5C-01');
+  it('incluye ambiguityId = AMB-5C-01', async () => {
+    const res = await post('/v1/calculos/documento', payloadConCABYS);
+    expect(res.body['ambiguityId']).toBe('AMB-5C-01');
   });
 
-  it('el mensaje menciona impuesto específico', () => {
-    const res = post('/v1/calculos/documento', payloadConCABYS);
-    expect((res.body as Record<string, unknown>)['message']).toContain('específico');
+  it('el mensaje menciona impuesto específico', async () => {
+    const res = await post('/v1/calculos/documento', payloadConCABYS);
+    expect(res.body['message']).toContain('específico');
   });
 
-  it('no devuelve resumen exitoso', () => {
-    const res = post('/v1/calculos/documento', payloadConCABYS);
-    expect('resumen' in (res.body as Record<string, unknown>)).toBe(false);
+  it('no devuelve resumen exitoso', async () => {
+    const res = await post('/v1/calculos/documento', payloadConCABYS);
+    expect('resumen' in res.body).toBe(false);
   });
 
-  it('Fase 1 sola retorna 200 — IVA exonerado + específico no bloqueado en Fase 1', () => {
-    const res = post('/v1/calculos/lineas', {
+  it('Fase 1 sola retorna 200 — IVA exonerado + específico no bloqueado en Fase 1', async () => {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: payloadConCABYS.lineas,
     });
     expect(res.statusCode).toBe(200);
   });
 
-  it('modalidad 5A (sin lineasConCABYS) retorna 200 — no bloqueado', () => {
-    const res = post('/v1/calculos/documento', {
+  it('modalidad 5A (sin lineasConCABYS) retorna 200 — no bloqueado', async () => {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: payloadConCABYS.lineas,
     });
     expect(res.statusCode).toBe(200);
-    const resumen = (res.body as Record<string, unknown>)['resumen'] as Record<string, unknown>;
+    const resumen = res.body['resumen'] as Record<string, unknown>;
     expect(resumen['totalVenta']).toBe('100000.00000');
   });
 });
@@ -369,8 +384,8 @@ describe('QA-5C-02-C — HTTP: IVA exonerado + específico 06 → 422 en 5C', ()
 // ─── Suite: Regresiones — bloqueos existentes preservados ────────────────────
 
 describe('QA-5C-02-C — Regresiones HTTP: bloqueos existentes preservados', () => {
-  it('AMB-5C-01 mixta: SVC exonerada + SVC gravada → 422 con ambiguityId', () => {
-    const res = post('/v1/calculos/documento', {
+  it('AMB-5C-01 mixta: SVC exonerada + SVC gravada → 422 con ambiguityId', async () => {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: [
         {
@@ -405,11 +420,11 @@ describe('QA-5C-02-C — Regresiones HTTP: bloqueos existentes preservados', () 
       ],
     });
     expect(res.statusCode).toBe(422);
-    expect((res.body as Record<string, unknown>)['ambiguityId']).toBe('AMB-5C-01');
+    expect(res.body['ambiguityId']).toBe('AMB-5C-01');
   });
 
-  it('AMB-SIN-IVA-01: sigue bloqueada', () => {
-    const res = post('/v1/calculos/documento', {
+  it('AMB-SIN-IVA-01: sigue bloqueada', async () => {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: [
         {
@@ -430,11 +445,11 @@ describe('QA-5C-02-C — Regresiones HTTP: bloqueos existentes preservados', () 
       lineasConCABYS: [{ numeroLinea: 1, codigoCABYS: '9000000000000' }],
     });
     expect(res.statusCode).toBe(422);
-    expect((res.body as Record<string, unknown>)['ambiguityId']).toBe('AMB-SIN-IVA-01');
+    expect(res.body['ambiguityId']).toBe('AMB-SIN-IVA-01');
   });
 
-  it('AMB-MULTI-IVA-01: sigue bloqueada', () => {
-    const res = post('/v1/calculos/documento', {
+  it('AMB-MULTI-IVA-01: sigue bloqueada', async () => {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: [
         {
@@ -451,11 +466,11 @@ describe('QA-5C-02-C — Regresiones HTTP: bloqueos existentes preservados', () 
       lineasConCABYS: [{ numeroLinea: 1, codigoCABYS: '9000000000000' }],
     });
     expect(res.statusCode).toBe(422);
-    expect((res.body as Record<string, unknown>)['ambiguityId']).toBe('AMB-MULTI-IVA-01');
+    expect(res.body['ambiguityId']).toBe('AMB-MULTI-IVA-01');
   });
 
-  it('5B sin exoneración: sigue funcionando correctamente', () => {
-    const res = post('/v1/calculos/documento', {
+  it('5B sin exoneración: sigue funcionando correctamente', async () => {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: [
         {
@@ -468,14 +483,15 @@ describe('QA-5C-02-C — Regresiones HTTP: bloqueos existentes preservados', () 
       lineasConCABYS: [{ numeroLinea: 1, codigoCABYS: '9000000000000' }],
     });
     expect(res.statusCode).toBe(200);
-    const categorias = (
-      (res.body as Record<string, unknown>)['resumen'] as Record<string, unknown>
-    )['categorias'] as Record<string, unknown>;
+    const categorias = (res.body['resumen'] as Record<string, unknown>)['categorias'] as Record<
+      string,
+      unknown
+    >;
     expect(categorias['totalServGravados']).toBe('1000.00000');
   });
 
-  it('5C exoneración estándar (sin específico, denominador > 0): sigue funcionando', () => {
-    const res = post('/v1/calculos/documento', {
+  it('5C exoneración estándar (sin específico, denominador > 0): sigue funcionando', async () => {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: [
         {
@@ -501,9 +517,10 @@ describe('QA-5C-02-C — Regresiones HTTP: bloqueos existentes preservados', () 
       lineasConCABYS: [{ numeroLinea: 1, codigoCABYS: '9000000000000' }],
     });
     expect(res.statusCode).toBe(200);
-    const categorias = (
-      (res.body as Record<string, unknown>)['resumen'] as Record<string, unknown>
-    )['categorias'] as Record<string, unknown>;
+    const categorias = (res.body['resumen'] as Record<string, unknown>)['categorias'] as Record<
+      string,
+      unknown
+    >;
     expect(categorias['totalServExonerado']).toBe('38461.53846');
   });
 });

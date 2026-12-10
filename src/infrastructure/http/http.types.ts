@@ -50,46 +50,12 @@ export interface HttpValidationDetail {
 // ─── Tipos de request HTTP ──────────────────────────────────────────────────
 
 /**
- * Request para POST /v1/calculos/lineas.
- * Estructura idéntica al contrato de LineCalculationService.
+ * Request para POST /v1/calculos/documento.
  * El handler pasa el body sin tipar directamente al servicio (Zod valida internamente).
  */
-export type CalcularLineasRequest = unknown;
-
-/**
- * Request para POST /v1/calculos/documento.
- * Combina el payload de líneas con los parámetros de Fase 2.
- * El handler orquesta LineCalculationService → DocumentSummaryService.
- */
-export interface CalcularDocumentoRequest {
-  readonly tipoDocumento: string;
-  readonly lineas: unknown[];
-  readonly lineasConCABYS?: unknown[];
-  readonly otrosCargos?: unknown[];
-}
+export type CalcularDocumentoRequest = unknown;
 
 // ─── Tipos de response HTTP ─────────────────────────────────────────────────
-
-/**
- * Respuesta de GET /health.
- * `versionNormativa` identifica la versión del Anexo y Estructuras de Hacienda
- * que implementa este servicio. No es la versión de la API ni del software.
- */
-export interface HealthResponse {
-  readonly status: 'ok';
-  readonly versionNormativa: NormativaVersion;
-}
-
-/**
- * Respuesta de POST /v1/calculos/lineas.
- * Todos los montos son strings decimales a 5 decimales ("1234.56000").
- * Los campos con Condición 4 se omiten (nunca null).
- */
-export interface CalcularLineasResponse {
-  readonly tipoDocumento: string;
-  readonly versionNormativa: NormativaVersion;
-  readonly lineas: readonly LineaResponse[];
-}
 
 export interface LineaResponse {
   readonly numeroLinea: number;

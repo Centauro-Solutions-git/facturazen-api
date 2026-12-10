@@ -288,7 +288,7 @@ Resources:
                   - !Sub 'arn:aws:s3:::aws-sam-cli-managed-default-samclisourcebucket-*'
                   - !Sub 'arn:aws:s3:::aws-sam-cli-managed-default-samclisourcebucket-*/*'
       Tags:
-        - Key: Enviroment
+        - Key: Environment
           Value: Dev
         - Key: Name
           Value: facturazen-api-deploy-dev
@@ -457,7 +457,7 @@ Resources:
                   - !Sub 'arn:aws:s3:::aws-sam-cli-managed-default-samclisourcebucket-*'
                   - !Sub 'arn:aws:s3:::aws-sam-cli-managed-default-samclisourcebucket-*/*'
       Tags:
-        - Key: Enviroment
+        - Key: Environment
           Value: Prod
         - Key: Name
           Value: facturazen-api-deploy-prod

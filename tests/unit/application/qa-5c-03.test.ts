@@ -21,7 +21,22 @@ import { LineCalculationService } from '../../../src/application/services/line-c
 import { NormativePendingValidationError } from '../../../src/domain/errors/domain.error.js';
 import type { LineaConCABYS } from '../../../src/domain/document-summary/document-summary.types.js';
 import type { LineCalculationResult } from '../../../src/domain/pipeline/line-calculation.types.js';
-import { post } from '../infrastructure/lambda-test-helper.js';
+import { handler } from '../../../src/infrastructure/http/calculator.js';
+
+async function post(
+  path: string,
+  body: unknown,
+): Promise<{ statusCode: number; body: Record<string, unknown> }> {
+  const res = await handler({
+    routeKey: `POST ${path}`,
+    rawPath: path,
+    requestContext: { requestId: 'qa-test', http: { method: 'POST', path } },
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    isBase64Encoded: false,
+  });
+  return { statusCode: res.statusCode, body: JSON.parse(res.body) as Record<string, unknown> };
+}
 
 const CABYS_SVC = '9000000000000';
 const CABYS_MER = '0000000000000';
@@ -913,47 +928,47 @@ describe('QA-5C-03 — HTTP: R-5C-TVENTA-NETA-INCONSISTENTE → 422', () => {
     ],
   };
 
-  it('retorna 422 UNPROCESSABLE_REQUEST', () => {
-    const res = post('/v1/calculos/documento', payloadInconsistente);
+  it('retorna 422 UNPROCESSABLE_REQUEST', async () => {
+    const res = await post('/v1/calculos/documento', payloadInconsistente);
     expect(res.statusCode).toBe(422);
-    expect((res.body as Record<string, unknown>)['error']).toBe('UNPROCESSABLE_REQUEST');
+    expect(res.body['error']).toBe('UNPROCESSABLE_REQUEST');
   });
 
-  it('incluye ambiguityId = AMB-5C-01', () => {
-    const res = post('/v1/calculos/documento', payloadInconsistente);
-    expect((res.body as Record<string, unknown>)['ambiguityId']).toBe('AMB-5C-01');
+  it('incluye ambiguityId = AMB-5C-01', async () => {
+    const res = await post('/v1/calculos/documento', payloadInconsistente);
+    expect(res.body['ambiguityId']).toBe('AMB-5C-01');
   });
 
-  it('el mensaje menciona la identidad normativa', () => {
-    const res = post('/v1/calculos/documento', payloadInconsistente);
-    expect((res.body as Record<string, unknown>)['message']).toContain('TotalVentaNeta');
+  it('el mensaje menciona la identidad normativa', async () => {
+    const res = await post('/v1/calculos/documento', payloadInconsistente);
+    expect(res.body['message']).toContain('TotalVentaNeta');
   });
 
-  it('no devuelve resumen exitoso', () => {
-    const res = post('/v1/calculos/documento', payloadInconsistente);
-    expect('resumen' in (res.body as Record<string, unknown>)).toBe(false);
+  it('no devuelve resumen exitoso', async () => {
+    const res = await post('/v1/calculos/documento', payloadInconsistente);
+    expect('resumen' in res.body).toBe(false);
   });
 
-  it('modalidad 5A (sin lineasConCABYS) retorna 200', () => {
-    const res = post('/v1/calculos/documento', {
+  it('modalidad 5A (sin lineasConCABYS) retorna 200', async () => {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: payloadInconsistente.lineas,
     });
     expect(res.statusCode).toBe(200);
-    const resumen = (res.body as Record<string, unknown>)['resumen'] as Record<string, unknown>;
+    const resumen = res.body['resumen'] as Record<string, unknown>;
     expect(resumen['totalVenta']).toBe('200000.00002');
   });
 
-  it('Fase 1 sola retorna 200 — no bloqueado', () => {
-    const res = post('/v1/calculos/lineas', {
+  it('Fase 1 sola retorna 200 — no bloqueado', async () => {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: payloadInconsistente.lineas,
     });
     expect(res.statusCode).toBe(200);
   });
 
-  it('5C sin inconsistencia retorna 200', () => {
-    const res = post('/v1/calculos/documento', {
+  it('5C sin inconsistencia retorna 200', async () => {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: [
         {
@@ -979,7 +994,7 @@ describe('QA-5C-03 — HTTP: R-5C-TVENTA-NETA-INCONSISTENTE → 422', () => {
       lineasConCABYS: [{ numeroLinea: 1, codigoCABYS: '9000000000000' }],
     });
     expect(res.statusCode).toBe(200);
-    const resumen = (res.body as Record<string, unknown>)['resumen'] as Record<string, unknown>;
+    const resumen = res.body['resumen'] as Record<string, unknown>;
     expect((resumen['categorias'] as Record<string, unknown>)['totalServExonerado']).toBe(
       '38461.53846',
     );
@@ -1085,23 +1100,23 @@ describe('Ajuste A — Regresión: proporción del 25 % (pct=0.25, MT=100000.000
     verificarIdentidades(r);
   });
 
-  it('HTTP 5C retorna 422 con ambiguityId = AMB-5C-01', () => {
-    const res = post('/v1/calculos/documento', {
+  it('HTTP 5C retorna 422 con ambiguityId = AMB-5C-01', async () => {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: lineasAjusteA,
       lineasConCABYS: [{ numeroLinea: 1, codigoCABYS: '9000000000000' }],
     });
     expect(res.statusCode).toBe(422);
-    expect((res.body as Record<string, unknown>)['ambiguityId']).toBe('AMB-5C-01');
+    expect(res.body['ambiguityId']).toBe('AMB-5C-01');
   });
 
-  it('HTTP 5A retorna 200 con TotalVenta=100000.00002', () => {
-    const res = post('/v1/calculos/documento', {
+  it('HTTP 5A retorna 200 con TotalVenta=100000.00002', async () => {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: lineasAjusteA,
     });
     expect(res.statusCode).toBe(200);
-    const resumen = (res.body as Record<string, unknown>)['resumen'] as Record<string, unknown>;
+    const resumen = res.body['resumen'] as Record<string, unknown>;
     expect(resumen['totalVenta']).toBe('100000.00002');
   });
 });

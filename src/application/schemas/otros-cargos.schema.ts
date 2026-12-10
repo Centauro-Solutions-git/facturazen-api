@@ -52,7 +52,7 @@ export const OtroCargoSchema = z
     montoCargo: z
       .string()
       .regex(/^\d{1,13}(\.\d{1,5})?$/, 'montoCargo debe ser Decimal(18,5)')
-      .refine((v) => parseFloat(v) > 0, { message: 'montoCargo debe ser mayor a cero.' }),
+      .refine((v) => !/^0+(\.0+)?$/.test(v), { message: 'montoCargo debe ser mayor a cero.' }),
   })
   .strict()
   .superRefine((cargo, ctx) => {

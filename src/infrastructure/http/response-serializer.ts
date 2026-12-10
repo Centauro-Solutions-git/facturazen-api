@@ -15,7 +15,6 @@ import type { DocumentSummaryResult } from '../../domain/document-summary/docume
 import type { LineCalculationResult } from '../../domain/pipeline/line-calculation.types.js';
 import type {
   CalcularDocumentoResponse,
-  CalcularLineasResponse,
   CategoriasResponse,
   ImpuestoDesgloseResponse,
   ImpuestoResponse,
@@ -23,17 +22,6 @@ import type {
   ResumenResponse,
 } from './http.types.js';
 import { NORMATIVA_VERSION } from './http.types.js';
-
-export function serializarLineas(
-  tipoDocumento: string,
-  resultados: readonly LineCalculationResult[],
-): CalcularLineasResponse {
-  return {
-    tipoDocumento,
-    versionNormativa: NORMATIVA_VERSION,
-    lineas: resultados.map(serializarLinea),
-  };
-}
 
 export function serializarDocumento(
   tipoDocumento: string,

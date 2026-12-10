@@ -5,6 +5,7 @@
  * rechaza rutas ajenas con 404, y preserva todos los contratos HTTP existentes.
  */
 import { describe, expect, it } from 'vitest';
+import { mapearError } from '../../../src/infrastructure/http/error-mapper.js';
 import {
   handler,
   type APIGatewayProxyEventV2,
@@ -327,5 +328,228 @@ describe('CalculatorFunction — regresión de rutas', () => {
       isBase64Encoded: false,
     });
     expect(res.statusCode).toBe(404);
+  });
+});
+
+// ─── Suite 6: Validación de transporte ─────────────────────────────────────────────────
+
+describe('CalculatorFunction — validación de transporte', () => {
+  it('payload > 1 MiB → 413 PAYLOAD_TOO_LARGE', async () => {
+    const res = await handler({
+      routeKey: 'POST /v1/calculos/documento',
+      rawPath: '/v1/calculos/documento',
+      requestContext: {
+        requestId: 'big',
+        http: { method: 'POST', path: '/v1/calculos/documento' },
+      },
+      headers: { 'content-type': 'application/json' },
+      body: 'x'.repeat(1_048_577),
+      isBase64Encoded: false,
+    });
+    expect(res.statusCode).toBe(413);
+    expect((JSON.parse(res.body) as Record<string, unknown>)['error']).toBe('PAYLOAD_TOO_LARGE');
+  });
+
+  it('Content-Type con charset es aceptado', async () => {
+    const res = await handler(
+      makeEvent(
+        'POST',
+        '/v1/calculos/documento',
+        { tipoDocumento: 'FE', lineas: [{ numeroLinea: 1, cantidad: '1', precioUnitario: '100' }] },
+        'application/json; charset=utf-8',
+      ),
+    );
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('body vacío → 400 INVALID_JSON', async () => {
+    const res = await handler({
+      routeKey: 'POST /v1/calculos/documento',
+      rawPath: '/v1/calculos/documento',
+      requestContext: {
+        requestId: 'empty',
+        http: { method: 'POST', path: '/v1/calculos/documento' },
+      },
+      headers: { 'content-type': 'application/json' },
+      body: '',
+      isBase64Encoded: false,
+    });
+    expect(res.statusCode).toBe(400);
+    expect((JSON.parse(res.body) as Record<string, unknown>)['error']).toBe('INVALID_JSON');
+  });
+
+  it('isBase64Encoded=true → 400 INVALID_JSON', async () => {
+    const res = await handler({
+      routeKey: 'POST /v1/calculos/documento',
+      rawPath: '/v1/calculos/documento',
+      requestContext: {
+        requestId: 'b64',
+        http: { method: 'POST', path: '/v1/calculos/documento' },
+      },
+      headers: { 'content-type': 'application/json' },
+      body: Buffer.from('{"tipoDocumento":"FE"}').toString('base64'),
+      isBase64Encoded: true,
+    });
+    expect(res.statusCode).toBe(400);
+    expect((JSON.parse(res.body) as Record<string, unknown>)['error']).toBe('INVALID_JSON');
+  });
+
+  it('campo desconocido en raíz → 400 INVALID_REQUEST', async () => {
+    const res = await post('/v1/calculos/documento', {
+      tipoDocumento: 'FE',
+      lineas: [{ numeroLinea: 1, cantidad: '1', precioUnitario: '100' }],
+      campoDesconocido: 'valor',
+    });
+    expect(res.statusCode).toBe(400);
+    expect((JSON.parse(res.body) as Record<string, unknown>)['error']).toBe('INVALID_REQUEST');
+  });
+
+  it('error 500 no expone stack trace ni detalles internos', () => {
+    const mapped = mapearError(new TypeError('error interno simulado'), 'req-500');
+    expect(mapped.statusCode).toBe(500);
+    expect(mapped.body.error).toBe('INTERNAL_ERROR');
+    expect(mapped.body.message).not.toContain('error interno simulado');
+    expect(JSON.stringify(mapped.body)).not.toContain('stack');
+  });
+});
+
+// ─── Suite 7: Invariantes documentales ───────────────────────────────────────────────
+
+describe('CalculatorFunction — invariantes documentales', () => {
+  it('TotalVentaNeta = TotalVenta - TotalDescuentos', async () => {
+    const res = await post('/v1/calculos/documento', {
+      tipoDocumento: 'FE',
+      lineas: [
+        {
+          numeroLinea: 1,
+          cantidad: '1',
+          precioUnitario: '200',
+          descuentos: [{ montoDescuento: '30', codigoDescuento: '07' }],
+        },
+      ],
+    });
+    expect(res.statusCode).toBe(200);
+    const resumen = (JSON.parse(res.body) as Record<string, unknown>)['resumen'] as Record<
+      string,
+      unknown
+    >;
+    expect(resumen['totalVenta']).toBe('200.00000');
+    expect(resumen['totalDescuentos']).toBe('30.00000');
+    expect(resumen['totalVentaNeta']).toBe('170.00000');
+  });
+
+  it('TotalComprobante = TotalVentaNeta + TotalImpuesto', async () => {
+    const res = await post('/v1/calculos/documento', {
+      tipoDocumento: 'FE',
+      lineas: [
+        {
+          numeroLinea: 1,
+          cantidad: '1',
+          precioUnitario: '1000',
+          impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
+        },
+      ],
+    });
+    expect(res.statusCode).toBe(200);
+    const resumen = (JSON.parse(res.body) as Record<string, unknown>)['resumen'] as Record<
+      string,
+      unknown
+    >;
+    expect(resumen['totalVentaNeta']).toBe('1000.00000');
+    expect(resumen['totalImpuesto']).toBe('130.00000');
+    expect(resumen['totalComprobante']).toBe('1130.00000');
+  });
+
+  it('respuesta incluye lineas[] y resumen en el mismo response', async () => {
+    const res = await post('/v1/calculos/documento', {
+      tipoDocumento: 'FE',
+      lineas: [{ numeroLinea: 1, cantidad: '1', precioUnitario: '100' }],
+    });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body) as Record<string, unknown>;
+    expect(Array.isArray(body['lineas'])).toBe(true);
+    expect(typeof body['resumen']).toBe('object');
+  });
+
+  it('FE, FEE, FEC, TE, NC, ND, REP: todos retornan 200', async () => {
+    const casos = [
+      { tipoDocumento: 'FE', lineas: [{ numeroLinea: 1, cantidad: '1', precioUnitario: '100' }] },
+      { tipoDocumento: 'FEC', lineas: [{ numeroLinea: 1, cantidad: '1', precioUnitario: '100' }] },
+      { tipoDocumento: 'TE', lineas: [{ numeroLinea: 1, cantidad: '1', precioUnitario: '100' }] },
+      { tipoDocumento: 'NC', lineas: [{ numeroLinea: 1, cantidad: '1', precioUnitario: '100' }] },
+      { tipoDocumento: 'ND', lineas: [{ numeroLinea: 1, cantidad: '1', precioUnitario: '100' }] },
+      {
+        tipoDocumento: 'FEE',
+        lineas: [
+          {
+            numeroLinea: 1,
+            cantidad: '1',
+            precioUnitario: '100',
+            impuestos: [{ codigo: '01', codigoTarifaIVA: '10', tarifa: '0.00' }],
+          },
+        ],
+      },
+      { tipoDocumento: 'REP', lineas: [{ numeroLinea: 1, detalle: 'Pago', montoTotal: '100' }] },
+    ];
+    for (const caso of casos) {
+      const res = await post('/v1/calculos/documento', caso);
+      expect(res.statusCode, `tipoDocumento=${caso.tipoDocumento}`).toBe(200);
+    }
+  });
+
+  it('montos serializados como strings con 5 decimales', async () => {
+    const res = await post('/v1/calculos/documento', {
+      tipoDocumento: 'FE',
+      lineas: [
+        {
+          numeroLinea: 1,
+          cantidad: '3',
+          precioUnitario: '333.33333',
+          impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
+        },
+      ],
+    });
+    expect(res.statusCode).toBe(200);
+    const linea = (
+      (JSON.parse(res.body) as Record<string, unknown>)['lineas'] as Array<Record<string, unknown>>
+    )[0];
+    expect(typeof linea?.['montoTotal']).toBe('string');
+    expect(linea?.['montoTotal'] as string).toMatch(/^\d+\.\d{5}$/);
+  });
+
+  it('bloqueo normativo AMB-SIN-IVA-01 con lineasConCABYS → 422', async () => {
+    const res = await post('/v1/calculos/documento', {
+      tipoDocumento: 'FE',
+      lineas: [{ numeroLinea: 1, cantidad: '1', precioUnitario: '500' }],
+      lineasConCABYS: [{ numeroLinea: 1, codigoCABYS: '9000000000000' }],
+    });
+    expect(res.statusCode).toBe(422);
+    const body = JSON.parse(res.body) as Record<string, unknown>;
+    expect(body['error']).toBe('UNPROCESSABLE_REQUEST');
+    expect(body['ambiguityId']).toBe('AMB-SIN-IVA-01');
+  });
+
+  it('numeroLinea duplicado → 422 UNPROCESSABLE_REQUEST sin ambiguityId', async () => {
+    const res = await post('/v1/calculos/documento', {
+      tipoDocumento: 'FE',
+      lineas: [
+        {
+          numeroLinea: 1,
+          cantidad: '1',
+          precioUnitario: '100',
+          impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
+        },
+        {
+          numeroLinea: 1,
+          cantidad: '2',
+          precioUnitario: '200',
+          impuestos: [{ codigo: '01', codigoTarifaIVA: '08', tarifa: '13.00' }],
+        },
+      ],
+    });
+    expect(res.statusCode).toBe(422);
+    const body = JSON.parse(res.body) as Record<string, unknown>;
+    expect(body['error']).toBe('UNPROCESSABLE_REQUEST');
+    expect('ambiguityId' in body).toBe(false);
   });
 });
