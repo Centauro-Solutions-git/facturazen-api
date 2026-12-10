@@ -289,26 +289,37 @@ jobs:
       - name: Smoke test negativo — solicitud anónima debe ser rechazada (PROD)
         if: steps.sha-check.outputs.skip != 'true' && steps.sha-check-pre-deploy.outputs.skip != 'true'
         # Verifica que API Gateway rechaza solicitudes sin firma SigV4.
-        # Solo HTTP 401 o 403 son respuestas válidas. Cualquier otro código falla.
-        # --fail-with-body expone errores de curl (conexión, TLS, DNS, timeout).
+        # Solo HTTP 401 o 403 son respuestas válidas. Cualquier otro código HTTP o error
+        # de transporte (DNS, TLS, conexión, timeout) falla el paso.
+        # -sS: silencia progreso pero muestra errores de curl.
+        # Sin --fail-with-body: curl retorna 0 para cualquier respuesta HTTP válida,
+        # reservando exit code != 0 exclusivamente para errores de transporte.
         env:
           API_URL: ${{ steps.stack-outputs.outputs.api_url }}
         run: |
-          HTTP_STATUS=$(curl --fail-with-body -s -o /dev/null -w '%{http_code}' \
+          if HTTP_STATUS=$(curl -sS \
+            --connect-timeout 10 \
+            --max-time 30 \
+            -o /dev/null \
+            -w '%{http_code}' \
             -X POST "${API_URL}calculos/documento" \
             -H 'Content-Type: application/json' \
-            -d '{"tipoDocumento":"FE","lineas":[{"numeroLinea":1,"cantidad":"1","precioUnitario":"1000"}]}' \
-            || true)
+            -d '{"tipoDocumento":"FE","lineas":[{"numeroLinea":1,"cantidad":"1","precioUnitario":"1000"}]}'); then
+            :
+          else
+            echo "[ERROR] Fallo de transporte en solicitud anónima (DNS, TLS, conexión o timeout)"
+            exit 1
+          fi
 
-          if [ -z "${HTTP_STATUS}" ] || [ "${HTTP_STATUS}" = "000" ]; then
-            echo "[ERROR] curl no obtuvo respuesta HTTP — error de conexión, TLS, DNS o timeout"
-            exit 1
-          fi
-          if [ "${HTTP_STATUS}" != "401" ] && [ "${HTTP_STATUS}" != "403" ]; then
-            echo "[ERROR] HTTP ${HTTP_STATUS} inesperado — se requiere 401 o 403 para solicitud anónima en PROD"
-            exit 1
-          fi
-          echo "[OK] Solicitud anónima rechazada con HTTP ${HTTP_STATUS} — autenticación PROD activa"
+          case "${HTTP_STATUS}" in
+            401|403)
+              echo "[OK] Solicitud anónima rechazada: HTTP ${HTTP_STATUS} — autenticación PROD activa"
+              ;;
+            *)
+              echo "[ERROR] Se esperaba 401 o 403; recibido HTTP ${HTTP_STATUS}"
+              exit 1
+              ;;
+          esac
 
       - name: Smoke test — CalculatorFunction via API Gateway PROD (SigV4)
         if: steps.sha-check.outputs.skip != 'true' && steps.sha-check-pre-deploy.outputs.skip != 'true'
