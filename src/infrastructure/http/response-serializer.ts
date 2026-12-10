@@ -9,7 +9,7 @@
  * - Los campos con Condición 4 (undefined en el dominio) se omiten del JSON (nunca null).
  * - Los campos obligatorios con valor cero se incluyen como "0.00000".
  *
- * Sin dependencias de AWS ni de frameworks HTTP. 
+ * Sin dependencias de AWS ni de frameworks HTTP.
  */
 import type { DocumentSummaryResult } from '../../domain/document-summary/document-summary.types.js';
 import type { LineCalculationResult } from '../../domain/pipeline/line-calculation.types.js';
