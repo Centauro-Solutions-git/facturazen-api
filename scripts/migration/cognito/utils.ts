@@ -108,25 +108,38 @@ export function findDuplicateEmails(
 
 // ─── Validación de ruta de salida ────────────────────────────────────────────
 
-import { realpathSync, existsSync, mkdirSync } from 'node:fs';
+import { realpathSync, existsSync, mkdirSync, chmodSync, lstatSync } from 'node:fs';
 import { resolve, isAbsolute, sep } from 'node:path';
 
 /**
- * Valida que la ruta de salida no apunte dentro del repositorio.
+ * Valida que la ruta de salida no apunte dentro del repositorio y aplica
+ * permisos restrictivos al directorio.
  *
  * - Resuelve rutas relativas desde cwd.
- * - Resuelve enlaces simbólicos con realpathSync cuando el directorio existe.
+ * - Crea el directorio con permisos 0o700 si no existe.
+ * - Resuelve enlaces simbólicos con realpathSync y verifica que el destino
+ *   real no sea un symlink que apunte dentro del repositorio.
  * - Compara con límites de directorio reales (sep) para evitar falsos positivos
  *   del tipo /repo-extra vs /repo.
- * - Crea el directorio si no existe.
+ * - Aplica chmod 0o700 en directorios existentes para garantizar permisos.
  * - Lanza si la ruta resuelta está dentro del repositorio.
+ * - Lanza si la ruta resuelta es un symlink (previene ataques de redirección).
  */
 export function validateOutputPath(outputPath: string, projectRoot: string): string {
   const abs = isAbsolute(outputPath) ? outputPath : resolve(process.cwd(), outputPath);
 
-  // Crear directorio si no existe (necesario para realpathSync)
   if (!existsSync(abs)) {
-    mkdirSync(abs, { recursive: true });
+    // Crear con permisos restrictivos desde el inicio
+    mkdirSync(abs, { recursive: true, mode: 0o700 });
+  }
+
+  // Verificar que la ruta no sea un symlink antes de resolverlo
+  const lstat = lstatSync(abs);
+  if (lstat.isSymbolicLink()) {
+    throw new Error(
+      `Ruta de salida inválida: "${abs}" es un enlace simbólico. ` +
+        `Use una ruta de directorio real para evitar redirecciones inesperadas.`,
+    );
   }
 
   // Resolver symlinks en ambas rutas
@@ -143,5 +156,9 @@ export function validateOutputPath(outputPath: string, projectRoot: string): str
         `Los archivos sensibles no deben generarse dentro del proyecto.`,
     );
   }
+
+  // Aplicar permisos restrictivos (directorio existente puede tener permisos más amplios)
+  chmodSync(realAbs, 0o700);
+
   return realAbs;
 }

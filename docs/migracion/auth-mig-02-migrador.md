@@ -2,9 +2,9 @@
 
 Herramienta de migración de usuarios de Factura Zen desde MongoDB hacia Amazon Cognito User Pool.
 
-**Estado:** implementación inicial completada. Pendiente de ejecución controlada en DEV.
+**Estado:** implementación completa. Listo para primera ejecución controlada en DEV.
 
-**Esta herramienta no importa usuarios automáticamente.** El modo `dry-run` es el predeterminado.
+**Esta herramienta no importa usuarios automáticamente.** El modo `dry-run` es el predeterminado y el único habilitado en esta fase.
 
 ---
 
@@ -12,17 +12,19 @@ Herramienta de migración de usuarios de Factura Zen desde MongoDB hacia Amazon 
 
 ```
 scripts/migration/cognito/
-├── models.ts            — Tipos de datos (MongoUser, ValidatedUser, etc.)
-├── utils.ts             — Funciones puras: username, validación, escape CSV
-├── validate-users.ts    — Clasificación de registros MongoDB
+├── models.ts             — Tipos de datos (MongoUser, ValidatedUser, etc.)
+├── utils.ts              — Funciones puras: username, validación, escape CSV, validateOutputPath
+├── validate-users.ts     — Clasificación de registros MongoDB
 ├── export-cognito-csv.ts — Generación del CSV de importación Cognito
-├── reconcile-users.ts   — Verificación post-importación
-└── discover-users.ts    — Lectura de estadísticas MongoDB (requiere mongodb)
+├── reconcile-users.ts    — Verificación post-importación
+├── run-migration.ts      — CLI principal (--dry-run implementado)
+└── discover-users.ts     — Lectura de estadísticas MongoDB (requiere confirmación interactiva)
 
 tests/migration/
 ├── validate-users.test.ts
 ├── export-cognito-csv.test.ts
-└── reconcile-users.test.ts
+├── reconcile-users.test.ts
+└── utils.test.ts
 ```
 
 El migrador es completamente independiente del Tax Calculator (`CalculatorFunction`).
@@ -46,16 +48,19 @@ No se usa email, identificación personal ni número de contrato como identifica
 ## Variables de entorno
 
 ```bash
-# Requeridas para discover-users y operaciones con MongoDB
-MONGO_URI=mongodb+srv://<usuario>:<password>@<host>/<db>?tls=true
+# Requeridas para run-migration y discover-users
+MONGO_URI=mongodb+srv://<usuario>:<password>@<host>/<db>
 MONGO_DB=<nombre-base-de-datos>
+OUTPUT_DIR=/tmp/fz-migration   # opcional, predeterminado: /tmp/fz-migration
 
-# Requeridas para reconcile (operaciones con Cognito)
+# Requeridas para reconcile (operaciones con Cognito) — fase futura
 AWS_REGION=us-west-2
 COGNITO_USER_POOL_ID=<user-pool-id>
 ```
 
 Nunca hardcodear credenciales. Usar variables de entorno o AWS Secrets Manager.
+
+**Credenciales MongoDB requeridas:** usuario dedicado con privilegio `read` exclusivamente sobre la base DEV. Sin permisos de escritura.
 
 ---
 
@@ -63,31 +68,48 @@ Nunca hardcodear credenciales. Usar variables de entorno o AWS Secrets Manager.
 
 ```bash
 # Descubrir estadísticas de usuarios en MongoDB (requiere MONGO_URI, MONGO_DB)
+# Solicita confirmación interactiva antes de conectar
 npm run migration:discover
 
-# Dry-run: valida y genera reporte/manifest sin escribir CSV con hashes
+# Dry-run: valida usuarios y genera reporte, manifest y excepciones sin escribir CSV con hashes
+# Requiere: MONGO_URI, MONGO_DB
+# Opcional: OUTPUT_DIR (predeterminado: /tmp/fz-migration)
 npm run migration:dry-run
 
-# Exportar CSV de importación Cognito (requiere autorización explícita)
+# Exportar CSV de importación Cognito — BLOQUEADO en esta fase
 npm run migration:export
 
-# Reconciliar usuarios importados con Cognito
+# Reconciliar usuarios importados con Cognito — BLOQUEADO en esta fase
 npm run migration:reconcile
 ```
 
-> `migration:dry-run` y `migration:export` requieren implementar `run-migration.ts`
-> con los parámetros `--dry-run`, `--export` y `--reconcile` en la siguiente fase.
+`migration:export` y `migration:reconcile` están explícitamente bloqueados y terminan con error si se invocan.
+
+---
+
+## Archivos generados por dry-run
+
+El dry-run genera tres archivos en `OUTPUT_DIR`, todos con permisos `0o600`:
+
+| Archivo | Contenido | Sensible |
+|---|---|---|
+| `migration-report-<timestamp>.json` | Contadores agregados por categoría | Bajo |
+| `migration-manifest-<timestamp>.json` | Un registro por usuario: ObjectId, username, email normalizado, estado | Medio |
+| `migration-exceptions-<timestamp>.json` | Registros no READY con razones de exclusión | Medio |
+
+El directorio de salida se crea con permisos `0o700`. No se genera CSV con hashes en dry-run.
 
 ---
 
 ## Seguridad
 
-- MongoDB: solo lectura. TLS habilitado en la URI de conexión.
-- CSV de importación: permisos `0o600`, generado **fuera del repositorio**.
-- Hashes bcrypt: nunca se registran en logs ni en reportes.
-- Dry-run predeterminado: no escribe archivos con credenciales.
-- Ruta de salida validada: lanza si apunta dentro del repositorio.
-- Sin conectividad real a MongoDB ni AWS en pruebas CI.
+- **MongoDB:** solo lectura. TLS requerido — la URI debe usar `mongodb+srv://` o incluir `tls=true`. Conexiones sin cifrado son rechazadas.
+- **Credenciales:** usuario MongoDB dedicado con privilegio `read` exclusivamente en la base DEV.
+- **Errores sanitizados:** los mensajes de error del driver MongoDB se sanitizan antes de imprimirse. No se registran URIs, credenciales, hashes ni emails en logs de diagnóstico.
+- **CSV de importación:** permisos `0o600`, generado **fuera del repositorio**. No se genera en dry-run.
+- **Hashes bcrypt:** nunca se registran en logs ni en reportes. Solo aparecen en el CSV de importación (dryRun=false).
+- **Directorio de salida:** permisos `0o700`. Se rechaza si apunta dentro del repositorio o si es un enlace simbólico.
+- **Dry-run predeterminado:** no escribe archivos con credenciales.
 
 ### Archivos sensibles
 
@@ -108,7 +130,7 @@ El CSV de importación contiene hashes bcrypt y debe tratarse como material alta
 | `INVALID_EMAIL` | Email ausente o con formato inválido |
 | `UNSUPPORTED_HASH` | Hash no compatible con Cognito (incluye el registro de 121 chars) |
 | `INCOMPLETE_RECORD` | ObjectId, email o hash ausente |
-| `REQUIRES_REVIEW` | Campo `status` ausente u otras condiciones que requieren revisión manual |
+| `REQUIRES_REVIEW` | `status=false` (inactivo) o campo `status` ausente |
 
 Los registros con email duplicado se detectan en la fase de exportación y se excluyen del CSV.
 
@@ -125,12 +147,10 @@ Los registros con email duplicado se detectan en la fase de exportación y se ex
 
 ## Próximos pasos
 
-1. Implementar `run-migration.ts` con CLI completa (`--dry-run`, `--export`, `--reconcile`).
-2. Instalar `mongodb` como devDependency para habilitar `migration:discover`.
-3. Ejecutar `migration:dry-run` contra MongoDB DEV y revisar el reporte.
-4. Revisar manualmente los grupos de email duplicado (10 grupos, 22 registros).
-5. Investigar el registro con hash de 121 caracteres.
-6. Ejecutar `migration:export` con autorización explícita del equipo.
-7. Importar CSV en Cognito DEV y ejecutar `migration:reconcile`.
+1. Ejecutar `migration:dry-run` contra MongoDB DEV y revisar el reporte.
+2. Revisar manualmente los grupos de email duplicado (10 grupos, 22 registros).
+3. Investigar el registro con hash de 121 caracteres.
+4. Obtener autorización explícita del equipo para ejecutar `migration:export`.
+5. Importar CSV en Cognito DEV y ejecutar `migration:reconcile` (pendiente de habilitar).
 
 **No ejecutar en PROD hasta completar la validación en DEV.**

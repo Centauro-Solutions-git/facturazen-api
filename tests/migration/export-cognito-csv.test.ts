@@ -306,7 +306,64 @@ describe('permisos restrictivos en todos los archivos', () => {
   });
 });
 
-// ─── Duplicados sobre conjunto completo ───────────────────────────────────────
+// ─── Reportes sin datos sensibles ──────────────────────────────────────────
+
+describe('reportes sin datos sensibles', () => {
+  it('el reporte JSON no contiene hashes bcrypt', async () => {
+    const result = await exportCognitoCsv([makeReady()], {
+      outputDir: testOutputDir,
+      projectRoot: PROJECT_ROOT,
+      dryRun: true,
+    });
+    const content = await readFile(result.reportPath, 'utf-8');
+    expect(content).not.toContain('$2a$');
+    expect(content).not.toContain(HASH_COST_10);
+  });
+
+  it('el manifest JSON no contiene hashes bcrypt', async () => {
+    const result = await exportCognitoCsv([makeReady()], {
+      outputDir: testOutputDir,
+      projectRoot: PROJECT_ROOT,
+      dryRun: true,
+    });
+    const content = await readFile(result.manifestPath, 'utf-8');
+    expect(content).not.toContain('$2a$');
+    expect(content).not.toContain(HASH_COST_10);
+  });
+
+  it('el archivo de excepciones no contiene hashes bcrypt', async () => {
+    const skipped: ValidatedUser = {
+      mongoId: '507f1f77bcf86cd799439099',
+      cognitoUsername: 'fz-507f1f77bcf86cd799439099',
+      email: 'skip@example.com',
+      normalizedEmail: 'skip@example.com',
+      passwordHash: HASH_COST_10,
+      bcryptCost: 10,
+      status: 'REQUIRES_REVIEW',
+      reasons: ['usuario inactivo'],
+    };
+    const result = await exportCognitoCsv([skipped], {
+      outputDir: testOutputDir,
+      projectRoot: PROJECT_ROOT,
+      dryRun: true,
+    });
+    const content = await readFile(result.exceptionsPath, 'utf-8');
+    expect(content).not.toContain('$2a$');
+    expect(content).not.toContain(HASH_COST_10);
+  });
+
+  it('el directorio de salida tiene permisos 0o700', async () => {
+    await exportCognitoCsv([makeReady()], {
+      outputDir: testOutputDir,
+      projectRoot: PROJECT_ROOT,
+      dryRun: true,
+    });
+    const dirStat = await stat(testOutputDir);
+    expect(dirStat.mode & 0o777).toBe(0o700);
+  });
+});
+
+// ─── Duplicados sobre conjunto completo ─────────────────────────────────────
 
 describe('duplicados detectados sobre todos los usuarios con email válido', () => {
   it('detecta duplicado entre READY y REQUIRES_REVIEW', async () => {

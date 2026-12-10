@@ -62,8 +62,18 @@ async function readMongoUsers(mongoUri: string, mongoDb: string): Promise<MongoU
   // No registrar la URI — puede contener credenciales
   console.log('[INFO] Conectando a MongoDB...');
 
+  // TLS requerido: rechazar conexiones sin cifrado en tránsito
+  if (!mongoUri.includes('tls=true') && !mongoUri.startsWith('mongodb+srv://')) {
+    throw new Error(
+      'Conexión MongoDB rechazada: la URI debe usar TLS (mongodb+srv:// o incluir tls=true). ' +
+        'No se permiten conexiones sin cifrado en tránsito.',
+    );
+  }
+
   const client = new MongoClient(mongoUri, {
     serverSelectionTimeoutMS: 10_000,
+    // Forzar TLS aunque la URI no lo especifique explícitamente
+    tls: true,
   });
 
   try {
@@ -95,17 +105,32 @@ async function readMongoUsers(mongoUri: string, mongoDb: string): Promise<MongoU
       email: typeof doc.email === 'string' ? doc.email : null,
       password: typeof doc.password === 'string' ? doc.password : null,
       // MongoDB almacena status como booleano
-      status:
-        typeof doc.status === 'boolean'
-          ? doc.status
-          : doc.status === null
-            ? null
-            : undefined,
+      status: typeof doc.status === 'boolean' ? doc.status : doc.status === null ? null : undefined,
     }));
+  } catch (err) {
+    // Sanitizar errores del driver: pueden contener la URI con credenciales.
+    // Se pasa cause para satisfacer la regla preserve-caught-error, pero main()
+    // solo imprime err.message (el mensaje sanitizado), nunca el cause.
+    if (err instanceof Error) {
+      const sanitized = sanitizeMongoError(err.message);
+      throw new Error(`Error al leer MongoDB: ${sanitized}`, { cause: err });
+    }
+    throw new Error('Error desconocido al leer MongoDB', { cause: err });
   } finally {
     await client.close();
     console.log('[INFO] Conexión MongoDB cerrada');
   }
+}
+
+/**
+ * Elimina URIs, credenciales y datos sensibles de mensajes de error del driver MongoDB.
+ * Reemplaza mongodb://... y mongodb+srv://... con un marcador genérico.
+ */
+function sanitizeMongoError(message: string): string {
+  return message
+    .replace(/mongodb(?:\+srv)?:\/\/[^\s"')]+/gi, '<mongodb-uri>')
+    .replace(/password[^\s"',;]*/gi, '<redacted>')
+    .replace(/credentials?[^\s"',;]*/gi, '<redacted>');
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
