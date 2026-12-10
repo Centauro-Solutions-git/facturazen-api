@@ -112,53 +112,66 @@ import { realpathSync, existsSync, mkdirSync, chmodSync, lstatSync } from 'node:
 import { resolve, isAbsolute, sep } from 'node:path';
 
 /**
- * Valida que la ruta de salida no apunte dentro del repositorio y aplica
- * permisos restrictivos al directorio.
+ * Valida que la ruta de salida no apunte dentro del repositorio.
+ * Rechaza la ruta antes de crear directorios o modificar permisos.
  *
- * - Resuelve rutas relativas desde cwd.
- * - Crea el directorio con permisos 0o700 si no existe.
- * - Resuelve enlaces simbólicos con realpathSync y verifica que el destino
- *   real no sea un symlink que apunte dentro del repositorio.
+ * Orden de operaciones:
+ *   1. Resolver la ruta absoluta sin tocar el filesystem.
+ *   2. Verificar que ningún componente intermedio existente sea un symlink.
+ *   3. Verificar que la ruta resuelta no esté dentro del repositorio.
+ *   4. Solo si la ruta es segura: crear el directorio (0o700) o aplicar chmod.
+ *
+ * - Rechaza si la ruta final o cualquier componente intermedio existente es un symlink.
+ * - Rechaza si la ruta resuelta está dentro del repositorio.
+ * - Nunca ejecuta chmod sobre directorios ajenos: solo opera sobre el directorio
+ *   creado por el migrador (ruta nueva) o sobre el directorio exacto solicitado.
  * - Compara con límites de directorio reales (sep) para evitar falsos positivos
  *   del tipo /repo-extra vs /repo.
- * - Aplica chmod 0o700 en directorios existentes para garantizar permisos.
- * - Lanza si la ruta resuelta está dentro del repositorio.
- * - Lanza si la ruta resuelta es un symlink (previene ataques de redirección).
  */
 export function validateOutputPath(outputPath: string, projectRoot: string): string {
   const abs = isAbsolute(outputPath) ? outputPath : resolve(process.cwd(), outputPath);
 
-  if (!existsSync(abs)) {
-    // Crear con permisos restrictivos desde el inicio
-    mkdirSync(abs, { recursive: true, mode: 0o700 });
+  // ── Paso 1: verificar componentes intermedios antes de tocar el filesystem ────
+  // Recorrer cada segmento existente de la ruta y rechazar si alguno es symlink.
+  // Esto previene que un atacante sustituya un directorio padre por un symlink
+  // después de la validación pero antes de la creación.
+  const parts = abs.split(sep);
+  for (let i = 1; i <= parts.length; i++) {
+    const partial = parts.slice(0, i).join(sep) || sep;
+    if (!existsSync(partial)) break; // a partir de aquí no existe nada
+    const partialStat = lstatSync(partial);
+    if (partialStat.isSymbolicLink()) {
+      throw new Error(
+        `Ruta de salida inválida: el componente "${partial}" es un enlace simbólico. ` +
+          `Use una ruta de directorio real para evitar redirecciones inesperadas.`,
+      );
+    }
   }
 
-  // Verificar que la ruta no sea un symlink antes de resolverlo
-  const lstat = lstatSync(abs);
-  if (lstat.isSymbolicLink()) {
-    throw new Error(
-      `Ruta de salida inválida: "${abs}" es un enlace simbólico. ` +
-        `Use una ruta de directorio real para evitar redirecciones inesperadas.`,
-    );
-  }
-
-  // Resolver symlinks en ambas rutas
-  const realAbs = realpathSync(abs);
+  // ── Paso 2: verificar que la ruta no esté dentro del repositorio ──────────
+  // Usar la ruta absoluta normalizada (sin resolver symlinks aún, ya verificamos
+  // que no hay symlinks en la cadena).
   const realRoot = realpathSync(resolve(projectRoot));
-
-  // Comparar con separador para evitar /repo-extra ⊃ /repo
-  const normalizedAbs = realAbs.endsWith(sep) ? realAbs : realAbs + sep;
+  const normalizedAbs = abs.endsWith(sep) ? abs : abs + sep;
   const normalizedRoot = realRoot.endsWith(sep) ? realRoot : realRoot + sep;
 
   if (normalizedAbs.startsWith(normalizedRoot)) {
     throw new Error(
-      `Ruta de salida inválida: "${realAbs}" está dentro del repositorio. ` +
+      `Ruta de salida inválida: "${abs}" está dentro del repositorio. ` +
         `Los archivos sensibles no deben generarse dentro del proyecto.`,
     );
   }
 
-  // Aplicar permisos restrictivos (directorio existente puede tener permisos más amplios)
-  chmodSync(realAbs, 0o700);
+  // ── Paso 3: crear o asegurar el directorio ──────────────────────────────
+  // Solo se llega aquí si la ruta es segura.
+  if (!existsSync(abs)) {
+    mkdirSync(abs, { recursive: true, mode: 0o700 });
+  } else {
+    // El directorio existe y no es un symlink (verificado arriba).
+    // Aplicar permisos restrictivos solo sobre el directorio solicitado,
+    // no sobre ningún directorio padre.
+    chmodSync(abs, 0o700);
+  }
 
-  return realAbs;
+  return realpathSync(abs);
 }

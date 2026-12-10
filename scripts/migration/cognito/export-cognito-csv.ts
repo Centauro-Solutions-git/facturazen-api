@@ -17,15 +17,45 @@ import { escapeCsvValue, findDuplicateEmails, validateOutputPath } from './utils
 
 // ─── Cabecera oficial del CSV de Cognito ─────────────────────────────────────
 //
-// Columnas según la plantilla oficial del User Pool utilizada en la PoC DEV.
-// Orden y nombres exactos requeridos por la API de importación de Cognito.
+// Columnas exactas y en el orden devuelto por:
+//   aws cognito-idp get-csv-header --user-pool-id us-west-2_pIZfZtFpx
 //
-// cognito:username     — username técnico (fz-<objectId>)
-// cognito:mfa_enabled  — MFA deshabilitado en importación
-// cognito:password     — hash bcrypt $2a$ (costo 10 o 12)
-// email                — dirección de correo normalizada
-// email_verified       — FALSE: no se asume verificación sin evidencia de titularidad
-const CSV_HEADER = 'cognito:username,cognito:mfa_enabled,cognito:password,email,email_verified';
+// Todas las columnas deben estar presentes en la cabecera y en cada fila.
+// Las columnas no utilizadas en la importación se dejan vacías.
+//
+// Columnas pobladas:
+//   cognito:username    — username técnico (fz-<objectId>)
+//   cognito:mfa_enabled — FALSE: MFA deshabilitado en importación
+//   password_hash       — hash bcrypt $2a$ (costo 10 o 12)
+//   email               — dirección de correo normalizada
+//   email_verified      — FALSE: no se asume verificación sin evidencia de titularidad
+export const CSV_HEADER =
+  'profile,address,birthdate,gender,preferred_username,updated_at,website,picture,' +
+  'email_verified,phone_number_verified,phone_number,zoneinfo,locale,email,' +
+  'given_name,family_name,middle_name,name,nickname,cognito:mfa_enabled,cognito:username,password_hash';
+
+// Índices de columnas pobladas dentro de la fila de 22 campos (base 0)
+// Orden: profile(0) address(1) birthdate(2) gender(3) preferred_username(4)
+//        updated_at(5) website(6) picture(7) email_verified(8)
+//        phone_number_verified(9) phone_number(10) zoneinfo(11) locale(12)
+//        email(13) given_name(14) family_name(15) middle_name(16) name(17)
+//        nickname(18) cognito:mfa_enabled(19) cognito:username(20) password_hash(21)
+const COL_COUNT = 22;
+const COL_EMAIL_VERIFIED = 8;
+const COL_EMAIL = 13;
+const COL_MFA_ENABLED = 19;
+const COL_USERNAME = 20;
+const COL_PASSWORD_HASH = 21;
+
+function buildCsvRow(username: string, email: string, passwordHash: string): string {
+  const row = new Array<string>(COL_COUNT).fill('');
+  row[COL_EMAIL_VERIFIED] = 'FALSE'; // no se asume verificación sin evidencia de titularidad
+  row[COL_EMAIL] = escapeCsvValue(email);
+  row[COL_MFA_ENABLED] = 'FALSE';
+  row[COL_USERNAME] = escapeCsvValue(username);
+  row[COL_PASSWORD_HASH] = escapeCsvValue(passwordHash);
+  return row.join(',');
+}
 
 // ─── Opciones de exportación ─────────────────────────────────────────────────
 
@@ -159,14 +189,7 @@ export async function exportCognitoCsv(
     const csvLines = [CSV_HEADER];
 
     for (const user of exportableUsers) {
-      const line = [
-        escapeCsvValue(user.cognitoUsername),
-        'FALSE', // mfa_enabled
-        escapeCsvValue(user.passwordHash), // hash bcrypt
-        escapeCsvValue(user.normalizedEmail),
-        'FALSE', // email_verified — no se asume verificación
-      ].join(',');
-      csvLines.push(line);
+      csvLines.push(buildCsvRow(user.cognitoUsername, user.normalizedEmail, user.passwordHash));
     }
 
     csvPath = join(safeOutputDir, `cognito-import-${timestamp}.csv`);

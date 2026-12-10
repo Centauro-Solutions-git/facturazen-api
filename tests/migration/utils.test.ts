@@ -5,7 +5,7 @@
  * sanitización de errores y funciones puras.
  */
 import { mkdir, rm, symlink } from 'node:fs/promises';
-import { statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -79,11 +79,33 @@ describe('validateOutputPath — symlinks', () => {
     expect(() => validateOutputPath(linkPath, PROJECT_ROOT)).toThrow('enlace simbólico');
   });
 
+  it('lanza si un componente intermedio de la ruta es un symlink', async () => {
+    // /testBase/link-parent/child — link-parent es un symlink
+    const realParent = join(testBase, 'real-parent');
+    const linkParent = join(testBase, 'link-parent');
+    await mkdir(realParent);
+    await symlink(realParent, linkParent);
+    const childPath = join(linkParent, 'child');
+    expect(() => validateOutputPath(childPath, PROJECT_ROOT)).toThrow('enlace simbólico');
+  });
+
   it('lanza si symlink apunta dentro del repositorio', async () => {
-    // Crear symlink que apunta a un directorio dentro del repo
     const linkPath = join(testBase, 'link-to-repo');
     await symlink(PROJECT_ROOT, linkPath);
     expect(() => validateOutputPath(linkPath, PROJECT_ROOT)).toThrow();
+  });
+
+  it('una ruta rechazada por symlink no crea el directorio destino', async () => {
+    const realDir = join(testBase, 'real-dir-2');
+    const linkPath = join(testBase, 'link-no-create');
+    await mkdir(realDir);
+    await symlink(realDir, linkPath);
+    expect(() => validateOutputPath(linkPath, PROJECT_ROOT)).toThrow();
+    // El directorio real no debe haber sido modificado por validateOutputPath
+    expect(existsSync(realDir)).toBe(true); // existía antes
+    // No se creó ningún directorio adicional dentro de realDir
+    const { readdirSync } = await import('node:fs');
+    expect(readdirSync(realDir)).toHaveLength(0);
   });
 });
 
@@ -104,6 +126,14 @@ describe('validateOutputPath — rutas internas', () => {
     expect(() => validateOutputPath(join(PROJECT_ROOT, 'src'), PROJECT_ROOT)).toThrow(
       'dentro del repositorio',
     );
+  });
+  it('una ruta interna rechazada no crea el directorio', () => {
+    const rejectedDir = join(PROJECT_ROOT, 'tmp-output-rejected');
+    const existedBefore = existsSync(rejectedDir);
+    expect(() => validateOutputPath(rejectedDir, PROJECT_ROOT)).toThrow();
+    if (!existedBefore) {
+      expect(existsSync(rejectedDir)).toBe(false);
+    }
   });
 });
 

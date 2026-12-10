@@ -5,10 +5,14 @@
  * No almacena hashes de usuarios reales.
  */
 import { mkdir, readFile, rm, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { exportCognitoCsv } from '../../scripts/migration/cognito/export-cognito-csv.js';
+import {
+  exportCognitoCsv,
+  CSV_HEADER,
+} from '../../scripts/migration/cognito/export-cognito-csv.js';
 import type { ValidatedUser } from '../../scripts/migration/cognito/models.js';
 import { escapeCsvValue } from '../../scripts/migration/cognito/utils.js';
 
@@ -110,7 +114,7 @@ describe('exportación real (dryRun=false)', () => {
     expect(fileStat.mode & 0o777).toBe(0o600);
   });
 
-  it('CSV contiene cabecera oficial de Cognito', async () => {
+  it('CSV contiene cabecera oficial de Cognito (22 columnas, orden exacto)', async () => {
     const result = await exportCognitoCsv([makeReady()], {
       outputDir: testOutputDir,
       projectRoot: PROJECT_ROOT,
@@ -119,12 +123,27 @@ describe('exportación real (dryRun=false)', () => {
     const csvPath = result.csvPath;
     if (!csvPath) throw new Error('csvPath es null');
     const csv = await readFile(csvPath, 'utf-8');
-    expect(csv.split('\n')[0]).toBe(
-      'cognito:username,cognito:mfa_enabled,cognito:password,email,email_verified',
-    );
+    const header = csv.split('\n')[0];
+    // Verificar contra la constante exportada — fuente única de verdad
+    expect(header).toBe(CSV_HEADER);
   });
 
-  it('CSV no contiene columna name', async () => {
+  it('cabecera tiene exactamente 22 columnas en el orden correcto del User Pool DEV', () => {
+    const columns = CSV_HEADER.split(',');
+    expect(columns).toHaveLength(22);
+    // Columnas críticas verificadas contra get-csv-header us-west-2_pIZfZtFpx
+    expect(columns[8]).toBe('email_verified');
+    expect(columns[13]).toBe('email');
+    expect(columns[19]).toBe('cognito:mfa_enabled');
+    expect(columns[20]).toBe('cognito:username');
+    expect(columns[21]).toBe('password_hash');
+    // Columna eliminada: cognito:password no existe en este User Pool
+    expect(columns).not.toContain('cognito:password');
+    // Columna name presente en posición 17 (requerida por el User Pool)
+    expect(columns[17]).toBe('name');
+  });
+
+  it('CSV no contiene columna cognito:password (nombre incorrecto para este User Pool)', async () => {
     const result = await exportCognitoCsv([makeReady()], {
       outputDir: testOutputDir,
       projectRoot: PROJECT_ROOT,
@@ -133,7 +152,7 @@ describe('exportación real (dryRun=false)', () => {
     const csvPath = result.csvPath;
     if (!csvPath) throw new Error('csvPath es null');
     const csv = await readFile(csvPath, 'utf-8');
-    expect(csv.split('\n')[0]).not.toContain(',name,');
+    expect(csv.split('\n')[0]).not.toContain('cognito:password');
   });
 
   it('CSV contiene el username correcto', async () => {
@@ -148,7 +167,7 @@ describe('exportación real (dryRun=false)', () => {
     expect(csv).toContain('fz-507f1f77bcf86cd799439011');
   });
 
-  it('email_verified es FALSE', async () => {
+  it('email_verified es FALSE en posición correcta (columna 8)', async () => {
     const result = await exportCognitoCsv([makeReady()], {
       outputDir: testOutputDir,
       projectRoot: PROJECT_ROOT,
@@ -157,9 +176,13 @@ describe('exportación real (dryRun=false)', () => {
     const csvPath = result.csvPath;
     if (!csvPath) throw new Error('csvPath es null');
     const csv = await readFile(csvPath, 'utf-8');
-    // La última columna de cada fila de datos debe ser FALSE
     const dataLines = csv.split('\n').slice(1).filter(Boolean);
-    expect(dataLines.every((l) => l.endsWith(',FALSE'))).toBe(true);
+    expect(
+      dataLines.every((l) => {
+        const cols = l.split(',');
+        return cols[8] === 'FALSE'; // email_verified en posición 8
+      }),
+    ).toBe(true);
   });
 
   it('exportedCount refleja usuarios exportados', async () => {
@@ -279,6 +302,39 @@ describe('validación de ruta de salida', () => {
         dryRun: true,
       }),
     ).rejects.toThrow('dentro del repositorio');
+  });
+
+  it('una ruta rechazada no crea el directorio', async () => {
+    // Usar un subdirectorio nuevo que no existe — verifica que la validación
+    // rechaza antes de crear cualquier directorio
+    const rejectedDir = join(PROJECT_ROOT, `tmp-rejected-${Date.now()}`);
+    expect(existsSync(rejectedDir)).toBe(false); // precondición: no existe
+    await expect(
+      exportCognitoCsv([makeReady()], {
+        outputDir: rejectedDir,
+        projectRoot: PROJECT_ROOT,
+        dryRun: true,
+      }),
+    ).rejects.toThrow();
+    // La validación debe haber rechazado antes de crear el directorio
+    expect(existsSync(rejectedDir)).toBe(false);
+  });
+
+  it('una ruta rechazada no genera ningún archivo', async () => {
+    const filesBefore = await import('node:fs/promises').then((fs) =>
+      fs.readdir(testOutputDir).catch(() => [] as string[]),
+    );
+    await expect(
+      exportCognitoCsv([makeReady()], {
+        outputDir: join(PROJECT_ROOT, 'tmp-output'),
+        projectRoot: PROJECT_ROOT,
+        dryRun: true,
+      }),
+    ).rejects.toThrow();
+    const filesAfter = await import('node:fs/promises').then((fs) =>
+      fs.readdir(testOutputDir).catch(() => [] as string[]),
+    );
+    expect(filesAfter).toHaveLength(filesBefore.length);
   });
 });
 
