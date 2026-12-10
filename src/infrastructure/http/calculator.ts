@@ -45,6 +45,7 @@ export type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 };
 
 // ─── Handler principal ───────────────────────────────────────────────────────
 
+// eslint-disable-next-line @typescript-eslint/require-await
 export async function handler(event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> {
   const requestId = event.requestContext.requestId;
   const method = event.requestContext.http.method.toUpperCase();

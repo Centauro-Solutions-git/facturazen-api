@@ -33,16 +33,16 @@ function makeEvent(
   return base;
 }
 
-function post(path: string, body: unknown): ReturnType<typeof handler> {
+async function post(path: string, body: unknown): ReturnType<typeof handler> {
   return handler(makeEvent('POST', path, body));
 }
 
 // ─── Suite 1: Separación de responsabilidades ─────────────────────────────────
 
 describe('CalculatorFunction — separación de responsabilidades', () => {
-  it('POST /v1/calculos/documento retorna 200 con resumen correcto', () => {
+  it('POST /v1/calculos/documento retorna 200 con resumen correcto', async () => {
     // 1 × 1000 = 1000; IVA 13% = 130; total = 1130
-    const res = post('/v1/calculos/documento', {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: [
         {
@@ -61,8 +61,8 @@ describe('CalculatorFunction — separación de responsabilidades', () => {
     expect(resumen['totalComprobante']).toBe('1130.00000');
   });
 
-  it('POST /v1/calculos/lineas retorna 404 — no es responsabilidad de esta Lambda', () => {
-    const res = post('/v1/calculos/lineas', {
+  it('POST /v1/calculos/lineas retorna 404 — no es responsabilidad de esta Lambda', async () => {
+    const res = await post('/v1/calculos/lineas', {
       tipoDocumento: 'FE',
       lineas: [{ numeroLinea: 1, cantidad: '1', precioUnitario: '100' }],
     });
@@ -70,13 +70,13 @@ describe('CalculatorFunction — separación de responsabilidades', () => {
     expect((JSON.parse(res.body) as Record<string, unknown>)['error']).toBe('INVALID_REQUEST');
   });
 
-  it('GET /health retorna 404 — no expuesto en esta Lambda', () => {
-    const res = handler(makeEvent('GET', '/health'));
+  it('GET /health retorna 404 — no expuesto en esta Lambda', async () => {
+    const res = await handler(makeEvent('GET', '/health'));
     expect(res.statusCode).toBe(404);
   });
 
-  it('ruta inexistente retorna 404', () => {
-    const res = handler(makeEvent('GET', '/v1/inexistente'));
+  it('ruta inexistente retorna 404', async () => {
+    const res = await handler(makeEvent('GET', '/v1/inexistente'));
     expect(res.statusCode).toBe(404);
   });
 });
@@ -84,8 +84,8 @@ describe('CalculatorFunction — separación de responsabilidades', () => {
 // ─── Suite 2: Contratos HTTP preservados ─────────────────────────────────────
 
 describe('CalculatorFunction — contratos HTTP', () => {
-  it('JSON inválido → 400 INVALID_JSON', () => {
-    const res = handler({
+  it('JSON inválido → 400 INVALID_JSON', async () => {
+    const res = await handler({
       routeKey: 'POST /v1/calculos/documento',
       rawPath: '/v1/calculos/documento',
       requestContext: {
@@ -100,14 +100,14 @@ describe('CalculatorFunction — contratos HTTP', () => {
     expect((JSON.parse(res.body) as Record<string, unknown>)['error']).toBe('INVALID_JSON');
   });
 
-  it('Content-Type incorrecto → 400 INVALID_CONTENT_TYPE', () => {
-    const res = handler(makeEvent('POST', '/v1/calculos/documento', {}, 'text/plain'));
+  it('Content-Type incorrecto → 400 INVALID_CONTENT_TYPE', async () => {
+    const res = await handler(makeEvent('POST', '/v1/calculos/documento', {}, 'text/plain'));
     expect(res.statusCode).toBe(400);
     expect((JSON.parse(res.body) as Record<string, unknown>)['error']).toBe('INVALID_CONTENT_TYPE');
   });
 
-  it('tipoDocumento inválido → 400 INVALID_REQUEST', () => {
-    const res = post('/v1/calculos/documento', {
+  it('tipoDocumento inválido → 400 INVALID_REQUEST', async () => {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'XX',
       lineas: [{ numeroLinea: 1, cantidad: '1', precioUnitario: '100' }],
     });
@@ -115,9 +115,9 @@ describe('CalculatorFunction — contratos HTTP', () => {
     expect((JSON.parse(res.body) as Record<string, unknown>)['error']).toBe('INVALID_REQUEST');
   });
 
-  it('error normativo AMB-5C-01 → 422 con ambiguityId', () => {
+  it('error normativo AMB-5C-01 → 422 con ambiguityId', async () => {
     // Categoría mixta: línea exonerada + línea gravada en misma categoría CAByS
-    const res = post('/v1/calculos/documento', {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: [
         {
@@ -157,16 +157,16 @@ describe('CalculatorFunction — contratos HTTP', () => {
     expect(body['ambiguityId']).toBe('AMB-5C-01');
   });
 
-  it('todas las respuestas incluyen Content-Type: application/json', () => {
-    const responses = [
+  it('todas las respuestas incluyen Content-Type: application/json', async () => {
+    const responses = await Promise.all([
       post('/v1/calculos/documento', {
         tipoDocumento: 'FE',
         lineas: [{ numeroLinea: 1, cantidad: '1', precioUnitario: '100' }],
       }),
       handler(makeEvent('GET', '/inexistente')),
-    ];
+    ]);
     for (const res of responses) {
-      expect(res.headers['Content-Type']).toBe('application/json');
+      expect((res as { headers: Record<string, string> }).headers['Content-Type']).toBe('application/json');
     }
   });
 });
@@ -174,8 +174,8 @@ describe('CalculatorFunction — contratos HTTP', () => {
 // ─── Suite 3: Funcionalidades Fase 2 ─────────────────────────────────────────
 
 describe('CalculatorFunction — Fase 2', () => {
-  it('con lineasConCABYS: categorias presente en resumen', () => {
-    const res = post('/v1/calculos/documento', {
+  it('con lineasConCABYS: categorias presente en resumen', async () => {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: [
         {
@@ -196,9 +196,9 @@ describe('CalculatorFunction — Fase 2', () => {
     expect(categorias['totalServGravados']).toBe('1000.00000');
   });
 
-  it('con otrosCargos: totalOtrosCargos y totalComprobante actualizados', () => {
+  it('con otrosCargos: totalOtrosCargos y totalComprobante actualizados', async () => {
     // 1000 + 130 + 500 = 1630
-    const res = post('/v1/calculos/documento', {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'FE',
       lineas: [
         {
@@ -219,8 +219,8 @@ describe('CalculatorFunction — Fase 2', () => {
     expect(resumen['totalComprobante']).toBe('1630.00000');
   });
 
-  it('REP: totalDescuentos e totalImpuesto ausentes (Condición 4)', () => {
-    const res = post('/v1/calculos/documento', {
+  it('REP: totalDescuentos e totalImpuesto ausentes (Condición 4)', async () => {
+    const res = await post('/v1/calculos/documento', {
       tipoDocumento: 'REP',
       lineas: [{ numeroLinea: 1, detalle: 'Pago', montoTotal: '3000' }],
     });
@@ -241,8 +241,8 @@ describe('CalculatorFunction — Fase 2', () => {
 // El handler no implementa autenticación propia — es responsabilidad de API Gateway.
 
 describe('CalculatorFunction — DEV sin autenticación', () => {
-  it('solicitud sin headers de autenticación es procesada correctamente', () => {
-    const res = handler({
+  it('solicitud sin headers de autenticación es procesada correctamente', async () => {
+    const res = await handler({
       routeKey: 'POST /calculos/documento',
       rawPath: '/v1/calculos/documento',
       requestContext: {
@@ -270,8 +270,8 @@ describe('CalculatorFunction — DEV sin autenticación', () => {
 // el path recibido sería /v1/v1/calculos/documento — estas pruebas lo detectan.
 
 describe('CalculatorFunction — regresión de rutas', () => {
-  it('path /v1/calculos/documento (con stage) retorna 200 — ruta correcta', () => {
-    const res = handler({
+  it('path /v1/calculos/documento (con stage) retorna 200 — ruta correcta', async () => {
+    const res = await handler({
       routeKey: 'POST /calculos/documento',
       rawPath: '/v1/calculos/documento',
       requestContext: {
@@ -288,9 +288,9 @@ describe('CalculatorFunction — regresión de rutas', () => {
     expect(res.statusCode).toBe(200);
   });
 
-  it('path /v1/v1/calculos/documento (stage duplicado) retorna 404 — regresión detectada', () => {
+  it('path /v1/v1/calculos/documento (stage duplicado) retorna 404 — regresión detectada', async () => {
     // Si la ruta SAM incluyera /v1, API Gateway entregaría /v1/v1/calculos/documento.
-    const res = handler({
+    const res = await handler({
       routeKey: 'POST /v1/calculos/documento',
       rawPath: '/v1/v1/calculos/documento',
       requestContext: {
@@ -309,8 +309,8 @@ describe('CalculatorFunction — regresión de rutas', () => {
     expect(body['error']).toBe('INVALID_REQUEST');
   });
 
-  it('path /calculos/documento (sin stage) retorna 404 — no debe funcionar sin stage', () => {
-    const res = handler({
+  it('path /calculos/documento (sin stage) retorna 404 — no debe funcionar sin stage', async () => {
+    const res = await handler({
       routeKey: 'POST /calculos/documento',
       rawPath: '/calculos/documento',
       requestContext: {
