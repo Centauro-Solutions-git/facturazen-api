@@ -226,7 +226,7 @@ aws logs tail /aws/lambda/facturazen-api-calculator-dev \
 ## Invocar el endpoint DEV
 
 ```bash
-curl -X POST https://<api-id>.execute-api.us-west-2.amazonaws.com/v1/calculos/documento \
+curl -X POST https://iyh0a3kx0d.execute-api.us-west-2.amazonaws.com/v1/calculos/documento \
   -H 'Content-Type: application/json' \
   -d '{
     "tipoDocumento": "FE",
@@ -360,6 +360,73 @@ Permisos que requieren `resource: "*"` (no aceptan ARN específico):
 **Causa:** API Gateway requiere un único rol de cuenta para escribir logs en CloudWatch. Si ya existe (creado por otro stack), no se puede crear otro.
 
 **Solución:** No crear el rol en `template.yaml`. El rol existente en la cuenta (`arn:aws:iam::191127002560:role/ftp-marketing-stack-ApiCloudWatchLogsRole-18I59TB8S1B7K`) ya está configurado y API Gateway lo usa automáticamente.
+
+---
+
+### Bootstrap IAM falla con `ResourceExistenceCheck` — roles ya existen
+
+**Síntoma:** `aws cloudformation deploy` falla con `Validation failed with 2 error(s). The following validation(s) failed: [AWS::EarlyValidation::ResourceExistenceCheck]`.
+
+**Causa:** Los roles `facturazen-api-deploy-dev` y `facturazen-api-deploy-prod` existen en IAM pero no están gestionados por el stack de CloudFormation (fueron creados manualmente o por un stack anterior eliminado).
+
+**Solución:** Eliminar los roles manualmente y re-ejecutar el deploy:
+
+```bash
+# Eliminar políticas inline primero
+aws iam delete-role-policy --role-name facturazen-api-deploy-dev --policy-name facturazen-api-deploy-dev-sam --profile centauro
+aws iam delete-role-policy --role-name facturazen-api-deploy-prod --policy-name facturazen-api-deploy-prod-sam --profile centauro
+
+# Eliminar roles
+aws iam delete-role --role-name facturazen-api-deploy-dev --profile centauro
+aws iam delete-role --role-name facturazen-api-deploy-prod --profile centauro
+
+# Esperar que el stack en REVIEW_IN_PROGRESS se elimine (si aplica)
+aws cloudformation wait stack-delete-complete \
+  --stack-name facturazen-api-iam-bootstrap \
+  --region us-west-2 \
+  --profile centauro
+
+# Re-ejecutar bootstrap
+aws cloudformation deploy \
+  --template-file scripts/aws/infra/bootstrap-iam.yml \
+  --stack-name facturazen-api-iam-bootstrap \
+  --region us-west-2 \
+  --capabilities CAPABILITY_NAMED_IAM \
+  --profile centauro
+```
+
+**Nota:** `bootstrap-iam.yml` tiene `DeletionPolicy: Retain` en ambos roles para permitir operaciones de import futuras si fuera necesario.
+
+---
+
+### Lambda retorna `null` con HTTP 200 (handler ESM síncrono)
+
+**Síntoma:** El endpoint responde HTTP 200 pero el body es `null`. Los logs de CloudWatch no muestran ningún error.
+
+**Causa:** Lambda Node.js con módulos ESM requiere que el handler sea `async`. Un handler síncrono en ESM retorna el valor directamente pero Lambda lo interpreta como `null` en lugar de la respuesta.
+
+**Solución:** Declarar el handler como `async`:
+
+```typescript
+// eslint-disable-next-line @typescript-eslint/require-await
+export async function handler(event: APIGatewayProxyEventV2): Promise<APIGatewayProxyResultV2> {
+```
+
+El comentario ESLint es necesario porque la regla `@typescript-eslint/require-await` rechaza funciones `async` sin `await`.
+
+---
+
+### ESLint falla con errores de parsing en `.aws-sam/build/`
+
+**Síntoma:** `npm run lint` falla con errores `Parsing error: ... was not found by the project service` para archivos en `.aws-sam/build/`.
+
+**Causa:** `.aws-sam/` no estaba en la lista de `ignores` de `eslint.config.mjs`.
+
+**Solución:** Agregar `.aws-sam/**` a los ignores en `eslint.config.mjs`:
+
+```js
+ignores: ['dist/**', 'node_modules/**', 'coverage/**', '.aws-sam/**', ...]
+```
 
 ---
 
