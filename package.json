@@ -17,7 +17,12 @@
     "format:check": "prettier --check \"src/**/*.ts\" \"tests/**/*.ts\" \"*.json\"",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "migration:discover": "npx tsx scripts/migration/cognito/discover-users.ts",
+    "migration:validate": "npx tsx -e \"console.log('Usar migration:dry-run para validar con fixtures o conectar MongoDB')\"",
+    "migration:dry-run": "npx tsx scripts/migration/cognito/run-migration.ts --dry-run",
+    "migration:export": "npx tsx scripts/migration/cognito/run-migration.ts --export",
+    "migration:reconcile": "npx tsx scripts/migration/cognito/run-migration.ts --reconcile"
   },
   "dependencies": {
     "decimal.js": "10.6.0",

@@ -11,3 +11,11 @@ prompts/
 
 # SAM CLI build artifacts
 .aws-sam/
+
+# Outputs de migración — nunca dentro del repositorio
+# Los archivos CSV con hashes se generan fuera del proyecto por diseño.
+# Si por error se generan aquí, este bloqueo los excluye del control de versiones.
+cognito-import-*.csv
+migration-manifest-*.json
+migration-report-*.json
+migration-exceptions-*.json
