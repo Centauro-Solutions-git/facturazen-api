@@ -246,6 +246,67 @@ jobs:
           echo "[OK] API URL: ${API_URL}"
           echo "[OK] Lambda: ${DOCUMENT_FUNCTION}"
 
+      - name: Verificar configuración de rutas PROD (AWS CLI)
+        if: steps.sha-check.outputs.skip != 'true' && steps.sha-check-pre-deploy.outputs.skip != 'true'
+        # Confirma que la ruta desplegada tiene AuthorizationType=AWS_IAM.
+        # No acepta NONE ni ausencia de autorización.
+        run: |
+          API_ID=$(aws cloudformation describe-stacks \
+            --stack-name facturazen-api-prod \
+            --region us-east-1 \
+            --query "Stacks[0].Outputs[?OutputKey=='ApiUrl'].OutputValue" \
+            --output text | python3 -c "import sys,re; m=re.search(r'https://([^.]+)\.', sys.stdin.read()); print(m.group(1) if m else '')")
+
+          ROUTES=$(aws apigatewayv2 get-routes \
+            --api-id "${API_ID}" \
+            --region us-east-1 \
+            --query 'Items[*].{RouteKey:RouteKey,AuthorizationType:AuthorizationType}' \
+            --output json)
+
+          echo "[INFO] Rutas desplegadas en PROD:"
+          echo "${ROUTES}"
+
+          # Verificar que existe exactamente POST /calculos/documento con AWS_IAM
+          python3 - "${ROUTES}" <<'PYEOF'
+          import sys, json
+          routes = json.loads(sys.argv[1])
+          target = [r for r in routes if r['RouteKey'] == 'POST /calculos/documento']
+          if not target:
+              print('[ERROR] Ruta POST /calculos/documento no encontrada')
+              sys.exit(1)
+          auth = target[0]['AuthorizationType']
+          if auth != 'AWS_IAM':
+              print(f'[ERROR] AuthorizationType esperado AWS_IAM, obtenido: {auth}')
+              sys.exit(1)
+          # Verificar ausencia de rutas públicas no previstas
+          public = [r for r in routes if r['AuthorizationType'] == 'NONE']
+          if public:
+              print(f'[ERROR] Rutas públicas (NONE) detectadas en PROD: {[r["RouteKey"] for r in public]}')
+              sys.exit(1)
+          print(f'[OK] Ruta PROD: {target[0]["RouteKey"]} — AuthorizationType: {auth}')
+          PYEOF
+
+      - name: Smoke test negativo — solicitud anónima debe ser rechazada (PROD)
+        if: steps.sha-check.outputs.skip != 'true' && steps.sha-check-pre-deploy.outputs.skip != 'true'
+        # Verifica que API Gateway rechaza solicitudes sin firma SigV4.
+        # HTTP 403 es el rechazo esperado de AWS_IAM. No se acepta HTTP 200.
+        env:
+          API_URL: ${{ steps.stack-outputs.outputs.api_url }}
+        run: |
+          HTTP_STATUS=$(curl -s -o /dev/null -w '%{http_code}' \
+            -X POST "${API_URL}calculos/documento" \
+            -H 'Content-Type: application/json' \
+            -d '{"tipoDocumento":"FE","lineas":[{"numeroLinea":1,"cantidad":"1","precioUnitario":"1000"}]}')
+
+          if [ "${HTTP_STATUS}" = "200" ]; then
+            echo "[ERROR] Solicitud anónima retornó HTTP 200 — PROD no tiene autenticación activa"
+            exit 1
+          fi
+          if [ "${HTTP_STATUS}" != "403" ] && [ "${HTTP_STATUS}" != "401" ]; then
+            echo "[WARN] HTTP ${HTTP_STATUS} inesperado para solicitud anónima (esperado 401 o 403)"
+          fi
+          echo "[OK] Solicitud anónima rechazada con HTTP ${HTTP_STATUS} — autenticación PROD activa"
+
       - name: Smoke test — CalculatorFunction via API Gateway PROD (SigV4)
         if: steps.sha-check.outputs.skip != 'true' && steps.sha-check-pre-deploy.outputs.skip != 'true'
         # PROD: AuthorizationType=AWS_IAM — solicitud firmada con SigV4.

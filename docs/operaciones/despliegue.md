@@ -85,11 +85,18 @@ Lambda Node.js divide el string del handler en el **último punto** para separar
 
 Nombres de archivo con puntos intermedios (ej. `lambda.linea.handler`) causan `Runtime.ImportModuleError` porque Lambda toma todo antes del primer punto como ruta del módulo.
 
-### Nota sobre SAM y condiciones en Auth
+### Arquitectura de autenticación (QA-CLEAN-01)
 
-SAM transform evalúa las propiedades de `Auth` del `HttpApi` **antes** que CloudFormation, por lo que no acepta `!If` en ninguna propiedad de `Auth`, ni en `ApiId` de eventos, ni `Condition` en eventos.
+SAM transform evalúa las propiedades de `Auth` del `HttpApi` **antes** que CloudFormation, por lo que no acepta `!If` en ninguna propiedad de `Auth`, ni en `ApiId` de eventos, ni `Condition` en eventos. Además, el evento `HttpApi` en `AWS::Serverless::Function` genera una ruta adicional sin `AuthorizationType` definido, lo que produce ambigüedad en PROD.
 
-La autenticación `AWS_IAM` en PROD se implementa mediante `AWS::ApiGatewayV2::Route` nativo con `Condition: UseIamAuth` — CloudFormation sí resuelve condiciones en recursos nativos.
+La solución implementada usa dos rutas nativas condicionales mutuamente excluyentes, derivadas exclusivamente del parámetro `Environment`:
+
+| Condición | Valor | Recurso activo | `AuthorizationType` |
+| :--- | :--- | :--- | :--- |
+| `IsDev` | `Environment=dev` | `CalculatorRouteDev` + `CalculatorPermissionDev` | `NONE` |
+| `IsProd` | `Environment=prod` | `CalculatorRouteProd` + `CalculatorPermissionProd` | `AWS_IAM` |
+
+`CalculatorFunction` no tiene evento `HttpApi` — la integración se gestiona mediante `CalculatorIntegration` (`AWS::ApiGatewayV2::Integration`) referenciado por ambas rutas. Los permisos `lambda:InvokeFunction` se crean explícitamente porque SAM no los genera automáticamente sin evento.
 
 ---
 
@@ -279,7 +286,7 @@ Problemas encontrados durante el proceso de despliegue inicial (DT-04), document
 
 **Causa:** SAM transform evalúa las propiedades de `Auth` antes que CloudFormation resuelva las condiciones. No es un bug — es una limitación de diseño del transform.
 
-**Solución:** Usar un único `HttpApi` sin `Auth`. Implementar la autenticación PROD mediante `AWS::ApiGatewayV2::Route` nativo con `Condition: UseIamAuth` y `AuthorizationType: AWS_IAM`. CloudFormation sí resuelve condiciones en recursos nativos.
+**Solución:** Usar un único `HttpApi` sin `Auth` y sin eventos `HttpApi` en `CalculatorFunction`. Implementar la autenticación mediante rutas nativas condicionales: `CalculatorRouteDev` (`Condition: IsDev`, `AuthorizationType: NONE`) y `CalculatorRouteProd` (`Condition: IsProd`, `AuthorizationType: AWS_IAM`). CloudFormation resuelve condiciones en recursos nativos. Ver sección "Arquitectura de autenticación" más arriba.
 
 ---
 
