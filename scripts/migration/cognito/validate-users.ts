@@ -8,6 +8,7 @@ import type { MongoUser, ValidatedUser, ValidationStatus } from './models.js';
 import {
   analyzeBcryptHash,
   buildCognitoUsername,
+  findDuplicateEmails,
   isValidEmail,
   isValidObjectId,
   normalizeEmail,
@@ -21,6 +22,10 @@ export interface ValidationSummary {
   readonly unsupportedHash: number;
   readonly incompleteRecord: number;
   readonly requiresReview: number;
+  /** Grupos de email duplicado detectados sobre todos los usuarios con email válido. */
+  readonly duplicateEmailGroups: number;
+  /** Registros en grupos de email duplicado. */
+  readonly duplicateEmailRecords: number;
 }
 
 /**
@@ -28,6 +33,9 @@ export interface ValidationSummary {
  *
  * Nunca descarta registros silenciosamente: todos aparecen en el resultado
  * con su clasificación y razones.
+ *
+ * Los duplicados de email se detectan sobre el conjunto completo de usuarios
+ * con email válido (no solo sobre los READY).
  */
 export function validateUsers(rawUsers: readonly MongoUser[]): ValidationSummary {
   const validated: ValidatedUser[] = [];
@@ -35,6 +43,13 @@ export function validateUsers(rawUsers: readonly MongoUser[]): ValidationSummary
   for (const user of rawUsers) {
     validated.push(validateSingleUser(user));
   }
+
+  // Detectar duplicados sobre todos los usuarios que tienen normalizedEmail
+  const usersWithEmail = validated.filter((u) => u.normalizedEmail !== '');
+  const duplicateGroups = findDuplicateEmails(
+    usersWithEmail.map((u) => ({ mongoId: u.mongoId, normalizedEmail: u.normalizedEmail })),
+  );
+  const duplicateRecords = duplicateGroups.reduce((acc, g) => acc + g.mongoIds.length, 0);
 
   return {
     validated,
@@ -44,6 +59,8 @@ export function validateUsers(rawUsers: readonly MongoUser[]): ValidationSummary
     unsupportedHash: validated.filter((u) => u.status === 'UNSUPPORTED_HASH').length,
     incompleteRecord: validated.filter((u) => u.status === 'INCOMPLETE_RECORD').length,
     requiresReview: validated.filter((u) => u.status === 'REQUIRES_REVIEW').length,
+    duplicateEmailGroups: duplicateGroups.length,
+    duplicateEmailRecords: duplicateRecords,
   };
 }
 
@@ -59,26 +76,26 @@ function validateSingleUser(user: MongoUser): ValidatedUser {
   const cognitoUsername = buildCognitoUsername(user._id);
 
   // ── Validar email ─────────────────────────────────────────────────────────
-  if (!user.email) {
+  if (user.email === null || user.email === undefined || user.email === '') {
     reasons.push('email ausente');
     return buildResult(user, 'INCOMPLETE_RECORD', reasons, cognitoUsername, '', 0);
   }
 
-  const rawEmail = String(user.email);
+  const rawEmail = user.email;
   if (!isValidEmail(rawEmail)) {
-    reasons.push(`email con formato inválido: longitud o caracteres no permitidos`);
+    reasons.push('email con formato inválido: longitud o caracteres no permitidos');
     return buildResult(user, 'INVALID_EMAIL', reasons, cognitoUsername, rawEmail, 0);
   }
 
   const normalizedEmail = normalizeEmail(rawEmail);
 
   // ── Validar hash ──────────────────────────────────────────────────────────
-  if (!user.password) {
+  if (user.password === null || user.password === undefined || user.password === '') {
     reasons.push('hash de contraseña ausente');
     return buildResult(user, 'INCOMPLETE_RECORD', reasons, cognitoUsername, normalizedEmail, 0);
   }
 
-  const hash = String(user.password);
+  const hash = user.password;
   const bcrypt = analyzeBcryptHash(hash);
 
   if (!bcrypt.compatible) {
@@ -94,8 +111,12 @@ function validateSingleUser(user: MongoUser): ValidatedUser {
     );
   }
 
-  // ── Validar estado ────────────────────────────────────────────────────────
-  if (!user.status) {
+  // ── Validar status (booleano) ─────────────────────────────────────────────
+  //
+  // status === true  → activo, continúa
+  // status === false → inactivo, no se migra automáticamente
+  // status === null / undefined → campo ausente, requiere revisión
+  if (user.status === null || user.status === undefined) {
     reasons.push('campo status ausente');
     return buildResult(
       user,
@@ -107,15 +128,20 @@ function validateSingleUser(user: MongoUser): ValidatedUser {
     );
   }
 
-  return buildResult(
-    user,
-    'READY',
-    [],
-    cognitoUsername,
-    normalizedEmail,
-    bcrypt.cost ?? 0,
-    hash,
-  );
+  if (!user.status) {
+    reasons.push('usuario inactivo (status=false): requiere revisión antes de migrar');
+    return buildResult(
+      user,
+      'REQUIRES_REVIEW',
+      reasons,
+      cognitoUsername,
+      normalizedEmail,
+      bcrypt.cost ?? 0,
+    );
+  }
+
+  // status === true
+  return buildResult(user, 'READY', [], cognitoUsername, normalizedEmail, bcrypt.cost ?? 0, hash);
 }
 
 function buildResult(

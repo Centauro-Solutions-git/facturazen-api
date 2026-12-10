@@ -23,15 +23,6 @@
     "resolveJsonModule": true,
     "isolatedModules": true
   },
-  "include": [
-    "src/**/*.ts",
-    "tests/**/*.ts",
-    "scripts/migration/cognito/models.ts",
-    "scripts/migration/cognito/utils.ts",
-    "scripts/migration/cognito/validate-users.ts",
-    "scripts/migration/cognito/export-cognito-csv.ts",
-    "scripts/migration/cognito/reconcile-users.ts",
-    "vitest.config.ts"
-  ],
+  "include": ["src/**/*.ts", "tests/**/*.ts", "scripts/migration/**/*.ts", "vitest.config.ts"],
   "exclude": ["node_modules", "dist", "coverage"]
 }

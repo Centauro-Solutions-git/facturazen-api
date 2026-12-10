@@ -108,20 +108,40 @@ export function findDuplicateEmails(
 
 // ─── Validación de ruta de salida ────────────────────────────────────────────
 
-import { resolve, isAbsolute } from 'node:path';
+import { realpathSync, existsSync, mkdirSync } from 'node:fs';
+import { resolve, isAbsolute, sep } from 'node:path';
 
 /**
- * Valida que la ruta de salida sea absoluta y no apunte dentro del repositorio.
- * Lanza si la ruta es relativa o está dentro del directorio del proyecto.
+ * Valida que la ruta de salida no apunte dentro del repositorio.
+ *
+ * - Resuelve rutas relativas desde cwd.
+ * - Resuelve enlaces simbólicos con realpathSync cuando el directorio existe.
+ * - Compara con límites de directorio reales (sep) para evitar falsos positivos
+ *   del tipo /repo-extra vs /repo.
+ * - Crea el directorio si no existe.
+ * - Lanza si la ruta resuelta está dentro del repositorio.
  */
 export function validateOutputPath(outputPath: string, projectRoot: string): string {
   const abs = isAbsolute(outputPath) ? outputPath : resolve(process.cwd(), outputPath);
-  const root = resolve(projectRoot);
-  if (abs.startsWith(root)) {
+
+  // Crear directorio si no existe (necesario para realpathSync)
+  if (!existsSync(abs)) {
+    mkdirSync(abs, { recursive: true });
+  }
+
+  // Resolver symlinks en ambas rutas
+  const realAbs = realpathSync(abs);
+  const realRoot = realpathSync(resolve(projectRoot));
+
+  // Comparar con separador para evitar /repo-extra ⊃ /repo
+  const normalizedAbs = realAbs.endsWith(sep) ? realAbs : realAbs + sep;
+  const normalizedRoot = realRoot.endsWith(sep) ? realRoot : realRoot + sep;
+
+  if (normalizedAbs.startsWith(normalizedRoot)) {
     throw new Error(
-      `Ruta de salida inválida: "${abs}" está dentro del repositorio. ` +
+      `Ruta de salida inválida: "${realAbs}" está dentro del repositorio. ` +
         `Los archivos sensibles no deben generarse dentro del proyecto.`,
     );
   }
-  return abs;
+  return realAbs;
 }

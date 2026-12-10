@@ -29,7 +29,7 @@ function makeUser(overrides: Partial<MongoUser> & { _id: string }): MongoUser {
   return {
     email: 'user@example.com',
     password: HASH_COST_10,
-    status: 'active',
+    status: true, // activo
     ...overrides,
   };
 }
@@ -245,5 +245,67 @@ describe('contadores del resumen', () => {
     expect(summary.incompleteRecord).toBe(1);
     expect(summary.requiresReview).toBe(1);
     expect(summary.total).toBe(5);
+  });
+});
+
+// ─── Status booleano ──────────────────────────────────────────────────────────
+
+describe('status booleano', () => {
+  it('status=true clasifica como READY', () => {
+    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, status: true })]);
+    expect(validated[0]?.status).toBe('READY');
+  });
+
+  it('status=false clasifica como REQUIRES_REVIEW', () => {
+    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, status: false })]);
+    expect(validated[0]?.status).toBe('REQUIRES_REVIEW');
+  });
+
+  it('status=false incluye razón de inactividad', () => {
+    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, status: false })]);
+    expect(validated[0]?.reasons.join(' ')).toContain('inactivo');
+  });
+
+  it('status=null clasifica como REQUIRES_REVIEW', () => {
+    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, status: null })]);
+    expect(validated[0]?.status).toBe('REQUIRES_REVIEW');
+  });
+
+  it('status=undefined clasifica como REQUIRES_REVIEW', () => {
+    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, status: undefined })]);
+    expect(validated[0]?.status).toBe('REQUIRES_REVIEW');
+  });
+
+  it('usuario inactivo no tiene passwordHash expuesto', () => {
+    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, status: false })]);
+    expect(validated[0]?.passwordHash).toBe('');
+  });
+});
+
+// ─── Duplicados sobre conjunto completo ───────────────────────────────────────
+
+describe('duplicados detectados sobre conjunto completo', () => {
+  it('detecta duplicados entre usuarios READY e INVALID_EMAIL', () => {
+    const users: MongoUser[] = [
+      makeUser({ _id: VALID_ID_1, email: 'dup@example.com' }), // READY
+      makeUser({ _id: VALID_ID_2, email: 'dup@example.com', status: false }), // REQUIRES_REVIEW
+    ];
+    const { duplicateEmailGroups, duplicateEmailRecords } = validateUsers(users);
+    expect(duplicateEmailGroups).toBe(1);
+    expect(duplicateEmailRecords).toBe(2);
+  });
+
+  it('no cuenta duplicados si solo hay un registro con ese email', () => {
+    const { duplicateEmailGroups } = validateUsers([makeUser({ _id: VALID_ID_1 })]);
+    expect(duplicateEmailGroups).toBe(0);
+  });
+
+  it('usuarios sin email no participan en detección de duplicados', () => {
+    const users: MongoUser[] = [
+      makeUser({ _id: VALID_ID_1, email: null }),
+      makeUser({ _id: VALID_ID_2, email: null }),
+    ];
+    const { duplicateEmailGroups } = validateUsers(users);
+    expect(duplicateEmailGroups).toBe(0);
   });
 });

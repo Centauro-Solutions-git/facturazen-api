@@ -119,7 +119,21 @@ describe('exportación real (dryRun=false)', () => {
     const csvPath = result.csvPath;
     if (!csvPath) throw new Error('csvPath es null');
     const csv = await readFile(csvPath, 'utf-8');
-    expect(csv).toContain('cognito:username,cognito:mfa_enabled,cognito:password');
+    expect(csv.split('\n')[0]).toBe(
+      'cognito:username,cognito:mfa_enabled,cognito:password,email,email_verified',
+    );
+  });
+
+  it('CSV no contiene columna name', async () => {
+    const result = await exportCognitoCsv([makeReady()], {
+      outputDir: testOutputDir,
+      projectRoot: PROJECT_ROOT,
+      dryRun: false,
+    });
+    const csvPath = result.csvPath;
+    if (!csvPath) throw new Error('csvPath es null');
+    const csv = await readFile(csvPath, 'utf-8');
+    expect(csv.split('\n')[0]).not.toContain(',name,');
   });
 
   it('CSV contiene el username correcto', async () => {
@@ -265,5 +279,60 @@ describe('validación de ruta de salida', () => {
         dryRun: true,
       }),
     ).rejects.toThrow('dentro del repositorio');
+  });
+});
+
+// ─── Permisos en archivos no sensibles ───────────────────────────────────────
+
+describe('permisos restrictivos en todos los archivos', () => {
+  it('manifest tiene permisos 0o600', async () => {
+    const result = await exportCognitoCsv([makeReady()], {
+      outputDir: testOutputDir,
+      projectRoot: PROJECT_ROOT,
+      dryRun: true,
+    });
+    const fileStat = await stat(result.manifestPath);
+    expect(fileStat.mode & 0o777).toBe(0o600);
+  });
+
+  it('reporte tiene permisos 0o600', async () => {
+    const result = await exportCognitoCsv([makeReady()], {
+      outputDir: testOutputDir,
+      projectRoot: PROJECT_ROOT,
+      dryRun: true,
+    });
+    const fileStat = await stat(result.reportPath);
+    expect(fileStat.mode & 0o777).toBe(0o600);
+  });
+});
+
+// ─── Duplicados sobre conjunto completo ───────────────────────────────────────
+
+describe('duplicados detectados sobre todos los usuarios con email válido', () => {
+  it('detecta duplicado entre READY y REQUIRES_REVIEW', async () => {
+    const users: ValidatedUser[] = [
+      makeReady({
+        mongoId: '507f1f77bcf86cd799439011',
+        cognitoUsername: 'fz-507f1f77bcf86cd799439011',
+        normalizedEmail: 'dup@example.com',
+      }),
+      {
+        mongoId: '507f1f77bcf86cd799439012',
+        cognitoUsername: 'fz-507f1f77bcf86cd799439012',
+        email: 'dup@example.com',
+        normalizedEmail: 'dup@example.com',
+        passwordHash: '',
+        bcryptCost: 0,
+        status: 'REQUIRES_REVIEW',
+        reasons: ['usuario inactivo'],
+      },
+    ];
+    const result = await exportCognitoCsv(users, {
+      outputDir: testOutputDir,
+      projectRoot: PROJECT_ROOT,
+      dryRun: true,
+    });
+    expect(result.report.duplicateEmailGroups).toBe(1);
+    expect(result.report.duplicateEmailRecords).toBe(2);
   });
 });

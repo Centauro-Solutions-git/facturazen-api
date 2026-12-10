@@ -6,6 +6,9 @@
  *
  * El CSV contiene hashes bcrypt y debe tratarse como material sensible.
  * Nunca se genera dentro del repositorio.
+ *
+ * Manifests y reportes contienen ObjectIds y emails — también se protegen
+ * con permisos restrictivos (0o600).
  */
 import { chmod, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -14,10 +17,15 @@ import { escapeCsvValue, findDuplicateEmails, validateOutputPath } from './utils
 
 // ─── Cabecera oficial del CSV de Cognito ─────────────────────────────────────
 //
-// Columnas requeridas por la plantilla de importación de Cognito User Pool.
-// email_verified se establece en FALSE para usuarios reales sin confirmación.
-const CSV_HEADER =
-  'cognito:username,cognito:mfa_enabled,cognito:password,name,email,email_verified';
+// Columnas según la plantilla oficial del User Pool utilizada en la PoC DEV.
+// Orden y nombres exactos requeridos por la API de importación de Cognito.
+//
+// cognito:username     — username técnico (fz-<objectId>)
+// cognito:mfa_enabled  — MFA deshabilitado en importación
+// cognito:password     — hash bcrypt $2a$ (costo 10 o 12)
+// email                — dirección de correo normalizada
+// email_verified       — FALSE: no se asume verificación sin evidencia de titularidad
+const CSV_HEADER = 'cognito:username,cognito:mfa_enabled,cognito:password,email,email_verified';
 
 // ─── Opciones de exportación ─────────────────────────────────────────────────
 
@@ -62,17 +70,18 @@ export async function exportCognitoCsv(
   const readyUsers = validatedUsers.filter((u) => u.status === 'READY');
   const skippedUsers = validatedUsers.filter((u) => u.status !== 'READY');
 
-  // Detectar duplicados por email normalizado
-  const duplicateGroups = findDuplicateEmails(
-    readyUsers.map((u) => ({ mongoId: u.mongoId, normalizedEmail: u.normalizedEmail })),
+  // Detectar duplicados sobre todos los usuarios con email válido (no solo READY)
+  const usersWithEmail = validatedUsers.filter((u) => u.normalizedEmail !== '');
+  const allDuplicateGroups = findDuplicateEmails(
+    usersWithEmail.map((u) => ({ mongoId: u.mongoId, normalizedEmail: u.normalizedEmail })),
   );
-  const duplicateIds = new Set(duplicateGroups.flatMap((g) => g.mongoIds));
+  const allDuplicateIds = new Set(allDuplicateGroups.flatMap((g) => g.mongoIds));
 
   // Usuarios READY sin duplicados de email
-  const exportableUsers = readyUsers.filter((u) => !duplicateIds.has(u.mongoId));
-  const duplicateUsers = readyUsers.filter((u) => duplicateIds.has(u.mongoId));
+  const exportableUsers = readyUsers.filter((u) => !allDuplicateIds.has(u.mongoId));
+  const duplicateReadyUsers = readyUsers.filter((u) => allDuplicateIds.has(u.mongoId));
 
-  // ── Reporte agregado (sin datos sensibles) ────────────────────────────────
+  // ── Reporte agregado ──────────────────────────────────────────────────────
   const report: MigrationReport = {
     generatedAt: now,
     totalRecords: validatedUsers.length,
@@ -81,13 +90,13 @@ export async function exportCognitoCsv(
     unsupportedHash: validatedUsers.filter((u) => u.status === 'UNSUPPORTED_HASH').length,
     incompleteRecord: validatedUsers.filter((u) => u.status === 'INCOMPLETE_RECORD').length,
     requiresReview: validatedUsers.filter((u) => u.status === 'REQUIRES_REVIEW').length,
-    duplicateEmailGroups: duplicateGroups.length,
-    duplicateEmailRecords: duplicateUsers.length,
+    duplicateEmailGroups: allDuplicateGroups.length,
+    duplicateEmailRecords: allDuplicateGroups.reduce((acc, g) => acc + g.mongoIds.length, 0),
     bcryptCost10: validatedUsers.filter((u) => u.bcryptCost === 10).length,
     bcryptCost12: validatedUsers.filter((u) => u.bcryptCost === 12).length,
   };
 
-  // ── Manifest (sin hashes) ─────────────────────────────────────────────────
+  // ── Manifest (sin hashes, con ObjectIds y emails — sensible) ─────────────
   const exportedAt = dryRun ? null : now;
   const manifest: MigrationManifestEntry[] = [
     ...exportableUsers.map((u) => ({
@@ -98,7 +107,7 @@ export async function exportCognitoCsv(
       bcryptCost: u.bcryptCost,
       exportedAt,
     })),
-    ...[...skippedUsers, ...duplicateUsers].map((u) => ({
+    ...[...skippedUsers, ...duplicateReadyUsers].map((u) => ({
       mongoId: u.mongoId,
       cognitoUsername: u.cognitoUsername,
       normalizedEmail: u.normalizedEmail,
@@ -116,7 +125,7 @@ export async function exportCognitoCsv(
       status: u.status,
       reasons: u.reasons,
     })),
-    ...duplicateUsers.map((u) => ({
+    ...duplicateReadyUsers.map((u) => ({
       mongoId: u.mongoId,
       cognitoUsername: u.cognitoUsername,
       status: 'DUPLICATE_EMAIL' as const,
@@ -124,14 +133,24 @@ export async function exportCognitoCsv(
     })),
   ];
 
-  // ── Escribir archivos no sensibles ────────────────────────────────────────
+  // ── Escribir archivos — todos con permisos 0o600 ──────────────────────────
+  // Manifests y reportes contienen ObjectIds y emails (información de identidad).
   const reportPath = join(safeOutputDir, `migration-report-${timestamp}.json`);
   const manifestPath = join(safeOutputDir, `migration-manifest-${timestamp}.json`);
   const exceptionsPath = join(safeOutputDir, `migration-exceptions-${timestamp}.json`);
 
-  await writeFile(reportPath, JSON.stringify(report, null, 2), 'utf-8');
-  await writeFile(manifestPath, JSON.stringify(manifest, null, 2), 'utf-8');
-  await writeFile(exceptionsPath, JSON.stringify(exceptions, null, 2), 'utf-8');
+  await writeFile(reportPath, JSON.stringify(report, null, 2), { encoding: 'utf-8', mode: 0o600 });
+  await chmod(reportPath, 0o600);
+  await writeFile(manifestPath, JSON.stringify(manifest, null, 2), {
+    encoding: 'utf-8',
+    mode: 0o600,
+  });
+  await chmod(manifestPath, 0o600);
+  await writeFile(exceptionsPath, JSON.stringify(exceptions, null, 2), {
+    encoding: 'utf-8',
+    mode: 0o600,
+  });
+  await chmod(exceptionsPath, 0o600);
 
   // ── CSV sensible — solo si no es dry-run ─────────────────────────────────
   let csvPath: string | null = null;
@@ -144,7 +163,6 @@ export async function exportCognitoCsv(
         escapeCsvValue(user.cognitoUsername),
         'FALSE', // mfa_enabled
         escapeCsvValue(user.passwordHash), // hash bcrypt
-        escapeCsvValue(user.email ?? ''),
         escapeCsvValue(user.normalizedEmail),
         'FALSE', // email_verified — no se asume verificación
       ].join(',');
@@ -153,7 +171,7 @@ export async function exportCognitoCsv(
 
     csvPath = join(safeOutputDir, `cognito-import-${timestamp}.csv`);
     await writeFile(csvPath, csvLines.join('\n'), { encoding: 'utf-8', mode: 0o600 });
-    await chmod(csvPath, 0o600); // solo lectura/escritura para el propietario
+    await chmod(csvPath, 0o600);
   }
 
   return {
@@ -164,6 +182,6 @@ export async function exportCognitoCsv(
     report,
     manifest,
     exportedCount: dryRun ? 0 : exportableUsers.length,
-    skippedCount: skippedUsers.length + duplicateUsers.length,
+    skippedCount: skippedUsers.length + duplicateReadyUsers.length,
   };
 }

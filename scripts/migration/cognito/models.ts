@@ -12,7 +12,13 @@ export interface MongoUser {
   readonly _id: string; // ObjectId como string hexadecimal (24 chars)
   readonly email: string | null | undefined;
   readonly password: string | null | undefined;
-  readonly status: string | null | undefined;
+  /**
+   * Estado del usuario en MongoDB.
+   * true  = activo
+   * false = inactivo — no se migra automáticamente
+   * null / undefined = campo ausente — requiere revisión
+   */
+  readonly status: boolean | null | undefined;
   readonly name?: string | null;
   readonly identification?: string | null;
 }

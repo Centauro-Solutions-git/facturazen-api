@@ -15,7 +15,7 @@
  */
 import { createInterface } from 'node:readline';
 
-// Importación dinámica de mongodb para no incluirlo en el bundle de Lambda
+// eslint-disable-next-line @typescript-eslint/consistent-type-imports
 async function loadMongo(): Promise<typeof import('mongodb')> {
   try {
     return await import('mongodb');

@@ -18,11 +18,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "migration:discover": "npx tsx scripts/migration/cognito/discover-users.ts",
-    "migration:validate": "npx tsx -e \"console.log('Usar migration:dry-run para validar con fixtures o conectar MongoDB')\"",
-    "migration:dry-run": "npx tsx scripts/migration/cognito/run-migration.ts --dry-run",
-    "migration:export": "npx tsx scripts/migration/cognito/run-migration.ts --export",
-    "migration:reconcile": "npx tsx scripts/migration/cognito/run-migration.ts --reconcile"
+    "migration:discover": "tsx scripts/migration/cognito/discover-users.ts",
+    "migration:validate": "echo 'Usar migration:dry-run para validar con fixtures o conectar MongoDB'",
+    "migration:dry-run": "tsx scripts/migration/cognito/run-migration.ts --dry-run",
+    "migration:export": "tsx scripts/migration/cognito/run-migration.ts --export",
+    "migration:reconcile": "tsx scripts/migration/cognito/run-migration.ts --reconcile"
   },
   "dependencies": {
     "decimal.js": "10.6.0",
@@ -34,7 +34,9 @@
     "@vitest/coverage-v8": "5.1.1",
     "eslint": "10.15.0",
     "eslint-config-prettier": "10.1.8",
+    "mongodb": "^6.16.0",
     "prettier": "3.10.1",
+    "tsx": "^4.19.4",
     "typescript": "6.0.3",
     "typescript-eslint": "8.73.0",
     "vitest": "5.1.1"
