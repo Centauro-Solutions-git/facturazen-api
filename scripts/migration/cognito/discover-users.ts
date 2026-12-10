@@ -20,9 +20,7 @@ async function loadMongo(): Promise<typeof import('mongodb')> {
   try {
     return await import('mongodb');
   } catch {
-    console.error(
-      '[ERROR] mongodb no está instalado. Ejecuta: npm install --save-dev mongodb',
-    );
+    console.error('[ERROR] mongodb no está instalado. Ejecuta: npm install --save-dev mongodb');
     process.exit(1);
   }
 }

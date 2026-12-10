@@ -26,11 +26,7 @@ export interface MongoUser {
 // ─── Clasificación de validación ────────────────────────────────────────────
 
 export type ValidationStatus =
-  | 'READY'
-  | 'INVALID_EMAIL'
-  | 'UNSUPPORTED_HASH'
-  | 'INCOMPLETE_RECORD'
-  | 'REQUIRES_REVIEW';
+  'READY' | 'INVALID_EMAIL' | 'UNSUPPORTED_HASH' | 'INCOMPLETE_RECORD' | 'REQUIRES_REVIEW';
 
 export interface ValidatedUser {
   readonly mongoId: string;
