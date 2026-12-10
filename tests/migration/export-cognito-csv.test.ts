@@ -7,7 +7,8 @@
 import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   exportCognitoCsv,
@@ -36,8 +37,10 @@ function makeReady(overrides: Partial<ValidatedUser> = {}): ValidatedUser {
 
 // ─── Setup / teardown ─────────────────────────────────────────────────────────
 
+// Raíz del repositorio derivada dinámicamente — funciona en cualquier entorno CI
+const PROJECT_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..', '..');
+
 let testOutputDir: string;
-const PROJECT_ROOT = '/home/eduardo/git/centauro/facturazen-api';
 
 beforeEach(async () => {
   testOutputDir = join(tmpdir(), `fz-migration-test-${Date.now()}`);

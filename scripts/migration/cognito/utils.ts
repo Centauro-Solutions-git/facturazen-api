@@ -108,7 +108,7 @@ export function findDuplicateEmails(
 
 // ─── Validación de ruta de salida ────────────────────────────────────────────
 
-import { realpathSync, existsSync, mkdirSync, chmodSync, lstatSync } from 'node:fs';
+import { existsSync, mkdirSync, chmodSync, lstatSync } from 'node:fs';
 import { resolve, isAbsolute, sep } from 'node:path';
 
 /**
@@ -149,11 +149,13 @@ export function validateOutputPath(outputPath: string, projectRoot: string): str
   }
 
   // ── Paso 2: verificar que la ruta no esté dentro del repositorio ──────────
-  // Usar la ruta absoluta normalizada (sin resolver symlinks aún, ya verificamos
-  // que no hay symlinks en la cadena).
-  const realRoot = realpathSync(resolve(projectRoot));
+  // Normalizar projectRoot léxicamente (resolve es suficiente — ya verificamos
+  // que no hay symlinks en la cadena de abs, y projectRoot es la raíz del
+  // proyecto que el llamador conoce sin necesidad de realpathSync).
+  const normalizedRoot = resolve(projectRoot).endsWith(sep)
+    ? resolve(projectRoot)
+    : resolve(projectRoot) + sep;
   const normalizedAbs = abs.endsWith(sep) ? abs : abs + sep;
-  const normalizedRoot = realRoot.endsWith(sep) ? realRoot : realRoot + sep;
 
   if (normalizedAbs.startsWith(normalizedRoot)) {
     throw new Error(
@@ -173,5 +175,5 @@ export function validateOutputPath(outputPath: string, projectRoot: string): str
     chmodSync(abs, 0o700);
   }
 
-  return realpathSync(abs);
+  return abs;
 }

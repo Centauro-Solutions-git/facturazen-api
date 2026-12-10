@@ -7,8 +7,10 @@
 import { mkdir, rm, symlink } from 'node:fs/promises';
 import { existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
 import {
   analyzeBcryptHash,
   buildCognitoUsername,
@@ -20,8 +22,8 @@ import {
   validateOutputPath,
 } from '../../scripts/migration/cognito/utils.js';
 
-const PROJECT_ROOT = '/home/eduardo/git/centauro/facturazen-api';
-
+// Raíz del repositorio derivada dinámicamente — funciona en cualquier entorno CI
+const PROJECT_ROOT = resolve(fileURLToPath(import.meta.url), '..', '..', '..', '..');
 let testBase: string;
 
 beforeEach(async () => {
