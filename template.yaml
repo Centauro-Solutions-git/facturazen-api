@@ -119,6 +119,10 @@ Resources:
   CalculatorRouteDev:
     Type: AWS::ApiGatewayV2::Route
     Condition: IsDev
+    # cfn-lint W3005: DependsOn explícito requerido — CloudFormation no resuelve
+    # la dependencia implícita del !Ref dentro de !Sub en despliegues con recursos
+    # nuevos (CalculatorIntegration creada en el mismo changeset).
+    DependsOn: CalculatorIntegration
     Properties:
       ApiId: !Ref FacturazenApi
       RouteKey: POST /calculos/documento
@@ -131,6 +135,8 @@ Resources:
   CalculatorRouteProd:
     Type: AWS::ApiGatewayV2::Route
     Condition: IsProd
+    # cfn-lint W3005: DependsOn explícito requerido — ver CalculatorRouteDev.
+    DependsOn: CalculatorIntegration
     Properties:
       ApiId: !Ref FacturazenApi
       RouteKey: POST /calculos/documento

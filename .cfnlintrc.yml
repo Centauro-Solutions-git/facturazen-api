@@ -1,0 +1,10 @@
+# .cfnlintrc.yml — configuración cfn-lint para facturazen-api
+#
+# W3005: DependsOn explícito en CalculatorRouteDev y CalculatorRouteProd.
+# cfn-lint considera redundante el DependsOn porque detecta un !Ref implícito
+# dentro del bloque !Sub. Sin embargo, CloudFormation no resuelve esa dependencia
+# implícita cuando CalculatorIntegration se crea en el mismo changeset que las rutas,
+# produciendo CREATE_FAILED con "Unable to find route target". El DependsOn es
+# necesario y debe mantenerse.
+ignore_checks:
+  - W3005
