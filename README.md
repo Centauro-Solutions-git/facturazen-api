@@ -126,9 +126,9 @@ Ver [`docs/contratos/http-api.md`](docs/contratos/http-api.md) para el contrato 
 ## Uso
 
 ```typescript
-import { DocumentoCalculationService } from './src/application/services/documento-calculation.service.js';
+import { DocumentCalculationService } from './src/application/services/document-calculation.service.js';
 
-const resultado = DocumentoCalculationService.calcularDocumento({
+const resultado = DocumentCalculationService.calcularDocumento({
   tipoDocumento: 'FE',
   lineas: [
     {
@@ -166,7 +166,7 @@ facturazen-api/
 │   │   └── value-objects/     # DecimalMoney, DecimalRate, etc.
 │   ├── application/
 │   │   ├── schemas/     # Esquemas Zod de validación de entrada
-│   │   └── services/    # LineCalculationService, DocumentSummaryService, DocumentoCalculationService
+│   │   └── services/    # LineCalculationService, DocumentSummaryService, DocumentCalculationService
 │   ├── infrastructure/
 │   │   └── http/        # Adaptador HTTP: CalculatorFunction handler, serializador, mapeador de errores
 │   └── index.ts         # Exportaciones públicas del paquete

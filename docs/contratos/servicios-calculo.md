@@ -274,12 +274,12 @@ TotalGravado + TotalExento + TotalNoSujeto = TotalVenta  (5B sin exoneradas)
 
 ---
 
-## 3. DocumentoCalculationService
+## 3. DocumentCalculationService
 
 ### 3.1. Firma
 
 ```typescript
-DocumentoCalculationService.calcularDocumento(rawRequest: unknown): DocumentoCalculadoResult
+DocumentCalculationService.calcularDocumento(rawRequest: unknown): DocumentoCalculadoResult
 ```
 
 Orquesta `LineCalculationService` (Fase 1) → `DocumentSummaryService` (Fase 2) en una sola operación. Garantiza que el consumidor no pueda inyectar resultados de Fase 1 precalculados sin pasar por la validación del dominio.

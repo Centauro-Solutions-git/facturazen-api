@@ -25,7 +25,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DocumentSummaryService } from '../../../src/application/services/document-summary.service.js';
-import { DocumentoCalculationService } from '../../../src/application/services/documento-calculation.service.js';
+import { DocumentCalculationService } from '../../../src/application/services/document-calculation.service.js';
 import { LineCalculationService } from '../../../src/application/services/line-calculation.service.js';
 import {
   DomainError,
@@ -395,10 +395,10 @@ describe('R-03 — Unicidad de numeroLinea en lineasCalculadas', () => {
     ).toThrow(DomainError);
   });
 
-  it('DocumentoCalculationService rechaza entradas con numeroLinea duplicado', () => {
+  it('DocumentCalculationService rechaza entradas con numeroLinea duplicado', () => {
     // El servicio de orquestación propaga el error de Fase 2
     expect(() =>
-      DocumentoCalculationService.calcularDocumento({
+      DocumentCalculationService.calcularDocumento({
         tipoDocumento: 'FE',
         lineas: [
           { ...lineaGravada, numeroLinea: 1 },

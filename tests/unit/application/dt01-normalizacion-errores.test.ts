@@ -12,7 +12,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DocumentSummaryService } from '../../../src/application/services/document-summary.service.js';
-import { DocumentoCalculationService } from '../../../src/application/services/documento-calculation.service.js';
+import { DocumentCalculationService } from '../../../src/application/services/document-calculation.service.js';
 import { LineCalculationService } from '../../../src/application/services/line-calculation.service.js';
 import { DomainError } from '../../../src/domain/errors/domain.error.js';
 import type { LineCalculationResult } from '../../../src/domain/pipeline/line-calculation.types.js';
@@ -191,7 +191,7 @@ describe('Bloque B — Propiedades desconocidas en raíz', () => {
 
   it('propiedad desconocida en raíz de calcularDocumento → ZodError', () => {
     expect(() =>
-      DocumentoCalculationService.calcularDocumento({
+      DocumentCalculationService.calcularDocumento({
         tipoDocumento: 'FE',
         lineas: [lineaBase],
         campoDesconocido: 'valor',
@@ -418,10 +418,10 @@ describe('Bloque C — Validaciones condicionales OtroCargo', () => {
 // ─── Bloque D: Propagación de errores por servicios ─────────────────────────
 
 describe('Bloque D — Propagación de errores', () => {
-  it('DocumentoCalculationService propaga DUPLICATE_LINE_NUMBER de Fase 2', () => {
+  it('DocumentCalculationService propaga DUPLICATE_LINE_NUMBER de Fase 2', () => {
     let error: unknown;
     try {
-      DocumentoCalculationService.calcularDocumento({
+      DocumentCalculationService.calcularDocumento({
         tipoDocumento: 'FE',
         lineas: [
           { ...lineaBase, numeroLinea: 1 },
@@ -438,19 +438,19 @@ describe('Bloque D — Propagación de errores', () => {
     }
   });
 
-  it('DocumentoCalculationService propaga ZodError de Fase 1', () => {
+  it('DocumentCalculationService propaga ZodError de Fase 1', () => {
     expect(() =>
-      DocumentoCalculationService.calcularDocumento({
+      DocumentCalculationService.calcularDocumento({
         tipoDocumento: 'FE',
         lineas: [{ ...lineaBase, campoExtra: true }],
       }),
     ).toThrow(ZodError);
   });
 
-  it('DocumentoCalculationService propaga DUPLICATE_CABYS_ASSOCIATION de Fase 2', () => {
+  it('DocumentCalculationService propaga DUPLICATE_CABYS_ASSOCIATION de Fase 2', () => {
     let error: unknown;
     try {
-      DocumentoCalculationService.calcularDocumento({
+      DocumentCalculationService.calcularDocumento({
         tipoDocumento: 'FE',
         lineas: [
           { ...lineaBase, numeroLinea: 1 },

@@ -1,7 +1,7 @@
 /**
  * Esquemas Zod compartidos para el cálculo documental (Fase 2).
  *
- * Usados por DocumentSummaryService y DocumentoCalculationService.
+ * Usados por DocumentSummaryService y DocumentCalculationService.
  * Extraídos para eliminar duplicación entre ambos servicios de aplicación.
  *
  * Fundamento normativo: Anexo 1 v4.4, págs. 47–49 (OtrosCargos), pág. 26 (CAByS).

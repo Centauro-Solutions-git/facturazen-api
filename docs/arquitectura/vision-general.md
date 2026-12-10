@@ -62,7 +62,7 @@ El adaptador HTTP (`POST /v1/calculos/documento`) y el handler AWS Lambda están
 src/
 ├── application/          ← Validación de entrada (Zod) y fachadas públicas
 │   ├── schemas/          ← Esquemas Zod con condiciones por tipoDocumento
-│   └── services/         ← LineCalculationService, DocumentSummaryService, DocumentoCalculationService
+│   └── services/         ← LineCalculationService, DocumentSummaryService, DocumentCalculationService
 ├── domain/               ← Núcleo puro — sin dependencias de AWS ni HTTP
 │   ├── catalogs/         ← Tablas de decisión normativas (Notas 5, 8, 8.1, 9, 10, 20, 21)
 │   ├── document-summary/ ← Fase 2: calculador de ResumenFactura
@@ -95,7 +95,7 @@ Punto de entrada público de Fase 2. Recibe los resultados de `LineCalculationSe
 
 Ver [`calculo-documental.md`](calculo-documental.md) para el detalle del agregador.
 
-### DocumentoCalculationService
+### DocumentCalculationService
 
 Servicio de orquestación de aplicación para el endpoint documental. Combina `LineCalculationService` y `DocumentSummaryService` en una sola operación. Garantiza que el consumidor no pueda inyectar resultados fiscales arbitrarios sin pasar por la validación del dominio.
 
@@ -103,7 +103,7 @@ Servicio de orquestación de aplicación para el endpoint documental. Combina `L
 
 Capa delgada que expone las capacidades de cálculo mediante un único endpoint:
 
-- `POST /v1/calculos/documento` → `DocumentoCalculationService` (Fase 1 + Fase 2)
+- `POST /v1/calculos/documento` → `DocumentCalculationService` (Fase 1 + Fase 2)
 
 Componentes:
 - `calculator.ts`: handler AWS Lambda (`CalculatorFunction`), enrutamiento, validación de transporte

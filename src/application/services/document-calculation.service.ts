@@ -51,7 +51,7 @@ export interface DocumentoCalculadoResult {
  * @throws DomainError si alguna condición normativa es violada.
  * @throws NormativePendingValidationError si se activa AMB-5C-01 u otro bloqueo.
  */
-export const DocumentoCalculationService = Object.freeze({
+export const DocumentCalculationService = Object.freeze({
   calcularDocumento(rawRequest: unknown): DocumentoCalculadoResult {
     // Validar la estructura del request completo antes de invocar los servicios
     const parsed = DocumentoRequestSchema.parse(rawRequest);

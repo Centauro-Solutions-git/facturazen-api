@@ -50,7 +50,7 @@ Este endpoint fue eliminado. El único endpoint activo es `POST /v1/calculos/doc
 
 ## POST /v1/calculos/documento
 
-Orquesta `LineCalculationService` → `DocumentSummaryService` internamente mediante `DocumentoCalculationService`. El consumidor no puede inyectar resultados de Fase 1 precalculados.
+Orquesta `LineCalculationService` → `DocumentSummaryService` internamente mediante `DocumentCalculationService`. El consumidor no puede inyectar resultados de Fase 1 precalculados.
 
 Ver [`servicios-calculo.md §2`](servicios-calculo.md#2-documentsummaryservice) y [`servicios-calculo.md §3`](servicios-calculo.md#3-documentocalculationservice) para el detalle de campos, validaciones y errores de dominio.
 

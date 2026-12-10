@@ -14,7 +14,7 @@
  * - Recibir el evento API Gateway HTTP API v2.
  * - Validar Content-Type y tamaño del payload.
  * - Parsear el body JSON.
- * - Invocar DocumentoCalculationService (orquesta Fase 1 + Fase 2 internamente).
+ * - Invocar DocumentCalculationService (orquesta Fase 1 + Fase 2 internamente).
  * - Serializar el resultado al contrato HTTP externo.
  * - Traducir errores a respuestas HTTP coherentes.
  *
@@ -34,7 +34,7 @@
  *
  * Fundamento: ADR-001, Decisión 3. ADR-002 (DT-04).
  */
-import { DocumentoCalculationService } from '../../application/services/documento-calculation.service.js';
+import { DocumentCalculationService } from '../../application/services/document-calculation.service.js';
 import { mapearError } from './error-mapper.js';
 import { parseBody, jsonResponse } from './http-utils.js';
 import type { APIGatewayProxyEventV2, APIGatewayProxyResultV2 } from './http-utils.js';
@@ -72,7 +72,7 @@ function handleCalcularDocumento(
 ): APIGatewayProxyResultV2 {
   try {
     const body = parseBody(event);
-    const resultado = DocumentoCalculationService.calcularDocumento(body);
+    const resultado = DocumentCalculationService.calcularDocumento(body);
     return jsonResponse(
       200,
       serializarDocumento(resultado.tipoDocumento, resultado.lineas, resultado.resumen),

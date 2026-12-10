@@ -516,12 +516,12 @@ Se evaluaron tres opciones: handler Lambda puro, Express/Fastify, Hono. Se adopt
 | Método | Ruta | Servicio |
 | :--- | :--- | :--- |
 | `POST` | `/v1/calculos/lineas` | `LineCalculationService` |
-| `POST` | `/v1/calculos/documento` | `DocumentoCalculationService` (Fase 1 + Fase 2) |
+| `POST` | `/v1/calculos/documento` | `DocumentCalculationService` (Fase 1 + Fase 2) |
 | `GET` | `/health` | Salud del proceso |
 
 ### Decisión sobre endpoint documental
 
-`POST /v1/calculos/documento` orquesta internamente `LineCalculationService` → `DocumentSummaryService`. El consumidor no puede inyectar resultados fiscales precalculados. La orquestación vive en `DocumentoCalculationService` (capa de aplicación), no en el handler HTTP.
+`POST /v1/calculos/documento` orquesta internamente `LineCalculationService` → `DocumentSummaryService`. El consumidor no puede inyectar resultados fiscales precalculados. La orquestación vive en `DocumentCalculationService` (capa de aplicación), no en el handler HTTP.
 
 ### Archivos creados
 
@@ -531,7 +531,7 @@ Se evaluaron tres opciones: handler Lambda puro, Express/Fastify, Hono. Se adopt
 | `src/infrastructure/http/response-serializer.ts` | Serialización decimal, omisión Condición 4 |
 | `src/infrastructure/http/error-mapper.ts` | Mapeo de errores a respuestas HTTP |
 | `src/infrastructure/http/lambda.handler.ts` | Handler AWS Lambda (API Gateway v2) |
-| `src/application/services/documento-calculation.service.ts` | Orquestación Fase 1 + Fase 2 |
+| `src/application/services/document-calculation.service.ts` | Orquestación Fase 1 + Fase 2 |
 | `tests/unit/infrastructure/http-adapter.test.ts` | 35 pruebas de integración HTTP |
 | `tests/unit/infrastructure/lambda-test-helper.ts` | Helper de invocación directa |
 | `docs/contratos/http-api.md` | Contrato HTTP externo |
