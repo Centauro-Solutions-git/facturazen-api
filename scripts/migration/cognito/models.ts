@@ -83,3 +83,49 @@ export interface MigrationReport {
   readonly bcryptCost10: number;
   readonly bcryptCost12: number;
 }
+
+// ─── Piloto controlado ───────────────────────────────────────────────────────
+
+/**
+ * Estado de elegibilidad de un registro dentro de un lote piloto.
+ *
+ * ELIGIBLE        — supera todas las validaciones técnicas y no tiene conflictos
+ *                   de email. Requiere autorización operativa adicional para exportar.
+ * INELIGIBLE      — no cumple las validaciones técnicas (no READY, hash incompatible, etc.)
+ * DUPLICATE_EMAIL — el email aparece en más de un registro del universo MongoDB,
+ *                   independientemente de si el otro registro está en el lote.
+ * NOT_FOUND       — el ObjectId no existe en MongoDB.
+ */
+export type PilotEligibility = 'ELIGIBLE' | 'INELIGIBLE' | 'DUPLICATE_EMAIL' | 'NOT_FOUND';
+
+/** Entrada del lote piloto con su evaluación de elegibilidad. */
+export interface PilotBatchEntry {
+  readonly mongoId: string;
+  readonly cognitoUsername: string;
+  readonly normalizedEmail: string;
+  readonly bcryptCost: number | null;
+  readonly eligibility: PilotEligibility;
+  /** Razones de inelegibilidad. Vacío si ELIGIBLE. */
+  readonly reasons: readonly string[];
+}
+
+/** Resultado completo del modo plan. */
+export interface PilotPlanResult {
+  /** Identificador único de esta ejecución del plan. */
+  readonly batchId: string;
+  /**
+   * Huella SHA-256 del contenido no-sensible del plan.
+   * Cubre: batchId, timestamp, mongoIds, emails normalizados, elegibilidad.
+   * No incluye hashes de contraseñas.
+   */
+  readonly planDigest: string;
+  readonly generatedAt: string;
+  readonly totalRequested: number;
+  readonly eligible: number;
+  readonly ineligible: number;
+  readonly duplicateEmail: number;
+  readonly notFound: number;
+  /** Nota fija: la verificación contra Cognito no se ejecuta en 03-A. */
+  readonly cognitoCollisionCheck: 'NOT_EXECUTED';
+  readonly entries: readonly PilotBatchEntry[];
+}

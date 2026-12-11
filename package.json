@@ -22,7 +22,10 @@
     "migration:validate": "echo 'Usar migration:dry-run para validar con fixtures o conectar MongoDB'",
     "migration:dry-run": "tsx scripts/migration/cognito/run-migration.ts --dry-run",
     "migration:export": "tsx scripts/migration/cognito/run-migration.ts --export",
-    "migration:reconcile": "tsx scripts/migration/cognito/run-migration.ts --reconcile"
+    "migration:reconcile": "tsx scripts/migration/cognito/run-migration.ts --reconcile",
+    "pilot:plan": "tsx scripts/migration/cognito/run-pilot.ts --plan",
+    "pilot:export": "tsx scripts/migration/cognito/run-pilot.ts --export",
+    "pilot:reconcile": "tsx scripts/migration/cognito/run-pilot.ts --reconcile"
   },
   "dependencies": {
     "decimal.js": "10.6.0",
