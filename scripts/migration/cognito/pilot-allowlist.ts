@@ -15,6 +15,7 @@
  *   - No imprime ObjectIds en logs de error generales.
  */
 import { readFileSync, statSync, lstatSync } from 'node:fs';
+import { sep } from 'node:path';
 import { isValidObjectId } from './utils.js';
 
 export const MAX_PILOT_BATCH_SIZE = 5;
@@ -48,14 +49,35 @@ export type AllowlistResult =
  * No imprime ObjectIds inválidos en el mensaje de error.
  */
 export function readAllowlist(filePath: string): AllowlistResult {
-  // ── Verificar que no sea symlink ─────────────────────────────────────────
+  // ── Verificar componentes intermedios de la ruta ──────────────────────────
+  // Recorrer cada segmento existente y rechazar si alguno es symlink.
+  // Previene que un directorio padre sea sustituido por un symlink.
+  const parts = filePath.split(sep);
+  for (let i = 1; i <= parts.length; i++) {
+    const partial = parts.slice(0, i).join(sep) || sep;
+    try {
+      if (lstatSync(partial).isSymbolicLink()) {
+        return {
+          ok: false,
+          error: {
+            code: 'SYMLINK_REJECTED',
+            message: `Componente de ruta es un enlace simbólico. Use una ruta de archivo real.`,
+          },
+        };
+      }
+    } catch {
+      break; // a partir de aquí no existe nada
+    }
+  }
+
+  // ── Verificar que el archivo en sí no sea symlink ─────────────────────────
   let lstats: ReturnType<typeof lstatSync>;
   try {
     lstats = lstatSync(filePath);
   } catch {
     return {
       ok: false,
-      error: { code: 'FILE_NOT_FOUND', message: `Archivo allowlist no encontrado: ${filePath}` },
+      error: { code: 'FILE_NOT_FOUND', message: `Archivo allowlist no encontrado.` },
     };
   }
 

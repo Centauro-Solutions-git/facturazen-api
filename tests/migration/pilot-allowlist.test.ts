@@ -87,6 +87,18 @@ describe('symlink rechazado', () => {
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe('SYMLINK_REJECTED');
   });
+
+  it('retorna SYMLINK_REJECTED si un directorio intermedio es un symlink', async () => {
+    const { mkdir } = await import('node:fs/promises');
+    const realDir = join(testDir, 'real-dir');
+    await mkdir(realDir);
+    const linkDir = join(testDir, 'link-dir');
+    await symlink(realDir, linkDir);
+    const filePath = join(linkDir, 'allowlist.json');
+    const result = readAllowlist(filePath);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe('SYMLINK_REJECTED');
+  });
 });
 
 // ─── Permisos demasiado abiertos ──────────────────────────────────────────────

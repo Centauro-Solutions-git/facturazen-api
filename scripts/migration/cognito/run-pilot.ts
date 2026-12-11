@@ -62,6 +62,16 @@ function parseArgs(argv: string[]): ParsedArgs {
     process.exit(1);
   }
 
+  // Rechazar argumentos desconocidos (excepto --plan y --allowlist <valor>)
+  const KNOWN_FLAGS = new Set(['--plan', '--allowlist']);
+  for (const arg of argv) {
+    if (arg.startsWith('--') && !KNOWN_FLAGS.has(arg)) {
+      console.error(`[ERROR] Argumento desconocido: ${arg}`);
+      console.error('  Uso: --plan --allowlist <ruta>');
+      process.exit(1);
+    }
+  }
+
   const allowlistIdx = argv.indexOf('--allowlist');
   if (allowlistIdx === -1 || !argv[allowlistIdx + 1]) {
     console.error('[ERROR] Se requiere --allowlist <ruta>');

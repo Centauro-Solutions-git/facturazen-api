@@ -100,18 +100,27 @@ export function buildPilotPlan(
   const duplicateEmail = entries.filter((e) => e.eligibility === 'DUPLICATE_EMAIL').length;
   const notFound = entries.filter((e) => e.eligibility === 'NOT_FOUND').length;
 
-  // Huella determinista del plan — sin hashes de contraseñas
-  // Cubre los campos que identifican el contenido del plan de forma reproducible.
-  const digestInput = JSON.stringify({
-    batchId,
-    generatedAt,
-    entries: entries.map((e) => ({
+  // Huella determinista del contenido del plan.
+  //
+  // Propiedades del digest:
+  //   - Excluye batchId y generatedAt (variables entre ejecuciones).
+  //   - Excluye hashes de contraseñas (nunca presentes en PilotBatchEntry).
+  //   - Orden estable: entradas ordenadas por mongoId (independiente del orden de la allowlist).
+  //   - Versionado: campo "v" permite detectar cambios de esquema del digest.
+  //
+  // Dos ejecuciones con la misma allowlist y el mismo estado de MongoDB
+  // producen el mismo planDigest, independientemente del batchId o timestamp.
+  const digestEntries = [...entries]
+    .sort((a, b) => a.mongoId.localeCompare(b.mongoId))
+    .map((e) => ({
       mongoId: e.mongoId,
       cognitoUsername: e.cognitoUsername,
       normalizedEmail: e.normalizedEmail,
       eligibility: e.eligibility,
-    })),
-  });
+      bcryptCost: e.bcryptCost,
+    }));
+
+  const digestInput = JSON.stringify({ v: 1, entries: digestEntries });
   const planDigest = createHash('sha256').update(digestInput, 'utf-8').digest('hex');
 
   return {

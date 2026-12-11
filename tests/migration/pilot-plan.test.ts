@@ -225,20 +225,51 @@ describe('huella determinista', () => {
     expect(plan.planDigest).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it('dos planes con mismo batchId y mismo contenido producen el mismo digest', () => {
-    // Nota: batchId es aleatorio, así que verificamos que el digest depende del contenido
-    // construyendo el plan y verificando que el digest es consistente con los datos.
-    const plan = buildPilotPlan([ID_1], [makeReady(ID_1, 'a@example.com')]);
-    // El digest debe incluir el batchId, mongoId y email — verificar que no está vacío
-    expect(plan.planDigest.length).toBe(64);
-    expect(plan.planDigest).not.toBe('0'.repeat(64));
+  it('dos ejecuciones equivalentes generan la misma huella', () => {
+    const universe = [makeReady(ID_1, 'a@example.com'), makeReady(ID_2, 'b@example.com')];
+    const plan1 = buildPilotPlan([ID_1, ID_2], universe);
+    const plan2 = buildPilotPlan([ID_1, ID_2], universe);
+    expect(plan1.planDigest).toBe(plan2.planDigest);
   });
 
-  it('planes con contenido diferente producen digests diferentes', () => {
+  it('dos ejecuciones equivalentes tienen batchId diferentes', () => {
+    const universe = [makeReady(ID_1, 'a@example.com')];
+    const plan1 = buildPilotPlan([ID_1], universe);
+    const plan2 = buildPilotPlan([ID_1], universe);
+    expect(plan1.batchId).not.toBe(plan2.batchId);
+  });
+
+  it('cambiar el orden de la allowlist no altera la huella', () => {
+    const universe = [makeReady(ID_1, 'a@example.com'), makeReady(ID_2, 'b@example.com')];
+    const plan1 = buildPilotPlan([ID_1, ID_2], universe);
+    const plan2 = buildPilotPlan([ID_2, ID_1], universe);
+    expect(plan1.planDigest).toBe(plan2.planDigest);
+  });
+
+  it('cambiar el email altera la huella', () => {
     const plan1 = buildPilotPlan([ID_1], [makeReady(ID_1, 'a@example.com')]);
-    const plan2 = buildPilotPlan([ID_2], [makeReady(ID_2, 'b@example.com')]);
-    // Los batchIds son distintos, por lo que los digests también lo serán
+    const plan2 = buildPilotPlan([ID_1], [makeReady(ID_1, 'b@example.com')]);
     expect(plan1.planDigest).not.toBe(plan2.planDigest);
+  });
+
+  it('cambiar la elegibilidad altera la huella', () => {
+    const plan1 = buildPilotPlan([ID_1], [makeReady(ID_1, 'a@example.com')]);
+    const plan2 = buildPilotPlan([ID_1], [makeRequiresReview(ID_1, 'a@example.com')]);
+    expect(plan1.planDigest).not.toBe(plan2.planDigest);
+  });
+
+  it('la huella no incluye hashes ni contraseñas', () => {
+    const userWithHash: ValidatedUser = {
+      ...makeReady(ID_1, 'a@example.com'),
+      passwordHash: HASH_COST_10,
+    };
+    const userWithoutHash: ValidatedUser = {
+      ...makeReady(ID_1, 'a@example.com'),
+      passwordHash: '',
+    };
+    const plan1 = buildPilotPlan([ID_1], [userWithHash]);
+    const plan2 = buildPilotPlan([ID_1], [userWithoutHash]);
+    expect(plan1.planDigest).toBe(plan2.planDigest);
   });
 });
 
