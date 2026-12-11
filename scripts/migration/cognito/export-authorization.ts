@@ -22,11 +22,12 @@
  *     Verifica que el subconjunto aprobado sea válido (ELIGIBLE, sin
  *     DUPLICATE_EMAIL, usernames únicos). Permite subconjuntos del total.
  *
- *   authorizeAndExport(planPath, approvalPath, validatedUsers, exportOptions)
+ *   authorizeAndExport(planPath, approvalPath, validatedUsers, exportOptions, confirmedMongoIds?)
  *     Función coordinadora única para exportación real. Ejecuta en secuencia:
  *     1. loadAndVerifyPlan  — integridad del plan + consistencia MongoDB.
  *     2. loadAndVerifyApproval — aprobación operativa vinculada al planDigest.
  *     3. verifyBatchExact   — lote aprobado ⊆ ELIGIBLE del plan.
+ *     3b. verifyConfirmedBatch — si se provee confirmedMongoIds, identidad exacta.
  *     4. exportCognitoCsv   — genera artefactos con el plan verificado.
  *
  * No accede a MongoDB ni a Cognito directamente.
@@ -400,15 +401,22 @@ export type AuthorizeAndExportResult =
  *   1. loadAndVerifyPlan     — integridad del plan + consistencia MongoDB.
  *   2. loadAndVerifyApproval — aprobación operativa vinculada al planDigest.
  *   3. verifyBatchExact      — lote aprobado ⊆ ELIGIBLE del plan.
+ *   3b. verifyConfirmedBatch — si se provee confirmedMongoIds, verifica identidad
+ *       exacta con el conjunto leído del archivo (mismo planDigest + mismos IDs).
  *   4. exportCognitoCsv      — genera artefactos con el plan verificado.
  *
  * No acepta ApprovedPlanFile ni approvedMongoIds arbitrarios: ambos provienen
  * exclusivamente de los archivos verificados en los pasos 1 y 2.
  *
- * @param planPath      Ruta al archivo JSON del plan (0o600, fuera del repo).
- * @param approvalPath  Ruta al archivo de aprobación operativa (0o600).
- * @param validatedUsers Usuarios actuales leídos de MongoDB en esta ejecución.
- * @param exportOptions  Opciones de exportación (sin approvedPlan/approvedMongoIds/dryRun).
+ * @param planPath          Ruta al archivo JSON del plan (0o600, fuera del repo).
+ * @param approvalPath      Ruta al archivo de aprobación operativa (0o600).
+ * @param validatedUsers    Usuarios actuales leídos de MongoDB en esta ejecución.
+ * @param exportOptions     Opciones de exportación (sin approvedPlan/approvedMongoIds/dryRun).
+ * @param confirmedMongoIds Conjunto exacto de mongoIds que el operador confirmó
+ *                          durante la prevalidación. Si se provee, se verifica que
+ *                          el archivo de aprobación en disco contenga exactamente
+ *                          los mismos IDs antes de exportar. Rechaza sustituciones
+ *                          aunque planDigest y cantidad sean iguales.
  */
 export async function authorizeAndExport(
   planPath: string,
@@ -418,6 +426,7 @@ export async function authorizeAndExport(
     readonly outputDir: string;
     readonly projectRoot: string;
   },
+  confirmedMongoIds?: ReadonlySet<string>,
 ): Promise<AuthorizeAndExportResult> {
   // Paso 1: cargar y verificar el plan desde disco
   const loadResult = loadAndVerifyPlan(planPath, validatedUsers);
@@ -437,6 +446,28 @@ export async function authorizeAndExport(
   const batchResult = verifyBatchExact(approvedMongoIds, loadResult.plan.entries);
   if (!batchResult.ok) {
     return { ok: false, reason: batchResult.reason };
+  }
+
+  // Paso 3b: verificar identidad exacta con el conjunto confirmado por el operador
+  if (confirmedMongoIds !== undefined) {
+    if (approvedMongoIds.size !== confirmedMongoIds.size) {
+      return {
+        ok: false,
+        reason:
+          'El conjunto de mongoIds en el archivo de aprobación difiere del confirmado: ' +
+          `tamaño confirmado=${confirmedMongoIds.size}, tamaño actual=${approvedMongoIds.size}.`,
+      };
+    }
+    for (const id of confirmedMongoIds) {
+      if (!approvedMongoIds.has(id)) {
+        return {
+          ok: false,
+          reason:
+            'El conjunto de mongoIds en el archivo de aprobación difiere del confirmado: ' +
+            `el ID confirmado "${id}" no está presente en la aprobación actual.`,
+        };
+      }
+    }
   }
 
   // Paso 4: exportar — plan y lote provienen exclusivamente de los archivos verificados

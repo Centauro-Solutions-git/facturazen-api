@@ -361,6 +361,7 @@ async function runExport(mongoUri: string, mongoDb: string, outputDir: string): 
       outputDir: safeOutputDir,
       projectRoot: PROJECT_ROOT,
     },
+    approvedSet,
   );
 
   if (!exportResult.ok) {
