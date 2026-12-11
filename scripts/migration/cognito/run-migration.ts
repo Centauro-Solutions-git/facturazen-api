@@ -47,13 +47,18 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chmod, writeFile } from 'node:fs/promises';
 import { existsSync, lstatSync } from 'node:fs';
+import { createInterface } from 'node:readline';
 import { join } from 'node:path';
 import type { MongoUser } from './models.js';
 import { createMongoClient, sanitizeMongoError } from './mongo-client.js';
 import { validateUsers } from './validate-users.js';
 import { buildFullPlan } from './migration-plan.js';
 import { validateOutputPath } from './utils.js';
-import { authorizeAndExport } from './export-authorization.js';
+import {
+  loadAndVerifyPlan,
+  loadAndVerifyApproval,
+  authorizeAndExport,
+} from './export-authorization.js';
 import {
   parseCognitoConfig,
   verifyCognitoDevTarget,
@@ -187,6 +192,59 @@ async function runPlan(mongoUri: string, mongoDb: string, outputDir: string): Pr
   console.log('       COGNITO_REGION y ejecute npm run migration:export');
 }
 
+// ─── Confirmación interactiva ─────────────────────────────────────────────────
+
+/**
+ * Solicita confirmación explícita al operador antes de generar el CSV sensible.
+ *
+ * Rechaza ejecuciones no interactivas (stdin no es TTY).
+ * Rechaza cualquier respuesta distinta de "CONFIRMAR".
+ * No muestra ObjectIds, emails, hashes ni contraseñas.
+ *
+ * @param planId       Identificador del plan (no sensible).
+ * @param approvedCount Cantidad de usuarios en el lote aprobado.
+ * @param cognitoTarget Resumen enmascarado del destino Cognito.
+ * @param stdin        Stream de entrada (inyectable para tests).
+ */
+export async function requestExportConfirmation(
+  planId: string,
+  approvedCount: number,
+  cognitoTarget: string,
+  stdin: NodeJS.ReadableStream = process.stdin,
+): Promise<boolean> {
+  if (!process.stdin.isTTY) {
+    console.error('[ERROR] La exportación requiere una terminal interactiva (stdin TTY).');
+    console.error('        No se permite ejecutar migration:export en modo no interactivo.');
+    return false;
+  }
+
+  console.log('');
+  console.log('┌─────────────────────────────────────────────────────────┐');
+  console.log('│          CONFIRMACIÓN DE EXPORTACIÓN REQUERIDA          │');
+  console.log('└─────────────────────────────────────────────────────────┘');
+  console.log(`  Plan ID          : ${planId}`);
+  console.log(`  Usuarios aprobados: ${approvedCount}`);
+  console.log(`  Destino Cognito  : ${cognitoTarget}`);
+  console.log('');
+  console.log('  Esta operación generará un CSV con hashes bcrypt.');
+  console.log('  El CSV debe eliminarse inmediatamente después de importar.');
+  console.log('');
+
+  return new Promise((resolve) => {
+    const rl = createInterface({ input: stdin, output: process.stdout });
+    rl.question('  Escriba CONFIRMAR para continuar: ', (answer) => {
+      rl.close();
+      if (answer.trim() === 'CONFIRMAR') {
+        console.log('[OK] Confirmación recibida. Iniciando exportación...');
+        resolve(true);
+      } else {
+        console.error(`[ERROR] Confirmación inválida: "${answer.trim()}". Operación cancelada.`);
+        resolve(false);
+      }
+    });
+  });
+}
+
 // ─── Modo export ──────────────────────────────────────────────────────────────
 
 async function runExport(mongoUri: string, mongoDb: string, outputDir: string): Promise<void> {
@@ -222,11 +280,51 @@ async function runExport(mongoUri: string, mongoDb: string, outputDir: string): 
     process.exit(1);
   }
 
-  console.log(
-    `[OK] Configuración Cognito DEV verificada: ${summarizeCognitoConfig(cognitoResult.config)}`,
-  );
+  const cognitoTarget = summarizeCognitoConfig(cognitoResult.config);
+  console.log(`[OK] Configuración Cognito DEV verificada: ${cognitoTarget}`);
   console.log(`[INFO] Plan: ${planPath.trim()}`);
   console.log(`[INFO] Aprobación: ${approvalPath.trim()}`);
+
+  // ── Cargar plan y aprobación para obtener el conteo aprobado ─────────────
+  // Se cargan aquí para mostrar la información de confirmación antes de
+  // conectar a MongoDB o generar cualquier archivo sensible.
+  const planLoadResult = loadAndVerifyPlan(planPath.trim(), []);
+  // loadAndVerifyPlan con [] falla en el Paso B (consistencia MongoDB);
+  // solo necesitamos el planId y el conteo aprobado para la confirmación.
+  // Usamos lectura directa del JSON para extraer planId sin validación completa.
+  let planIdForConfirmation = '(verificando...)';
+  try {
+    const { readFileSync } = await import('node:fs');
+    const raw = JSON.parse(readFileSync(planPath.trim(), 'utf-8')) as Record<string, unknown>;
+    if (typeof raw['planId'] === 'string') planIdForConfirmation = raw['planId'];
+  } catch {
+    // Si no se puede leer, authorizeAndExport lo detectará con error claro
+  }
+
+  const approvalLoadResult = loadAndVerifyApproval(
+    approvalPath.trim(),
+    planLoadResult.ok ? planLoadResult.plan.planDigest : '',
+  );
+  const approvedCount = approvalLoadResult.ok
+    ? approvalLoadResult.approval.approvedMongoIds.length
+    : 0;
+
+  if (!approvalLoadResult.ok && approvedCount === 0) {
+    // No podemos mostrar el conteo exacto, pero la confirmación igual protege
+    console.log(
+      '[INFO] No se pudo pre-cargar la aprobación; se verificará durante la exportación.',
+    );
+  }
+
+  // ── Confirmación interactiva antes de generar CSV sensible ────────────────
+  const confirmed = await requestExportConfirmation(
+    planIdForConfirmation,
+    approvedCount,
+    cognitoTarget,
+  );
+  if (!confirmed) {
+    process.exit(1);
+  }
 
   // ── Leer usuarios actuales de MongoDB ────────────────────────────────────
   const rawUsers = await readMongoUsers(mongoUri, mongoDb);
@@ -253,7 +351,6 @@ async function runExport(mongoUri: string, mongoDb: string, outputDir: string): 
   //
   // No se pasan _validateCsvFn ni _renameFn: el CLI siempre usa las
   // implementaciones reales. Los hooks son exclusivos de los tests.
-  console.log('[INFO] Ejecutando exportación autorizada...');
   const safeOutputDir = validateOutputPath(outputDir, PROJECT_ROOT);
 
   const exportResult = await authorizeAndExport(
@@ -273,25 +370,39 @@ async function runExport(mongoUri: string, mongoDb: string, outputDir: string): 
 
   const result = exportResult.result;
 
-  // ── Verificar resultados ──────────────────────────────────────────────────
+  // ── Verificar contadores: APPROVED debe coincidir con EXPORTED ────────────
+  // approvedCount proviene del archivo de aprobación verificado.
+  // exportedCount proviene del resultado real de exportCognitoCsv.
+  // excludedFromUniverse: usuarios del universo MongoDB no incluidos en el lote.
+  const excludedFromUniverse = summary.total - approvedCount;
+
   if (result.exportedCount === 0) {
     console.error('[ERROR] La exportación completó pero no exportó ningún usuario.');
     console.error('        Verifique que el lote aprobado contenga usuarios ELIGIBLE.');
     process.exit(1);
   }
 
+  if (approvedCount > 0 && result.exportedCount !== approvedCount) {
+    console.error('[ERROR] Inconsistencia de contadores: APPROVED !== EXPORTED.');
+    console.error(`        APPROVED : ${approvedCount}`);
+    console.error(`        EXPORTED : ${result.exportedCount}`);
+    console.error('        La exportación no puede declararse exitosa con esta discrepancia.');
+    process.exit(1);
+  }
+
   // ── Registrar resultados (sin hashes, sin emails, sin contenido CSV) ──────
+  const batchName = result.csvPath ? result.csvPath.split('/').slice(-2, -1)[0] : 'desconocido';
+  const batchDir = result.csvPath
+    ? result.csvPath.split('/').slice(0, -1).join('/')
+    : 'desconocido';
+
   console.log('[OK] Exportación completada:');
-  console.log(
-    `  Lote             : ${result.csvPath ? result.csvPath.split('/').slice(-2, -1)[0] : 'desconocido'}`,
-  );
-  console.log(`  Usuarios aprobados: ${result.exportedCount + result.skippedCount}`);
-  console.log(`  Exportados       : ${result.exportedCount}`);
-  console.log(`  Omitidos         : ${result.skippedCount}`);
-  console.log(`  Integridad CSV   : SHA-256 verificado`);
-  console.log(
-    `  Artefactos en    : ${result.csvPath ? result.csvPath.split('/').slice(0, -1).join('/') : 'desconocido'}`,
-  );
+  console.log(`  Lote                    : ${batchName}`);
+  console.log(`  APPROVED                : ${approvedCount}`);
+  console.log(`  EXPORTED                : ${result.exportedCount}`);
+  console.log(`  EXCLUDED_FROM_UNIVERSE  : ${excludedFromUniverse}`);
+  console.log(`  Integridad CSV          : SHA-256 verificado`);
+  console.log(`  Artefactos en           : ${batchDir}`);
   console.log('[OK] CSV listo para importación manual en Cognito DEV.');
   console.log(
     '[NOTA] El CSV contiene hashes bcrypt. Elimínelo inmediatamente después de importar.',

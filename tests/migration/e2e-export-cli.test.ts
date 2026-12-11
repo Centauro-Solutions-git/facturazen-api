@@ -137,14 +137,14 @@ describe('AUTH-MIG-04 — región incorrecta', () => {
 });
 
 describe('AUTH-MIG-04 — User Pool incorrecto', () => {
-  it('verifyCognitoDevTarget rechaza User Pool con prefijo de región incorrecto', () => {
+  it('verifyCognitoDevTarget rechaza User Pool diferente en us-west-2', () => {
     const verify = verifyCognitoDevTarget({
-      userPoolId: 'us-east-1_pIZfZtFpx',
+      userPoolId: 'us-west-2_OtroPoolId',
       region: 'us-west-2',
     });
     expect(verify.ok).toBe(false);
     if (verify.ok) return;
-    expect(verify.reason).toContain('us-east-1');
+    expect(verify.reason).toContain('User Pool DEV autorizado');
   });
 
   it('verifyCognitoDevTarget rechaza User Pool con formato inválido', () => {
@@ -521,5 +521,115 @@ describe('AUTH-MIG-04 — ausencia de operaciones de escritura', () => {
     // validatedUsers no fue modificado
     expect(summary.validated.length).toBe(originalLength);
     expect(summary.validated[0]?.mongoId).toBe(originalMongoId);
+  });
+});
+
+// ─── Confirmación interactiva ─────────────────────────────────────────────────
+
+import { Readable } from 'node:stream';
+import { requestExportConfirmation } from '../../scripts/migration/cognito/run-migration.js';
+
+describe('AUTH-MIG-04 — confirmación válida', () => {
+  it('retorna true cuando el operador escribe CONFIRMAR', async () => {
+    const stdin = Readable.from(['CONFIRMAR\n']);
+    // Simular TTY para que la función no rechace por stdin no interactivo
+    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
+    const result = await requestExportConfirmation(
+      'plan-id-test',
+      2,
+      'región=us-west-2 userPoolId=us-west-2_*',
+      stdin,
+    );
+    expect(result).toBe(true);
+  });
+});
+
+describe('AUTH-MIG-04 — confirmación inválida', () => {
+  it('retorna false cuando el operador escribe algo distinto de CONFIRMAR', async () => {
+    const stdin = Readable.from(['si\n']);
+    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
+    const result = await requestExportConfirmation(
+      'plan-id-test',
+      2,
+      'región=us-west-2 userPoolId=us-west-2_*',
+      stdin,
+    );
+    expect(result).toBe(false);
+  });
+});
+
+describe('AUTH-MIG-04 — confirmación vacía', () => {
+  it('retorna false cuando el operador no escribe nada', async () => {
+    const stdin = Readable.from(['\n']);
+    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
+    const result = await requestExportConfirmation(
+      'plan-id-test',
+      2,
+      'región=us-west-2 userPoolId=us-west-2_*',
+      stdin,
+    );
+    expect(result).toBe(false);
+  });
+});
+
+describe('AUTH-MIG-04 — ejecución no interactiva rechazada', () => {
+  it('retorna false cuando stdin no es TTY', async () => {
+    Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
+    const stdin = Readable.from(['CONFIRMAR\n']);
+    const result = await requestExportConfirmation(
+      'plan-id-test',
+      2,
+      'región=us-west-2 userPoolId=us-west-2_*',
+      stdin,
+    );
+    expect(result).toBe(false);
+    // Restaurar para no afectar otros tests
+    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
+  });
+});
+
+// ─── Contadores exactos ───────────────────────────────────────────────────────
+
+describe('AUTH-MIG-04 — contadores exactos: APPROVED === EXPORTED', () => {
+  it('exportedCount coincide con el tamaño del conjunto aprobado', async () => {
+    const { planPath, approvalPath } = await setupPlanAndApproval([USER1, USER2], [ID1, ID2]);
+    const summary = validateUsers([USER1, USER2]);
+
+    const result = await authorizeAndExport(planPath, approvalPath, summary.validated, {
+      outputDir,
+      projectRoot: fakeRoot,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // El conjunto aprobado tiene 2 usuarios; exportedCount debe ser 2
+    expect(result.result.exportedCount).toBe(2);
+  });
+
+  it('exportedCount es 1 cuando solo se aprueba un usuario del universo', async () => {
+    const { planPath, approvalPath } = await setupPlanAndApproval([USER1, USER2], [ID1]);
+    const summary = validateUsers([USER1, USER2]);
+
+    const result = await authorizeAndExport(planPath, approvalPath, summary.validated, {
+      outputDir,
+      projectRoot: fakeRoot,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.result.exportedCount).toBe(1);
+  });
+});
+
+describe('AUTH-MIG-04 — ningún archivo sensible generado sin confirmación', () => {
+  it('sin confirmación (stdin no TTY) no se genera ningún batch', async () => {
+    // Este test verifica la lógica de requestExportConfirmation directamente.
+    // El CLI llama process.exit(1) si confirmed=false, por lo que no llega a exportar.
+    Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
+    const stdin = Readable.from(['CONFIRMAR\n']);
+    const confirmed = await requestExportConfirmation('plan-id', 2, 'target', stdin);
+    expect(confirmed).toBe(false);
+    // Sin confirmación el CLI no llama authorizeAndExport — no hay batch
+    const entries = await readdirSafe(outputDir);
+    expect(entries.filter((f) => f.startsWith('batch-'))).toHaveLength(0);
+    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
   });
 });

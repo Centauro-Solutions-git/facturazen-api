@@ -2,9 +2,9 @@
  * cognito-config.test.ts — Pruebas unitarias de validación de configuración Cognito DEV.
  *
  * Cubre:
- *   - Configuración DEV válida.
- *   - Región incorrecta.
- *   - User Pool ID incorrecto (formato inválido, prefijo de región incorrecto).
+ *   - Configuración DEV válida (User Pool ID exacto).
+ *   - Otro User Pool de la misma región rechazado.
+ *   - Región incorrecta rechazada.
  *   - Variables de entorno faltantes.
  *   - summarizeCognitoConfig no expone el ID completo.
  */
@@ -13,11 +13,13 @@ import {
   parseCognitoConfig,
   verifyCognitoDevTarget,
   summarizeCognitoConfig,
+  COGNITO_DEV_USER_POOL_ID,
+  COGNITO_DEV_REGION,
 } from '../../scripts/migration/cognito/cognito-config.js';
 
 const VALID_ENV = {
-  COGNITO_USER_POOL_ID: 'us-west-2_pIZfZtFpx',
-  COGNITO_REGION: 'us-west-2',
+  COGNITO_USER_POOL_ID: COGNITO_DEV_USER_POOL_ID,
+  COGNITO_REGION: COGNITO_DEV_REGION,
 };
 
 // ─── parseCognitoConfig ───────────────────────────────────────────────────────
@@ -27,32 +29,35 @@ describe('parseCognitoConfig — configuración válida', () => {
     const result = parseCognitoConfig(VALID_ENV);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.config.userPoolId).toBe('us-west-2_pIZfZtFpx');
-    expect(result.config.region).toBe('us-west-2');
+    expect(result.config.userPoolId).toBe(COGNITO_DEV_USER_POOL_ID);
+    expect(result.config.region).toBe(COGNITO_DEV_REGION);
   });
 
   it('elimina espacios en blanco de los valores', () => {
     const result = parseCognitoConfig({
-      COGNITO_USER_POOL_ID: '  us-west-2_pIZfZtFpx  ',
-      COGNITO_REGION: '  us-west-2  ',
+      COGNITO_USER_POOL_ID: `  ${COGNITO_DEV_USER_POOL_ID}  `,
+      COGNITO_REGION: `  ${COGNITO_DEV_REGION}  `,
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.config.userPoolId).toBe('us-west-2_pIZfZtFpx');
-    expect(result.config.region).toBe('us-west-2');
+    expect(result.config.userPoolId).toBe(COGNITO_DEV_USER_POOL_ID);
+    expect(result.config.region).toBe(COGNITO_DEV_REGION);
   });
 });
 
 describe('parseCognitoConfig — COGNITO_USER_POOL_ID faltante', () => {
   it('retorna ok=false cuando COGNITO_USER_POOL_ID no está definido', () => {
-    const result = parseCognitoConfig({ COGNITO_REGION: 'us-west-2' });
+    const result = parseCognitoConfig({ COGNITO_REGION: COGNITO_DEV_REGION });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.reason).toContain('COGNITO_USER_POOL_ID');
   });
 
   it('retorna ok=false cuando COGNITO_USER_POOL_ID está vacío', () => {
-    const result = parseCognitoConfig({ COGNITO_USER_POOL_ID: '   ', COGNITO_REGION: 'us-west-2' });
+    const result = parseCognitoConfig({
+      COGNITO_USER_POOL_ID: '   ',
+      COGNITO_REGION: COGNITO_DEV_REGION,
+    });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.reason).toContain('COGNITO_USER_POOL_ID');
@@ -61,7 +66,7 @@ describe('parseCognitoConfig — COGNITO_USER_POOL_ID faltante', () => {
 
 describe('parseCognitoConfig — COGNITO_REGION faltante', () => {
   it('retorna ok=false cuando COGNITO_REGION no está definido', () => {
-    const result = parseCognitoConfig({ COGNITO_USER_POOL_ID: 'us-west-2_pIZfZtFpx' });
+    const result = parseCognitoConfig({ COGNITO_USER_POOL_ID: COGNITO_DEV_USER_POOL_ID });
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.reason).toContain('COGNITO_REGION');
@@ -69,7 +74,7 @@ describe('parseCognitoConfig — COGNITO_REGION faltante', () => {
 
   it('retorna ok=false cuando COGNITO_REGION está vacío', () => {
     const result = parseCognitoConfig({
-      COGNITO_USER_POOL_ID: 'us-west-2_pIZfZtFpx',
+      COGNITO_USER_POOL_ID: COGNITO_DEV_USER_POOL_ID,
       COGNITO_REGION: '',
     });
     expect(result.ok).toBe(false);
@@ -103,20 +108,9 @@ describe('parseCognitoConfig — región incorrecta', () => {
 
 // ─── verifyCognitoDevTarget ───────────────────────────────────────────────────
 
-describe('verifyCognitoDevTarget — User Pool DEV válido', () => {
-  it('retorna ok=true para el User Pool DEV conocido', () => {
+describe('verifyCognitoDevTarget — User Pool DEV exacto', () => {
+  it('retorna ok=true únicamente para el User Pool DEV autorizado', () => {
     const result = parseCognitoConfig(VALID_ENV);
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
-    const verify = verifyCognitoDevTarget(result.config);
-    expect(verify.ok).toBe(true);
-  });
-
-  it('retorna ok=true para cualquier User Pool con formato válido en us-west-2', () => {
-    const result = parseCognitoConfig({
-      COGNITO_USER_POOL_ID: 'us-west-2_XyZ12345',
-      COGNITO_REGION: 'us-west-2',
-    });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const verify = verifyCognitoDevTarget(result.config);
@@ -124,27 +118,43 @@ describe('verifyCognitoDevTarget — User Pool DEV válido', () => {
   });
 });
 
-describe('verifyCognitoDevTarget — formato inválido', () => {
-  it('retorna ok=false cuando el User Pool ID no tiene el formato <región>_<AlphaNum>', () => {
+describe('verifyCognitoDevTarget — otro User Pool de la misma región rechazado', () => {
+  it('retorna ok=false para un User Pool diferente en us-west-2', () => {
     const verify = verifyCognitoDevTarget({
-      userPoolId: 'invalid-pool-id',
+      userPoolId: 'us-west-2_OtroPoolId',
       region: 'us-west-2',
     });
     expect(verify.ok).toBe(false);
     if (verify.ok) return;
-    expect(verify.reason).toContain('formato esperado');
+    expect(verify.reason).toContain('User Pool DEV autorizado');
   });
 
-  it('retorna ok=false cuando el User Pool ID tiene caracteres especiales', () => {
+  it('retorna ok=false para us-west-2_XyZ12345 (no es el DEV autorizado)', () => {
     const verify = verifyCognitoDevTarget({
-      userPoolId: 'us-west-2_pool@id!',
+      userPoolId: 'us-west-2_XyZ12345',
       region: 'us-west-2',
     });
     expect(verify.ok).toBe(false);
   });
+});
 
-  it('retorna ok=false cuando el User Pool ID está vacío', () => {
-    const verify = verifyCognitoDevTarget({ userPoolId: '', region: 'us-west-2' });
+describe('verifyCognitoDevTarget — región incorrecta', () => {
+  it('retorna ok=false cuando la región no es us-west-2', () => {
+    const verify = verifyCognitoDevTarget({
+      userPoolId: COGNITO_DEV_USER_POOL_ID,
+      region: 'us-east-1',
+    });
+    expect(verify.ok).toBe(false);
+    if (verify.ok) return;
+    expect(verify.reason).toContain('us-east-1');
+    expect(verify.reason).toContain(COGNITO_DEV_REGION);
+  });
+
+  it('retorna ok=false para eu-west-1 aunque el ID sea el correcto', () => {
+    const verify = verifyCognitoDevTarget({
+      userPoolId: COGNITO_DEV_USER_POOL_ID,
+      region: 'eu-west-1',
+    });
     expect(verify.ok).toBe(false);
   });
 });
@@ -153,17 +163,6 @@ describe('verifyCognitoDevTarget — prefijo de región incorrecto', () => {
   it('retorna ok=false cuando el prefijo del User Pool ID no coincide con la región', () => {
     const verify = verifyCognitoDevTarget({
       userPoolId: 'us-east-1_pIZfZtFpx',
-      region: 'us-west-2',
-    });
-    expect(verify.ok).toBe(false);
-    if (verify.ok) return;
-    expect(verify.reason).toContain('us-east-1');
-    expect(verify.reason).toContain('us-west-2');
-  });
-
-  it('retorna ok=false cuando el User Pool ID es de eu-west-1 pero la región es us-west-2', () => {
-    const verify = verifyCognitoDevTarget({
-      userPoolId: 'eu-west-1_AbCdEfGhI',
       region: 'us-west-2',
     });
     expect(verify.ok).toBe(false);

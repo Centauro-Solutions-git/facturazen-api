@@ -11,9 +11,9 @@
  *     falta alguna variable obligatoria o si la región no es us-west-2.
  *
  *   verifyCognitoDevTarget(config)
- *     Verifica que el User Pool ID tenga el prefijo de región correcto y que
- *     no coincida con ningún patrón de User Pool PROD conocido.
- *     No realiza llamadas AWS — solo validación estructural.
+ *     Verifica que el User Pool ID sea exactamente el autorizado para DEV
+ *     (COGNITO_DEV_USER_POOL_ID). Rechaza cualquier otro identificador,
+ *     incluso dentro de us-west-2. No realiza llamadas AWS.
  *
  * Variables de entorno requeridas:
  *   COGNITO_USER_POOL_ID   ID del User Pool DEV (us-west-2_pIZfZtFpx)
@@ -85,67 +85,45 @@ export function parseCognitoConfig(
   };
 }
 
-// ─── Verificación estructural del User Pool DEV ───────────────────────────────
+// ─── Identificador autorizado del User Pool DEV ──────────────────────────────
+
+/**
+ * Único User Pool ID autorizado para operaciones de migración DEV.
+ * Exportado para que las pruebas puedan verificar el valor exacto.
+ */
+export const COGNITO_DEV_USER_POOL_ID = 'us-west-2_pIZfZtFpx';
+export const COGNITO_DEV_REGION = 'us-west-2';
+
+// ─── Verificación exacta del User Pool DEV ────────────────────────────────────
 
 export type VerifyCognitoDevTargetResult =
   { readonly ok: true } | { readonly ok: false; readonly reason: string };
 
 /**
- * Verifica que el User Pool ID tenga la estructura esperada para DEV.
+ * Verifica que el User Pool ID sea exactamente el autorizado para DEV.
  *
- * Comprobaciones estructurales (sin llamadas AWS):
- *   - El ID tiene el formato <region>_<AlphaNum> (ej. us-west-2_pIZfZtFpx).
- *   - El prefijo de región coincide con config.region.
- *   - El ID no coincide con patrones de User Pool PROD conocidos.
- *
- * Limitación conocida: esta función no puede verificar que el User Pool
- * exista realmente en AWS ni que corresponda al ambiente DEV de Factura Zen.
- * La verificación definitiva requiere una llamada AWS de solo lectura
- * (DescribeUserPool) que se realiza en el flujo operativo real.
+ * Acepta únicamente COGNITO_DEV_USER_POOL_ID (us-west-2_pIZfZtFpx).
+ * Rechaza cualquier otro identificador, incluso dentro de us-west-2.
+ * No realiza llamadas AWS.
  *
  * @param config Configuración validada por parseCognitoConfig.
  */
 export function verifyCognitoDevTarget(config: CognitoConfig): VerifyCognitoDevTargetResult {
   const { userPoolId, region } = config;
 
-  // Formato: <region>_<AlphaNum> (sin espacios, sin caracteres especiales)
-  const USER_POOL_ID_REGEX = /^[a-z0-9-]+_[A-Za-z0-9]+$/;
-  if (!USER_POOL_ID_REGEX.test(userPoolId)) {
+  if (region !== COGNITO_DEV_REGION) {
     return {
       ok: false,
-      reason:
-        'COGNITO_USER_POOL_ID no tiene el formato esperado (<región>_<AlphaNum>). ' +
-        'Verifique la configuración.',
+      reason: `La región "${region}" no es la región DEV autorizada (${COGNITO_DEV_REGION}).`,
     };
   }
 
-  // El prefijo de región debe coincidir con COGNITO_REGION
-  const regionPrefix = userPoolId.split('_')[0];
-  if (regionPrefix !== region) {
+  if (userPoolId !== COGNITO_DEV_USER_POOL_ID) {
     return {
       ok: false,
       reason:
-        `El User Pool ID tiene prefijo de región "${regionPrefix}" ` +
-        `pero COGNITO_REGION es "${region}". ` +
-        'Verifique que la configuración apunte al ambiente correcto.',
-    };
-  }
-
-  // Bloqueo explícito de patrones PROD conocidos.
-  // Esta lista se extiende cuando se conozcan los IDs de PROD.
-  // El bloqueo es por prefijo de sufijo para no exponer IDs completos en código.
-  const PROD_POOL_SUFFIXES: readonly string[] = [
-    // Agregar sufijos de User Pools PROD cuando se conozcan.
-    // Ejemplo: 'AbCdEfGhI' para us-west-2_AbCdEfGhI
-  ];
-
-  const suffix = userPoolId.split('_')[1] ?? '';
-  if (PROD_POOL_SUFFIXES.includes(suffix)) {
-    return {
-      ok: false,
-      reason:
-        'El User Pool ID configurado corresponde a un ambiente PROD. ' +
-        'Esta operación solo está autorizada para DEV.',
+        'COGNITO_USER_POOL_ID no corresponde al User Pool DEV autorizado. ' +
+        'Solo se permite el User Pool DEV de Factura Zen para esta operación.',
     };
   }
 
