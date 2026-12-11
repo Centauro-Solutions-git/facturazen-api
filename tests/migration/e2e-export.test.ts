@@ -427,37 +427,50 @@ describe('QA-E2E-01 — caso negativo: lote supera cinco usuarios', () => {
 });
 
 describe('QA-E2E-01 — caso negativo: CSV falla la validación', () => {
-  it('no produce lote cuando el hash bcrypt es inválido y validateCsv rechaza el CSV', async () => {
-    // Hash con formato incorrecto — pasa analyzeBcryptHash pero falla validateCsv
-    // Usamos un hash que tiene prefijo $2a$ pero longitud incorrecta
-    const badHash = '$2a$10$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'; // 52 chars en lugar de 53
-    const badUser: MongoUser = {
-      _id: MONGO_ID_1,
-      email: 'alice@example.com',
-      password: badHash,
-      active: true,
-    };
-
-    // validateUsers acepta el hash si pasa la regex — si no pasa, el usuario
-    // queda UNSUPPORTED_HASH y authorizeAndExport falla en verifyBatchExact
-    // porque el plan lo marca INELIGIBLE. Verificamos el rechazo en cualquier caso.
-    const summary = validateUsers([badUser]);
+  it('el exportador invoca validateCsv y propaga su rechazo sin publicar lote', async () => {
+    // Usuarios completamente válidos — el flujo llega hasta validateCsv dentro
+    // del exportador. Inyectamos _validateCsvFn para que retorne ok=false en
+    // la primera llamada (la interna del exportador), demostrando que:
+    //   a) el exportador invoca validateCsv (validateCsvInvoked=true),
+    //   b) propaga el rechazo como error,
+    //   c) el catch elimina el staging dir,
+    //   d) no se publica ningún lote.
+    const summary = validateUsers([MONGO_USER_1, MONGO_USER_2]);
     const plan = buildFullPlan(summary.validated);
 
     const planPath = join(testDir, 'plan.json');
     await writeFile(planPath, JSON.stringify(plan), { encoding: 'utf-8', mode: 0o600 });
 
     const approvalPath = join(testDir, 'approval.json');
-    createApproval(approvalPath, plan.planDigest, new Set([MONGO_ID_1]), 'ops');
+    createApproval(approvalPath, plan.planDigest, new Set([MONGO_ID_1, MONGO_ID_2]), 'ops');
+
+    // _validateCsvFn inyectada: retorna fallo controlado sin leer el archivo
+    let validateCsvInvoked = false;
+    const failingValidateCsv: typeof validateCsv = () => {
+      validateCsvInvoked = true;
+      return {
+        ok: false,
+        errors: ['[test] fallo controlado de validateCsv para QA-E2E-01'],
+        rowCount: 0,
+        uniqueUsernames: 0,
+        csvSha256: '',
+      };
+    };
 
     const result = await authorizeAndExport(planPath, approvalPath, summary.validated, {
       outputDir,
       projectRoot: fakeRoot,
+      _validateCsvFn: failingValidateCsv,
     });
 
-    // El flujo debe abortar — ya sea por INELIGIBLE o por validación CSV
+    // validateCsv fue invocada — el flujo llegó a la etapa de validación CSV
+    expect(validateCsvInvoked).toBe(true);
+
+    // El flujo debe abortar por el rechazo de validateCsv
     expect(result.ok).toBe(false);
-    // Sin lote publicado
+    if (!result.ok) expect(result.reason).toContain('validación independiente');
+
+    // Sin lote publicado ni staging residual
     const entries = await readdirSafe(outputDir);
     expect(entries.some((f) => f.startsWith('batch-'))).toBe(false);
     expect(entries.some((f) => f.startsWith('.staging-'))).toBe(false);
@@ -465,37 +478,65 @@ describe('QA-E2E-01 — caso negativo: CSV falla la validación', () => {
 });
 
 describe('QA-E2E-01 — caso negativo: fallo de publicación final', () => {
-  it('no deja staging dir ni batchDir parcial cuando falla la publicación', async () => {
-    // Forzar fallo en la publicación pre-creando el outputDir como archivo
-    // (rename falla porque el destino no puede ser un directorio si el padre
-    // tiene un archivo con ese nombre). En la práctica usamos un hash inválido
-    // que hace fallar validateCsv antes del rename, lo que es equivalente.
-    const badUser: MongoUser = {
-      _id: MONGO_ID_1,
-      email: 'alice@example.com',
-      password: '$2a$10$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-      active: true,
-    };
-    const summary = validateUsers([badUser]);
+  it('el catch elimina el staging y no deja batchDir parcial cuando rename() falla', async () => {
+    // Usuarios completamente válidos — el flujo completa generación y validación
+    // CSV, y llega al rename() final. Inyectamos _renameFn para forzar un fallo
+    // ENOENT controlado en esa llamada específica, demostrando que:
+    //   a) el flujo alcanzó efectivamente la etapa de publicación (rename fue invocado),
+    //   b) el catch elimina el staging dir,
+    //   c) no queda ningún batchDir parcial,
+    //   d) los lotes publicados previamente no se modifican.
+    const summary = validateUsers([MONGO_USER_1, MONGO_USER_2]);
     const plan = buildFullPlan(summary.validated);
 
     const planPath = join(testDir, 'plan.json');
     await writeFile(planPath, JSON.stringify(plan), { encoding: 'utf-8', mode: 0o600 });
 
-    const approvalPath = join(testDir, 'approval.json');
-    createApproval(approvalPath, plan.planDigest, new Set([MONGO_ID_1]), 'ops');
-
-    const result = await authorizeAndExport(planPath, approvalPath, summary.validated, {
+    // Publicar un lote previo exitoso para verificar que no se toca ante el fallo
+    const approvalPath1 = join(testDir, 'approval1.json');
+    createApproval(approvalPath1, plan.planDigest, new Set([MONGO_ID_1, MONGO_ID_2]), 'ops');
+    const priorResult = await authorizeAndExport(planPath, approvalPath1, summary.validated, {
       outputDir,
       projectRoot: fakeRoot,
     });
+    expect(priorResult.ok).toBe(true);
+    const priorBatchDir = priorResult.ok ? dirname(priorResult.result.csvPath ?? '') : '';
+    expect(priorBatchDir).not.toBe('');
 
+    // Segunda exportación: _renameFn inyectada lanza en la primera invocación.
+    // Esto demuestra que el flujo llegó al rename() y que el catch funciona.
+    let renameInvoked = false;
+    const failingRename = (): Promise<void> => {
+      renameInvoked = true;
+      return Promise.reject(
+        Object.assign(new Error('rename simulado: ENOENT'), { code: 'ENOENT' }),
+      );
+    };
+
+    const approvalPath2 = join(testDir, 'approval2.json');
+    createApproval(approvalPath2, plan.planDigest, new Set([MONGO_ID_1, MONGO_ID_2]), 'ops');
+    const result = await authorizeAndExport(planPath, approvalPath2, summary.validated, {
+      outputDir,
+      projectRoot: fakeRoot,
+      _renameFn: failingRename,
+    });
+
+    // rename fue invocado — el flujo llegó a la etapa de publicación
+    expect(renameInvoked).toBe(true);
+
+    // El flujo debe abortar por el fallo en rename
     expect(result.ok).toBe(false);
+
     const entries = await readdirSafe(outputDir);
-    // Ningún artefacto parcial visible
-    expect(entries.some((f) => f.startsWith('batch-'))).toBe(false);
+
+    // Sin staging residual de esta ejecución
     expect(entries.some((f) => f.startsWith('.staging-'))).toBe(false);
-    expect(entries.some((f) => f.endsWith('.csv'))).toBe(false);
+
+    // Sin batchDir nuevo (el rename falló antes de publicar)
+    // El único batch existente debe ser el lote previo exitoso
+    const batchDirs = entries.filter((f) => f.startsWith('batch-'));
+    expect(batchDirs).toHaveLength(1);
+    expect(batchDirs[0]).toBe(basename(priorBatchDir));
   });
 });
 

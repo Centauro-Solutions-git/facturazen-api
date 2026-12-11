@@ -85,6 +85,20 @@ export interface ExportOptions {
    * Requerido cuando dryRun=false.
    */
   readonly approvedPlan?: ApprovedPlanFile;
+  /**
+   * Función de validación independiente del CSV.
+   * Solo para tests: permite inyectar un fallo controlado en validateCsv().
+   * En producción se omite y se usa validateCsv() del módulo csv-validator.
+   * @internal
+   */
+  readonly _validateCsvFn?: typeof validateCsv;
+  /**
+   * Función de publicación del directorio de staging al batchDir final.
+   * Solo para tests: permite inyectar un fallo controlado en el rename().
+   * En producción se omite y se usa el rename() nativo de node:fs/promises.
+   * @internal
+   */
+  readonly _renameFn?: (src: string, dst: string) => Promise<void>;
 }
 
 export interface ExportResult {
@@ -332,7 +346,8 @@ export async function exportCognitoCsv(
 
     // Validación independiente del CSV en staging
     const stagingCsv = join(stagingDir, csvName);
-    const csvValidation = validateCsv(stagingCsv, exportableUsers);
+    const validateCsvFn = options._validateCsvFn ?? validateCsv;
+    const csvValidation = validateCsvFn(stagingCsv, exportableUsers);
     if (!csvValidation.ok) {
       throw new Error(
         `exportCognitoCsv: el CSV no superó la validación independiente:\n` +
@@ -383,7 +398,8 @@ export async function exportCognitoCsv(
     // Un único rename() mueve el staging dir al nombre de lote final.
     // Si batchDir ya existe (colisión de UUID — imposible en práctica),
     // rename falla y el staging se limpia en el catch.
-    await rename(stagingDir, batchDir);
+    const renameFn = options._renameFn ?? rename;
+    await renameFn(stagingDir, batchDir);
 
     return {
       csvPath: join(batchDir, csvName),
