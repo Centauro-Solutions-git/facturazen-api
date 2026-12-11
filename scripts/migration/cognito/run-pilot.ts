@@ -64,9 +64,26 @@ function parseArgs(argv: string[]): ParsedArgs {
 
   // Rechazar argumentos desconocidos (excepto --plan y --allowlist <valor>)
   const KNOWN_FLAGS = new Set(['--plan', '--allowlist']);
+  let expectingAllowlistValue = false;
   for (const arg of argv) {
-    if (arg.startsWith('--') && !KNOWN_FLAGS.has(arg)) {
-      console.error(`[ERROR] Argumento desconocido: ${arg}`);
+    if (expectingAllowlistValue) {
+      // Este token es el valor de --allowlist, no un flag
+      expectingAllowlistValue = false;
+      continue;
+    }
+    if (arg === '--allowlist') {
+      expectingAllowlistValue = true;
+      continue;
+    }
+    if (arg.startsWith('--')) {
+      if (!KNOWN_FLAGS.has(arg)) {
+        console.error(`[ERROR] Argumento desconocido: ${arg}`);
+        console.error('  Uso: --plan --allowlist <ruta>');
+        process.exit(1);
+      }
+    } else {
+      // Argumento posicional inesperado
+      console.error(`[ERROR] Argumento posicional inesperado: ${arg}`);
       console.error('  Uso: --plan --allowlist <ruta>');
       process.exit(1);
     }

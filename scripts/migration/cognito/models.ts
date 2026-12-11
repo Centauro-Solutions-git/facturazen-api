@@ -114,9 +114,14 @@ export interface PilotPlanResult {
   /** Identificador único de esta ejecución del plan. */
   readonly batchId: string;
   /**
-   * Huella SHA-256 del contenido no-sensible del plan.
-   * Cubre: batchId, timestamp, mongoIds, emails normalizados, elegibilidad.
-   * No incluye hashes de contraseñas.
+   * Huella SHA-256 determinista del contenido del plan.
+   *
+   * Cubre: mongoIds, emails normalizados, elegibilidad y bcryptCost de cada
+   * entrada, ordenadas por mongoId. Versionada con { v: 1 }.
+   *
+   * Excluye deliberadamente: batchId, generatedAt y passwordHash.
+   * Dos ejecuciones sobre el mismo universo y la misma allowlist producen
+   * la misma huella, independientemente del momento de ejecución.
    */
   readonly planDigest: string;
   readonly generatedAt: string;

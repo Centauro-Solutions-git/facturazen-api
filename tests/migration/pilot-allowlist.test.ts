@@ -101,6 +101,21 @@ describe('symlink rechazado', () => {
   });
 });
 
+// ─── Archivo no regular ───────────────────────────────────────────────────────
+
+describe('archivo no regular', () => {
+  it('retorna NOT_REGULAR_FILE si la ruta apunta a un FIFO (named pipe)', async () => {
+    const { execSync } = await import('node:child_process');
+    const fifoPath = join(testDir, 'test.fifo');
+    execSync(`mkfifo ${fifoPath}`);
+    // Ajustar permisos a 0o600 para que no falle antes por PERMISSIONS_TOO_OPEN
+    chmodSync(fifoPath, 0o600);
+    const result = readAllowlist(fifoPath);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe('NOT_REGULAR_FILE');
+  });
+});
+
 // ─── Permisos demasiado abiertos ──────────────────────────────────────────────
 
 describe('permisos demasiado abiertos', () => {

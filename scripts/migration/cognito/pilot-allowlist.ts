@@ -28,6 +28,7 @@ export interface AllowlistValidationError {
   readonly code:
     | 'FILE_NOT_FOUND'
     | 'SYMLINK_REJECTED'
+    | 'NOT_REGULAR_FILE'
     | 'PERMISSIONS_TOO_OPEN'
     | 'INVALID_JSON'
     | 'INVALID_SCHEMA'
@@ -87,6 +88,19 @@ export function readAllowlist(filePath: string): AllowlistResult {
       error: {
         code: 'SYMLINK_REJECTED',
         message: `El archivo allowlist es un enlace simbólico. Use una ruta de archivo real.`,
+      },
+    };
+  }
+
+  // ── Exigir archivo regular ────────────────────────────────────────────────
+  // Rechaza FIFOs, sockets, dispositivos de bloque/carácter y cualquier
+  // entrada especial que no sea un archivo regular.
+  if (!lstats.isFile()) {
+    return {
+      ok: false,
+      error: {
+        code: 'NOT_REGULAR_FILE',
+        message: `El archivo allowlist no es un archivo regular (FIFO, socket u otro tipo especial).`,
       },
     };
   }
