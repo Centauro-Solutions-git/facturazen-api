@@ -3,7 +3,7 @@
 - **Fase actual:** Fase 2 — en desarrollo
 - **Último incremento completado:** QA-5C-03 (consistencia fiscal de ResumenFactura)
 - **Siguiente incremento:** Incremento 5D/TotalIVADevuelto (bloqueado por AMB-5D-01)
-- **Última actualización:** 2026-12-09
+- **Última actualización:** 2026-12-11
 
 ---
 
@@ -44,6 +44,8 @@ Cambios vs anterior: ninguno (verificado en análisis de Incremento 5C)
 | DT-04 | Infra | ✅ Completado | Migración a API Gateway HTTP API + `CalculatorFunction` (`facturazen-api-calculator-{env}`) |
 | QA-APIGW-01 | Infra | ✅ Completado | Corrección de dos defectos críticos: (A) autenticación PROD real vía condición IsProd derivada de Environment; (B) rutas SAM sin /v1 (stage ya lo aporta), output ApiUrl corregido, smoke tests corregidos, 6 pruebas de regresión de rutas agregadas |
 | QA-CLEAN-01 | Infra+Código | ✅ Completado | Auditoría integral: (A) eliminación de handlers HTTP legados (`lambda.handler.ts`), tipos sin consumidores, workflow temporal OIDC; (B) migración de tests a `calculator.test.ts`; (C) corrección `parseFloat` → regex en schema monetario; (D) eliminación `EnableIamAuth`, autenticación derivada de `Environment` vía `IsProd`/`IsDev`; (E) rutas nativas condicionales únicas (sin evento HttpApi SAM); (F) eliminación `test.mjs`; (G) 8 pruebas estructurales de seguridad agregadas |
+| AUTH-MIG-02 | Migración | ✅ Completado | Validador MongoDB → Cognito: `validateUsers`, clasificación READY/INVALID_EMAIL/UNSUPPORTED_HASH/INCOMPLETE_RECORD/REQUIRES_REVIEW, detección de emails duplicados, dry-run |
+| AUTH-MIG-03 | Migración | ✅ QA-E2E-01 aprobado | Flujo completo Plan → Aprobación → Exportación → Validación → Publicación atómica. `loadAndVerifyPlan`, `createApproval`, `loadAndVerifyApproval`, `verifyBatchExact`, `authorizeAndExport`, `exportCognitoCsv` (staging → rename), `validateCsv`. 44 suites / 1371 tests. Exportación real bloqueada (03-B pendiente). Reconciliación Cognito no implementada (03-C pendiente). |
 
 > La numeración de incrementos es histórica y no se renumera. El salto de 3.2D a 4 refleja el cierre de Fase 1 antes del adaptador HTTP. El salto de 4 a 5A refleja el cambio de fase funcional.
 
@@ -137,8 +139,8 @@ Ver detalles en [`docs/normativa/ambiguedades.md`](normativa/ambiguedades.md).
 
 | Métrica | Valor |
 | :--- | :--- |
-| Suites | 35 |
-| Pruebas | 1107 / 1107 (100% pass) |
+| Suites | 44 |
+| Pruebas | 1371 / 1371 (100% pass) |
 | Statements | ~97% |
 | Branches | ~93% |
 | Functions | ~99% |

@@ -22,6 +22,7 @@ Para el historial detallado de incrementos completados, consultar [Fase 1](histo
 | Incremento 5B | Fase 2 | ✅ Completado | Clasificación CAByS, totales por categoría |
 | **Incremento 5C** | Fase 2 | ✅ **Completado (parcial)** | Categorías exoneradas — bloqueo selectivo AMB-5C-01; implementado para categorías con solo líneas exoneradas; bloqueado cuando categoría mixta, denominador cero, IVA exonerado + específico, o inconsistencia de TotalVentaNeta |
 | **Incremento 5D** | Fase 2 | ✅ **Completado (parcial)** | OtrosCargos y TotalOtrosCargos — TotalIVADevuelto bloqueado (AMB-5D-01) |
+| **AUTH-MIG-03** | Migración | ✅ **QA-E2E-01 aprobado** | Flujo completo Plan → Aprobación → Exportación → Validación → Publicación atómica. Exportación real bloqueada (03-B). Reconciliación Cognito no implementada (03-C). |
 
 > La numeración es histórica y no se renumera. El salto de 3.2D a 4 refleja el cierre de Fase 1 antes del adaptador HTTP. El salto de 4 a 5A refleja el cambio de fase funcional. No existe un "Incremento 5" monolítico; la unidad implementable más pequeña es el Incremento 5A.
 
@@ -130,3 +131,35 @@ Para habilitar el cálculo en categorías mixtas (exoneradas + gravadas sin exon
 - Fase 1 = cálculo por línea (Incrementos 1–4).
 - Fase 2 = cálculo documental (Incrementos 5A–5D).
 - El Incremento 4 pertenece a Fase 1 aunque se implemente después de los Incrementos 5A y 5B.
+
+---
+
+## AUTH-MIG-03 — Piloto de exportación MongoDB → Cognito DEV
+
+**Estado: QA-E2E-01 aprobado. Exportación real bloqueada (03-B). Reconciliación no implementada (03-C).**
+
+### Capacidades implementadas y verificadas
+
+- `validateUsers` (AUTH-MIG-02): clasificación READY / INVALID_EMAIL / UNSUPPORTED_HASH / INCOMPLETE_RECORD / REQUIRES_REVIEW.
+- `buildFullPlan`: clasificación ELIGIBLE / INELIGIBLE / DUPLICATE_EMAIL; `planDigest` SHA-256 determinista.
+- `loadAndVerifyPlan`: integridad interna del archivo (Paso A) + consistencia con MongoDB actual (Paso B).
+- `createApproval`: archivo de aprobación operativa (`0o600`, exclusivo), vinculado al `planDigest`.
+- `loadAndVerifyApproval`: verifica que la aprobación corresponde al plan verificado.
+- `verifyBatchExact`: lote aprobado ⊆ ELIGIBLE, sin DUPLICATE_EMAIL, usernames únicos.
+- `authorizeAndExport`: coordinadora única; ejecuta los 4 pasos en secuencia sin permitir bypass.
+- `exportCognitoCsv`: staging privado → artefactos → `validateCsv` → SHA-256 → `rename` atómico.
+- `validateCsv`: verificación independiente RFC 4180, hash byte a byte, 22 columnas.
+- Guard de piloto: máximo 5 usuarios en `approvedMongoIds`.
+- Publicación atómica: `batch-<timestamp>-<uuid>/`, `0o700`; sin lotes parciales.
+
+### Pendiente 03-B — Desbloquear exportación real
+
+1. Desbloquear `--export` en `run-migration.ts` (cambio de código explícito).
+2. Invocar `authorizeAndExport` con `planPath` y `approvalPath` desde CLI.
+3. Autorización operativa explícita del equipo.
+
+### Pendiente 03-C — Reconciliación Cognito
+
+1. Integrar `@aws-sdk/client-cognito-identity-provider`.
+2. Implementar adaptador real en `reconcile-users.ts`.
+3. Verificar username, `sub`, estado de cuenta y conflictos de identidad.
