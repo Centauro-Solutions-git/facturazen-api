@@ -18,7 +18,7 @@ export interface MongoUser {
    * false = inactivo — no se migra automáticamente
    * null / undefined = campo ausente — requiere revisión
    */
-  readonly status: boolean | null | undefined;
+  readonly active: boolean | null | undefined;
   readonly name?: string | null;
   readonly identification?: string | null;
 }

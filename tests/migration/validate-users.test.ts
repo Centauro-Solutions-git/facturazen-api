@@ -29,7 +29,7 @@ function makeUser(overrides: Partial<MongoUser> & { _id: string }): MongoUser {
   return {
     email: 'user@example.com',
     password: HASH_COST_10,
-    status: true, // activo
+    active: true,
     ...overrides,
   };
 }
@@ -84,7 +84,7 @@ describe('ObjectId inválido', () => {
 // ─── Email inválido ───────────────────────────────────────────────────────────
 
 describe('email inválido', () => {
-  it('clasifica como INVALID_EMAIL si email es null', () => {
+  it('clasifica como INCOMPLETE_RECORD si email es null', () => {
     const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, email: null })]);
     expect(validated[0]?.status).toBe('INCOMPLETE_RECORD');
   });
@@ -115,7 +115,6 @@ describe('correos duplicados', () => {
       makeUser({ _id: VALID_ID_1, email: 'dup@example.com' }),
       makeUser({ _id: VALID_ID_2, email: 'dup@example.com' }),
     ]);
-    // La validación individual no rechaza duplicados — los detecta el exportador
     expect(validated[0]?.status).toBe('READY');
     expect(validated[1]?.status).toBe('READY');
   });
@@ -168,7 +167,7 @@ describe('hash desconocido', () => {
     ]);
     const reasons = validated[0]?.reasons.join(' ') ?? '';
     expect(reasons).not.toContain(HASH_UNKNOWN_121);
-    expect(reasons).not.toContain('x'.repeat(20)); // fragmento del hash
+    expect(reasons).not.toContain('x'.repeat(20));
   });
 });
 
@@ -180,8 +179,8 @@ describe('valores nulos', () => {
     expect(validated[0]?.status).toBe('INCOMPLETE_RECORD');
   });
 
-  it('clasifica como REQUIRES_REVIEW si status es null', () => {
-    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, status: null })]);
+  it('clasifica como REQUIRES_REVIEW si active es null', () => {
+    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, active: null })]);
     expect(validated[0]?.status).toBe('REQUIRES_REVIEW');
   });
 
@@ -236,7 +235,7 @@ describe('contadores del resumen', () => {
       makeUser({ _id: VALID_ID_2, email: 'bad' }), // INVALID_EMAIL
       makeUser({ _id: VALID_ID_3, password: HASH_UNKNOWN_121 }), // UNSUPPORTED_HASH
       makeUser({ _id: VALID_ID_4, email: null }), // INCOMPLETE_RECORD
-      makeUser({ _id: VALID_ID_5, status: null }), // REQUIRES_REVIEW
+      makeUser({ _id: VALID_ID_5, active: null }), // REQUIRES_REVIEW
     ];
     const summary = validateUsers(users);
     expect(summary.ready).toBe(1);
@@ -248,36 +247,46 @@ describe('contadores del resumen', () => {
   });
 });
 
-// ─── Status booleano ──────────────────────────────────────────────────────────
+// ─── Campo active booleano ────────────────────────────────────────────────────
 
-describe('status booleano', () => {
-  it('status=true clasifica como READY', () => {
-    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, status: true })]);
+describe('campo active booleano', () => {
+  it('active=true clasifica como READY', () => {
+    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, active: true })]);
     expect(validated[0]?.status).toBe('READY');
   });
 
-  it('status=false clasifica como REQUIRES_REVIEW', () => {
-    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, status: false })]);
+  it('active=false clasifica como REQUIRES_REVIEW', () => {
+    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, active: false })]);
     expect(validated[0]?.status).toBe('REQUIRES_REVIEW');
   });
 
-  it('status=false incluye razón de inactividad', () => {
-    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, status: false })]);
+  it('active=false incluye razón de inactividad', () => {
+    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, active: false })]);
     expect(validated[0]?.reasons.join(' ')).toContain('inactivo');
   });
 
-  it('status=null clasifica como REQUIRES_REVIEW', () => {
-    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, status: null })]);
+  it('active=null clasifica como REQUIRES_REVIEW', () => {
+    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, active: null })]);
     expect(validated[0]?.status).toBe('REQUIRES_REVIEW');
   });
 
-  it('status=undefined clasifica como REQUIRES_REVIEW', () => {
-    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, status: undefined })]);
+  it('active=null incluye razón de campo ausente', () => {
+    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, active: null })]);
+    expect(validated[0]?.reasons.join(' ')).toContain('active');
+  });
+
+  it('active=undefined clasifica como REQUIRES_REVIEW', () => {
+    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, active: undefined })]);
     expect(validated[0]?.status).toBe('REQUIRES_REVIEW');
+  });
+
+  it('active=undefined incluye razón de campo ausente', () => {
+    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, active: undefined })]);
+    expect(validated[0]?.reasons.join(' ')).toContain('active');
   });
 
   it('usuario inactivo no tiene passwordHash expuesto', () => {
-    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, status: false })]);
+    const { validated } = validateUsers([makeUser({ _id: VALID_ID_1, active: false })]);
     expect(validated[0]?.passwordHash).toBe('');
   });
 });
@@ -285,10 +294,10 @@ describe('status booleano', () => {
 // ─── Duplicados sobre conjunto completo ───────────────────────────────────────
 
 describe('duplicados detectados sobre conjunto completo', () => {
-  it('detecta duplicados entre usuarios READY e INVALID_EMAIL', () => {
+  it('detecta duplicados entre usuarios READY y REQUIRES_REVIEW', () => {
     const users: MongoUser[] = [
       makeUser({ _id: VALID_ID_1, email: 'dup@example.com' }), // READY
-      makeUser({ _id: VALID_ID_2, email: 'dup@example.com', status: false }), // REQUIRES_REVIEW
+      makeUser({ _id: VALID_ID_2, email: 'dup@example.com', active: false }), // REQUIRES_REVIEW
     ];
     const { duplicateEmailGroups, duplicateEmailRecords } = validateUsers(users);
     expect(duplicateEmailGroups).toBe(1);

@@ -111,13 +111,13 @@ function validateSingleUser(user: MongoUser): ValidatedUser {
     );
   }
 
-  // ── Validar status (booleano) ─────────────────────────────────────────────
+  // ── Validar active (booleano) ──────────────────────────────────────────────
   //
-  // status === true  → activo, continúa
-  // status === false → inactivo, no se migra automáticamente
-  // status === null / undefined → campo ausente, requiere revisión
-  if (user.status === null || user.status === undefined) {
-    reasons.push('campo status ausente');
+  // active === true  → activo, continúa
+  // active === false → inactivo, no se migra automáticamente
+  // active === null / undefined → campo ausente, requiere revisión
+  if (user.active === null || user.active === undefined) {
+    reasons.push('campo active ausente');
     return buildResult(
       user,
       'REQUIRES_REVIEW',
@@ -128,8 +128,8 @@ function validateSingleUser(user: MongoUser): ValidatedUser {
     );
   }
 
-  if (!user.status) {
-    reasons.push('usuario inactivo (status=false): requiere revisión antes de migrar');
+  if (!user.active) {
+    reasons.push('usuario inactivo (active=false): requiere revisión antes de migrar');
     return buildResult(
       user,
       'REQUIRES_REVIEW',

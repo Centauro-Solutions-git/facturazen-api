@@ -103,7 +103,7 @@ El directorio de salida se crea con permisos `0o700`. No se genera CSV con hashe
 
 ## Seguridad
 
-- **MongoDB:** solo lectura. TLS requerido — la URI debe usar `mongodb+srv://` o incluir `tls=true`. Conexiones sin cifrado son rechazadas.
+- **MongoDB:** solo lectura. TLS requerido — la URI debe usar `mongodb+srv://` o incluir `tls=true` o `ssl=true`. Conexiones sin cifrado son rechazadas.
 - **Credenciales:** usuario MongoDB dedicado con privilegio `read` exclusivamente en la base DEV.
 - **Errores sanitizados:** los mensajes de error del driver MongoDB se sanitizan antes de imprimirse. No se registran URIs, credenciales, hashes ni emails en logs de diagnóstico.
 - **CSV de importación:** permisos `0o600`, generado **fuera del repositorio**. No se genera en dry-run.
@@ -130,7 +130,7 @@ El CSV de importación contiene hashes bcrypt y debe tratarse como material alta
 | `INVALID_EMAIL` | Email ausente o con formato inválido |
 | `UNSUPPORTED_HASH` | Hash no compatible con Cognito (incluye el registro de 121 chars) |
 | `INCOMPLETE_RECORD` | ObjectId, email o hash ausente |
-| `REQUIRES_REVIEW` | `status=false` (inactivo) o campo `status` ausente |
+| `REQUIRES_REVIEW` | `active=false` (inactivo) o campo `active` ausente |
 
 Los registros con email duplicado se detectan en la fase de exportación y se excluyen del CSV.
 

@@ -99,7 +99,7 @@ async function readMongoUsers(mongoUri: string, mongoDb: string): Promise<MongoU
             _id: 1,
             email: 1,
             password: 1,
-            status: 1,
+            active: 1,
           },
         },
       )
@@ -110,8 +110,8 @@ async function readMongoUsers(mongoUri: string, mongoDb: string): Promise<MongoU
       _id: doc._id.toString(),
       email: typeof doc.email === 'string' ? doc.email : null,
       password: typeof doc.password === 'string' ? doc.password : null,
-      // MongoDB almacena status como booleano
-      status: typeof doc.status === 'boolean' ? doc.status : doc.status === null ? null : undefined,
+      // MongoDB almacena active como booleano
+      active: typeof doc.active === 'boolean' ? doc.active : doc.active === null ? null : undefined,
     }));
   } catch (err) {
     // Sanitizar errores del driver: pueden contener la URI con credenciales.
