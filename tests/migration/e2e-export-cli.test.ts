@@ -529,10 +529,20 @@ describe('AUTH-MIG-04 — ausencia de operaciones de escritura', () => {
 import { Readable } from 'node:stream';
 import { requestExportConfirmation } from '../../scripts/migration/cognito/run-migration.js';
 
+// isTTY original — restaurado en afterEach para aislar cada prueba
+let originalIsTTY: boolean | undefined;
+
+beforeEach(() => {
+  originalIsTTY = process.stdin.isTTY;
+});
+
+afterEach(() => {
+  Object.defineProperty(process.stdin, 'isTTY', { value: originalIsTTY, configurable: true });
+});
+
 describe('AUTH-MIG-04 — confirmación válida', () => {
   it('retorna true cuando el operador escribe CONFIRMAR', async () => {
     const stdin = Readable.from(['CONFIRMAR\n']);
-    // Simular TTY para que la función no rechace por stdin no interactivo
     Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
     const result = await requestExportConfirmation(
       'plan-id-test',
@@ -583,8 +593,6 @@ describe('AUTH-MIG-04 — ejecución no interactiva rechazada', () => {
       stdin,
     );
     expect(result).toBe(false);
-    // Restaurar para no afectar otros tests
-    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
   });
 });
 
@@ -601,7 +609,6 @@ describe('AUTH-MIG-04 — contadores exactos: APPROVED === EXPORTED', () => {
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    // El conjunto aprobado tiene 2 usuarios; exportedCount debe ser 2
     expect(result.result.exportedCount).toBe(2);
   });
 
@@ -621,15 +628,11 @@ describe('AUTH-MIG-04 — contadores exactos: APPROVED === EXPORTED', () => {
 
 describe('AUTH-MIG-04 — ningún archivo sensible generado sin confirmación', () => {
   it('sin confirmación (stdin no TTY) no se genera ningún batch', async () => {
-    // Este test verifica la lógica de requestExportConfirmation directamente.
-    // El CLI llama process.exit(1) si confirmed=false, por lo que no llega a exportar.
     Object.defineProperty(process.stdin, 'isTTY', { value: false, configurable: true });
     const stdin = Readable.from(['CONFIRMAR\n']);
     const confirmed = await requestExportConfirmation('plan-id', 2, 'target', stdin);
     expect(confirmed).toBe(false);
-    // Sin confirmación el CLI no llama authorizeAndExport — no hay batch
     const entries = await readdirSafe(outputDir);
     expect(entries.filter((f) => f.startsWith('batch-'))).toHaveLength(0);
-    Object.defineProperty(process.stdin, 'isTTY', { value: true, configurable: true });
   });
 });

@@ -239,7 +239,7 @@ export async function requestExportConfirmation(
         console.log('[OK] Confirmación recibida. Iniciando exportación...');
         resolve(true);
       } else {
-        console.error(`[ERROR] Confirmación inválida: "${answer.trim()}". Operación cancelada.`);
+        console.error('[ERROR] Confirmación inválida. Operación cancelada.');
         resolve(false);
       }
     });
@@ -433,8 +433,13 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err: unknown) => {
-  const message = err instanceof Error ? err.message : 'error desconocido';
-  console.error(`[ERROR] ${message}`);
-  process.exit(1);
-});
+// Guarda ESM: solo ejecutar main() cuando este archivo es el punto de entrada
+// directo (node run-migration.js ...). Al importar el módulo para tests u otros
+// usos, main() no se ejecuta y process.exit() no se dispara.
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  main().catch((err: unknown) => {
+    const message = err instanceof Error ? err.message : 'error desconocido';
+    console.error(`[ERROR] ${message}`);
+    process.exit(1);
+  });
+}
