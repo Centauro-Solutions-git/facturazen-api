@@ -38,6 +38,60 @@ import { computePlanDigest, verifyPlanConsistency } from './migration-plan.js';
 import type { ExportOptions, ExportResult } from './export-cognito-csv.js';
 import { exportCognitoCsv } from './export-cognito-csv.js';
 
+// ─── Carga estructural del plan (solo Paso A — sin consistencia MongoDB) ─────
+
+/**
+ * Carga el plan desde disco y verifica únicamente su integridad interna
+ * (Paso A: digest recalculado == planDigest declarado).
+ *
+ * No verifica consistencia con MongoDB (Paso B). Se usa en el CLI para
+ * obtener planId y planDigest antes de conectar a MongoDB, de modo que
+ * la confirmación interactiva muestre datos reales verificados.
+ *
+ * @param planPath Ruta al archivo JSON del plan.
+ */
+export function loadPlanStructure(planPath: string): LoadPlanResult {
+  let raw: string;
+  try {
+    raw = readFileSync(planPath, 'utf-8');
+  } catch {
+    return { ok: false, reason: `No se pudo leer el archivo del plan: ${planPath}` };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    return { ok: false, reason: 'El archivo del plan no es JSON válido.' };
+  }
+
+  if (
+    typeof parsed !== 'object' ||
+    parsed === null ||
+    typeof (parsed as Record<string, unknown>)['planId'] !== 'string' ||
+    typeof (parsed as Record<string, unknown>)['planDigest'] !== 'string' ||
+    !Array.isArray((parsed as Record<string, unknown>)['entries'])
+  ) {
+    return {
+      ok: false,
+      reason: 'El archivo del plan no tiene la estructura esperada (planId, planDigest, entries).',
+    };
+  }
+
+  const plan = parsed as ApprovedPlanFile;
+  const recomputedDigest = computePlanDigest(plan.entries);
+  if (recomputedDigest !== plan.planDigest) {
+    return {
+      ok: false,
+      reason:
+        'El planDigest del archivo no coincide con el digest recalculado desde sus entries. ' +
+        'El archivo del plan puede haber sido modificado.',
+    };
+  }
+
+  return { ok: true, plan };
+}
+
 // ─── Resultado de loadAndVerifyPlan ──────────────────────────────────────────
 
 export type LoadPlanResult =

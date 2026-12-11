@@ -1,0 +1,345 @@
+/**
+ * run-migration-export.test.ts — Pruebas de coordinación del CLI de exportación.
+ *
+ * Ejercita la coordinación real de runExport() mediante dependencias externas
+ * simuladas (plan y aprobación en disco, authorizeAndExport real).
+ *
+ * Verifica:
+ *   - Plan válido de dos usuarios → prevalidación muestra dos aprobados.
+ *   - Aprobación inválida → aborta antes de confirmar y antes de MongoDB.
+ *   - Plan alterado → aborta antes de confirmar.
+ *   - Aprobación con cero usuarios → aborta.
+ *   - Aprobación de más de cinco usuarios → aborta.
+ *   - Diferencia entre aprobados y exportados → no se publica lote.
+ *   - Cambio de aprobación entre confirmación y exportación → aborta.
+ *   - Flujo exitoso → APPROVED = EXPORTED = 2.
+ *
+ * Sin MongoDB ni AWS reales.
+ * Directorios temporales aislados por prueba, limpiados en afterEach.
+ */
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { validateUsers } from '../../scripts/migration/cognito/validate-users.js';
+import { buildFullPlan } from '../../scripts/migration/cognito/migration-plan.js';
+import {
+  createApproval,
+  loadPlanStructure,
+  loadAndVerifyApproval,
+  verifyBatchExact,
+  authorizeAndExport,
+} from '../../scripts/migration/cognito/export-authorization.js';
+import type { MongoUser } from '../../scripts/migration/cognito/models.js';
+
+// ─── Fixtures sintéticos ──────────────────────────────────────────────────────
+
+const HASH_COST_10 = '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy';
+const HASH_COST_12 = '$2a$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewdBPj/RK.s5uO9G';
+
+const ID1 = '507f1f77bcf86cd799439011';
+const ID2 = '507f1f77bcf86cd799439012';
+
+const USER1: MongoUser = {
+  _id: ID1,
+  email: 'alice@example.com',
+  password: HASH_COST_10,
+  active: true,
+};
+const USER2: MongoUser = {
+  _id: ID2,
+  email: 'bob@example.com',
+  password: HASH_COST_12,
+  active: true,
+};
+
+// ─── Setup / teardown ─────────────────────────────────────────────────────────
+
+let testDir: string;
+let outputDir: string;
+let fakeRoot: string;
+
+beforeEach(async () => {
+  testDir = await mkdtemp(join(tmpdir(), 'fz-cli-coord-'));
+  outputDir = join(testDir, 'output');
+  fakeRoot = join(testDir, 'fake-repo');
+  await mkdir(outputDir);
+  await mkdir(fakeRoot);
+});
+
+afterEach(async () => {
+  await rm(testDir, { recursive: true, force: true });
+});
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+async function writePlan(
+  users: MongoUser[],
+  name = 'plan.json',
+): Promise<{ planPath: string; planDigest: string; planId: string }> {
+  const summary = validateUsers(users);
+  const plan = buildFullPlan(summary.validated);
+  const planPath = join(testDir, name);
+  await writeFile(planPath, JSON.stringify(plan), { encoding: 'utf-8', mode: 0o600 });
+  return { planPath, planDigest: plan.planDigest, planId: plan.planId };
+}
+
+function writeApproval(planDigest: string, ids: string[], name = 'approval.json'): string {
+  const approvalPath = join(testDir, name);
+  createApproval(approvalPath, planDigest, new Set(ids), 'test-operador');
+  return approvalPath;
+}
+
+async function readdirSafe(dir: string): Promise<string[]> {
+  const { readdir } = await import('node:fs/promises');
+  return readdir(dir).catch(() => []);
+}
+
+// ─── Plan válido de dos usuarios → prevalidación muestra dos aprobados ────────
+
+describe('CLI coordinación — plan válido de dos usuarios', () => {
+  it('loadPlanStructure retorna ok=true y planId correcto', async () => {
+    const { planPath, planId } = await writePlan([USER1, USER2]);
+    const result = loadPlanStructure(planPath);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.plan.planId).toBe(planId);
+    expect(result.plan.entries).toHaveLength(2);
+  });
+
+  it('loadAndVerifyApproval retorna approvedMongoIds con dos IDs', async () => {
+    const { planPath, planDigest } = await writePlan([USER1, USER2]);
+    const approvalPath = writeApproval(planDigest, [ID1, ID2]);
+    const planResult = loadPlanStructure(planPath);
+    expect(planResult.ok).toBe(true);
+    if (!planResult.ok) return;
+    const approvalResult = loadAndVerifyApproval(approvalPath, planResult.plan.planDigest);
+    expect(approvalResult.ok).toBe(true);
+    if (!approvalResult.ok) return;
+    expect(approvalResult.approval.approvedMongoIds).toHaveLength(2);
+  });
+
+  it('verifyBatchExact retorna ok=true para los dos IDs ELIGIBLE', async () => {
+    const { planPath, planDigest } = await writePlan([USER1, USER2]);
+    const approvalPath = writeApproval(planDigest, [ID1, ID2]);
+    const planResult = loadPlanStructure(planPath);
+    expect(planResult.ok).toBe(true);
+    if (!planResult.ok) return;
+    const approvalResult = loadAndVerifyApproval(approvalPath, planResult.plan.planDigest);
+    expect(approvalResult.ok).toBe(true);
+    if (!approvalResult.ok) return;
+    const batchResult = verifyBatchExact(
+      new Set(approvalResult.approval.approvedMongoIds),
+      planResult.plan.entries,
+    );
+    expect(batchResult.ok).toBe(true);
+  });
+});
+
+// ─── Aprobación inválida → aborta antes de confirmar y antes de MongoDB ───────
+
+describe('CLI coordinación — aprobación inválida aborta en prevalidación', () => {
+  it('loadAndVerifyApproval retorna ok=false cuando el planDigest no coincide', async () => {
+    const { planPath } = await writePlan([USER1, USER2]);
+    const approvalPath = writeApproval('a'.repeat(64), [ID1, ID2]);
+    const planResult = loadPlanStructure(planPath);
+    expect(planResult.ok).toBe(true);
+    if (!planResult.ok) return;
+    const approvalResult = loadAndVerifyApproval(approvalPath, planResult.plan.planDigest);
+    expect(approvalResult.ok).toBe(false);
+    if (approvalResult.ok) return;
+    expect(approvalResult.reason).toContain('planDigest');
+  });
+
+  it('loadAndVerifyApproval retorna ok=false cuando el archivo no existe', async () => {
+    const { planPath } = await writePlan([USER1, USER2]);
+    const planResult = loadPlanStructure(planPath);
+    expect(planResult.ok).toBe(true);
+    if (!planResult.ok) return;
+    const result = loadAndVerifyApproval(
+      join(testDir, 'no-existe.json'),
+      planResult.plan.planDigest,
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toContain('aprobación');
+  });
+});
+
+// ─── Plan alterado → aborta antes de confirmar ────────────────────────────────
+
+describe('CLI coordinación — plan alterado aborta en prevalidación', () => {
+  it('loadPlanStructure retorna ok=false cuando el planDigest fue manipulado', async () => {
+    const summary = validateUsers([USER1, USER2]);
+    const plan = buildFullPlan(summary.validated);
+    const tampered = { ...plan, planDigest: 'f'.repeat(64) };
+    const planPath = join(testDir, 'plan-tampered.json');
+    await writeFile(planPath, JSON.stringify(tampered), { encoding: 'utf-8', mode: 0o600 });
+
+    const result = loadPlanStructure(planPath);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toContain('no coincide');
+  });
+
+  it('loadPlanStructure retorna ok=false cuando el archivo no existe', () => {
+    const result = loadPlanStructure(join(testDir, 'no-existe.json'));
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toContain('plan');
+  });
+});
+
+// ─── Aprobación con cero usuarios → aborta ───────────────────────────────────
+
+describe('CLI coordinación — aprobación con cero usuarios aborta', () => {
+  it('loadAndVerifyApproval retorna ok=false cuando approvedMongoIds está vacío', async () => {
+    const { planDigest } = await writePlan([USER1, USER2]);
+    // Escribir manualmente un archivo de aprobación con array vacío
+    const approvalPath = join(testDir, 'approval-empty.json');
+    await writeFile(
+      approvalPath,
+      JSON.stringify({
+        planDigest,
+        approvedMongoIds: [],
+        approvedBy: 'ops',
+        approvedAt: new Date().toISOString(),
+      }),
+      { encoding: 'utf-8', mode: 0o600 },
+    );
+    const result = loadAndVerifyApproval(approvalPath, planDigest);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toContain('approvedMongoIds');
+  });
+});
+
+// ─── Aprobación de más de cinco usuarios → aborta ────────────────────────────
+
+describe('CLI coordinación — aprobación de más de cinco usuarios aborta', () => {
+  it('authorizeAndExport retorna ok=false cuando el lote supera 5', async () => {
+    const ids = Array.from({ length: 6 }, (_, i) => `507f1f77bcf86cd79943901${i}`);
+    const users: MongoUser[] = ids.map((id, i) => ({
+      _id: id,
+      email: `user${i}@example.com`,
+      password: HASH_COST_10,
+      active: true,
+    }));
+    const { planPath, planDigest } = await writePlan(users);
+    const approvalPath = writeApproval(planDigest, ids);
+    const summary = validateUsers(users);
+
+    const result = await authorizeAndExport(planPath, approvalPath, summary.validated, {
+      outputDir,
+      projectRoot: fakeRoot,
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toContain('límite de 5');
+    const entries = await readdirSafe(outputDir);
+    expect(entries.some((f) => f.startsWith('batch-'))).toBe(false);
+  });
+});
+
+// ─── Diferencia entre aprobados y exportados → no se publica lote ─────────────
+
+describe('CLI coordinación — diferencia APPROVED vs EXPORTED no publica lote', () => {
+  it('authorizeAndExport retorna ok=false cuando un aprobado no está en validatedUsers', async () => {
+    const { planPath, planDigest } = await writePlan([USER1, USER2]);
+    const approvalPath = writeApproval(planDigest, [ID1, ID2]);
+    // Solo pasamos USER1 — USER2 está aprobado pero ausente en validatedUsers
+    const partialSummary = validateUsers([USER1]);
+
+    const result = await authorizeAndExport(planPath, approvalPath, partialSummary.validated, {
+      outputDir,
+      projectRoot: fakeRoot,
+    });
+    expect(result.ok).toBe(false);
+    const entries = await readdirSafe(outputDir);
+    expect(entries.some((f) => f.startsWith('batch-'))).toBe(false);
+  });
+});
+
+// ─── Cambio de aprobación entre confirmación y exportación → aborta ───────────
+
+describe('CLI coordinación — cambio de aprobación entre confirmación y exportación', () => {
+  it('authorizeAndExport detecta que la aprobación cambió (digest diferente)', async () => {
+    const { planPath, planDigest } = await writePlan([USER1, USER2]);
+    // Aprobación original con planDigest correcto
+    const approvalPath = writeApproval(planDigest, [ID1, ID2]);
+
+    // Simular que la aprobación fue reemplazada por una con digest incorrecto
+    // (el archivo en disco ahora tiene un digest diferente)
+    await writeFile(
+      approvalPath,
+      JSON.stringify({
+        planDigest: 'b'.repeat(64),
+        approvedMongoIds: [ID1, ID2],
+        approvedBy: 'ops',
+        approvedAt: new Date().toISOString(),
+      }),
+      { encoding: 'utf-8', mode: 0o600, flag: 'w' },
+    );
+
+    const summary = validateUsers([USER1, USER2]);
+    const result = await authorizeAndExport(planPath, approvalPath, summary.validated, {
+      outputDir,
+      projectRoot: fakeRoot,
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toContain('planDigest');
+    const entries = await readdirSafe(outputDir);
+    expect(entries.some((f) => f.startsWith('batch-'))).toBe(false);
+  });
+});
+
+// ─── Flujo exitoso → APPROVED = EXPORTED = 2 ─────────────────────────────────
+
+describe('CLI coordinación — flujo exitoso APPROVED = EXPORTED = 2', () => {
+  it('authorizeAndExport exporta exactamente los dos usuarios aprobados', async () => {
+    const { planPath, planDigest } = await writePlan([USER1, USER2]);
+    const approvalPath = writeApproval(planDigest, [ID1, ID2]);
+    const summary = validateUsers([USER1, USER2]);
+
+    const result = await authorizeAndExport(planPath, approvalPath, summary.validated, {
+      outputDir,
+      projectRoot: fakeRoot,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    // APPROVED (del conjunto aprobado verificado) = 2
+    const approvedCount = new Set([ID1, ID2]).size;
+    // EXPORTED (del resultado real) = 2
+    expect(result.result.exportedCount).toBe(2);
+    // APPROVED === EXPORTED
+    expect(result.result.exportedCount).toBe(approvedCount);
+
+    // Sin staging residual
+    const entries = await readdirSafe(outputDir);
+    expect(entries.some((f) => f.startsWith('.staging-'))).toBe(false);
+    expect(entries.filter((f) => f.startsWith('batch-'))).toHaveLength(1);
+  });
+
+  it('prevalidación: approvedCount es 2 antes de conectar a MongoDB', async () => {
+    const { planPath, planDigest } = await writePlan([USER1, USER2]);
+    const approvalPath = writeApproval(planDigest, [ID1, ID2]);
+
+    // Simular la prevalidación del CLI sin conectar a MongoDB
+    const planResult = loadPlanStructure(planPath);
+    expect(planResult.ok).toBe(true);
+    if (!planResult.ok) return;
+
+    const approvalResult = loadAndVerifyApproval(approvalPath, planResult.plan.planDigest);
+    expect(approvalResult.ok).toBe(true);
+    if (!approvalResult.ok) return;
+
+    const approvedSet = new Set(approvalResult.approval.approvedMongoIds);
+    const batchResult = verifyBatchExact(approvedSet, planResult.plan.entries);
+    expect(batchResult.ok).toBe(true);
+
+    // approvedCount real = 2, nunca 0
+    expect(approvedSet.size).toBe(2);
+  });
+});

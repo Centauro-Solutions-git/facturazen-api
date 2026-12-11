@@ -55,8 +55,9 @@ import { validateUsers } from './validate-users.js';
 import { buildFullPlan } from './migration-plan.js';
 import { validateOutputPath } from './utils.js';
 import {
-  loadAndVerifyPlan,
+  loadPlanStructure,
   loadAndVerifyApproval,
+  verifyBatchExact,
   authorizeAndExport,
 } from './export-authorization.js';
 import {
@@ -285,40 +286,39 @@ async function runExport(mongoUri: string, mongoDb: string, outputDir: string): 
   console.log(`[INFO] Plan: ${planPath.trim()}`);
   console.log(`[INFO] Aprobación: ${approvalPath.trim()}`);
 
-  // ── Cargar plan y aprobación para obtener el conteo aprobado ─────────────
-  // Se cargan aquí para mostrar la información de confirmación antes de
-  // conectar a MongoDB o generar cualquier archivo sensible.
-  const planLoadResult = loadAndVerifyPlan(planPath.trim(), []);
-  // loadAndVerifyPlan con [] falla en el Paso B (consistencia MongoDB);
-  // solo necesitamos el planId y el conteo aprobado para la confirmación.
-  // Usamos lectura directa del JSON para extraer planId sin validación completa.
-  let planIdForConfirmation = '(verificando...)';
-  try {
-    const { readFileSync } = await import('node:fs');
-    const raw = JSON.parse(readFileSync(planPath.trim(), 'utf-8')) as Record<string, unknown>;
-    if (typeof raw['planId'] === 'string') planIdForConfirmation = raw['planId'];
-  } catch {
-    // Si no se puede leer, authorizeAndExport lo detectará con error claro
+  // ── Prevalidar plan y aprobación antes de confirmar y antes de MongoDB ───────
+  // Paso A: integridad interna del plan (digest recalculado == planDigest).
+  // No verifica consistencia con MongoDB — eso lo hace authorizeAndExport().
+  const planStructure = loadPlanStructure(planPath.trim());
+  if (!planStructure.ok) {
+    console.error(`[ERROR] Plan inválido: ${planStructure.reason}`);
+    process.exit(1);
   }
 
-  const approvalLoadResult = loadAndVerifyApproval(
+  // Verificar la aprobación contra el digest del plan verificado.
+  const approvalPrecheck = loadAndVerifyApproval(
     approvalPath.trim(),
-    planLoadResult.ok ? planLoadResult.plan.planDigest : '',
+    planStructure.plan.planDigest,
   );
-  const approvedCount = approvalLoadResult.ok
-    ? approvalLoadResult.approval.approvedMongoIds.length
-    : 0;
-
-  if (!approvalLoadResult.ok && approvedCount === 0) {
-    // No podemos mostrar el conteo exacto, pero la confirmación igual protege
-    console.log(
-      '[INFO] No se pudo pre-cargar la aprobación; se verificará durante la exportación.',
-    );
+  if (!approvalPrecheck.ok) {
+    console.error(`[ERROR] Aprobación inválida: ${approvalPrecheck.reason}`);
+    process.exit(1);
   }
+
+  // Verificar que el lote aprobado sea elegible dentro del plan.
+  const approvedSet = new Set(approvalPrecheck.approval.approvedMongoIds);
+  const batchPrecheck = verifyBatchExact(approvedSet, planStructure.plan.entries);
+  if (!batchPrecheck.ok) {
+    console.error(`[ERROR] Lote aprobado inválido: ${batchPrecheck.reason}`);
+    process.exit(1);
+  }
+
+  // approvedCount proviene del conjunto verificado — nunca puede ser cero aquí.
+  const approvedCount = approvedSet.size;
 
   // ── Confirmación interactiva antes de generar CSV sensible ────────────────
   const confirmed = await requestExportConfirmation(
-    planIdForConfirmation,
+    planStructure.plan.planId,
     approvedCount,
     cognitoTarget,
   );
@@ -382,7 +382,7 @@ async function runExport(mongoUri: string, mongoDb: string, outputDir: string): 
     process.exit(1);
   }
 
-  if (approvedCount > 0 && result.exportedCount !== approvedCount) {
+  if (result.exportedCount !== approvedCount) {
     console.error('[ERROR] Inconsistencia de contadores: APPROVED !== EXPORTED.');
     console.error(`        APPROVED : ${approvedCount}`);
     console.error(`        EXPORTED : ${result.exportedCount}`);
