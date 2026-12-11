@@ -22,7 +22,8 @@ Para el historial detallado de incrementos completados, consultar [Fase 1](histo
 | Incremento 5B | Fase 2 | ✅ Completado | Clasificación CAByS, totales por categoría |
 | **Incremento 5C** | Fase 2 | ✅ **Completado (parcial)** | Categorías exoneradas — bloqueo selectivo AMB-5C-01; implementado para categorías con solo líneas exoneradas; bloqueado cuando categoría mixta, denominador cero, IVA exonerado + específico, o inconsistencia de TotalVentaNeta |
 | **Incremento 5D** | Fase 2 | ✅ **Completado (parcial)** | OtrosCargos y TotalOtrosCargos — TotalIVADevuelto bloqueado (AMB-5D-01) |
-| **AUTH-MIG-03** | Migración | ✅ **QA-E2E-01 aprobado** | Flujo completo Plan → Aprobación → Exportación → Validación → Publicación atómica. Exportación real bloqueada (03-B). Reconciliación Cognito no implementada (03-C). |
+| **AUTH-MIG-03** | Migración | ✅ **QA-E2E-01 aprobado** | Flujo completo Plan → Aprobación → Exportación → Validación → Publicación atómica. Exportación real habilitada en AUTH-MIG-04. Reconciliación no implementada (03-C). |
+| **AUTH-MIG-04** | Migración | ✅ **Completado** | CLI `--export` habilitado. Validación Cognito DEV. Flujo operativo completo. 46 suites / 1410 tests. `--reconcile` bloqueado (03-C). |
 
 > La numeración es histórica y no se renumera. El salto de 3.2D a 4 refleja el cierre de Fase 1 antes del adaptador HTTP. El salto de 4 a 5A refleja el cambio de fase funcional. No existe un "Incremento 5" monolítico; la unidad implementable más pequeña es el Incremento 5A.
 
@@ -163,3 +164,29 @@ Para habilitar el cálculo en categorías mixtas (exoneradas + gravadas sin exon
 1. Integrar `@aws-sdk/client-cognito-identity-provider`.
 2. Implementar adaptador real en `reconcile-users.ts`.
 3. Verificar username, `sub`, estado de cuenta y conflictos de identidad.
+
+---
+
+## AUTH-MIG-04 — Habilitación operativa CLI --export
+
+**Estado: Completado.**
+
+### Capacidades implementadas
+
+- `cognito-config.ts`: `parseCognitoConfig` (valida región `us-west-2` y variables obligatorias),
+  `verifyCognitoDevTarget` (verifica prefijo de región y bloqueo PROD estructural),
+  `summarizeCognitoConfig` (resumen sin exponer el ID completo).
+- `run-migration.ts`: `--export` habilitado con flujo operativo completo:
+  verifica configuración Cognito DEV, lee `PLAN_PATH` y `APPROVAL_PATH`,
+  conecta MongoDB (solo lectura), revalida usuarios actuales, llama `authorizeAndExport()`,
+  cierra MongoDB en `finally`, registra resultado sin datos sensibles.
+- `--reconcile` permanece bloqueado (03-C pendiente).
+
+### Pendiente 03-C — Reconciliación Cognito
+
+1. Integrar `@aws-sdk/client-cognito-identity-provider`.
+2. Implementar adaptador real en `reconcile-users.ts` (interfaz ya definida).
+3. Verificar username, `sub`, estado de cuenta y conflictos de identidad.
+4. Habilitar `--reconcile` en `run-migration.ts`.
+
+**Los usuarios no deben declararse migrados hasta completar la reconciliación.**

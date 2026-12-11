@@ -1,10 +1,10 @@
 # AUTH-MIG-03 — Piloto de exportación MongoDB → Amazon Cognito DEV
 
-**Estado:** QA-E2E-01 aprobado. Exportación real bloqueada en código (03-B pendiente de autorización). Reconciliación Cognito no implementada (03-C pendiente).
+**Estado:** QA-E2E-01 aprobado. Exportación real habilitada en AUTH-MIG-04 (03-B completado). Reconciliación Cognito no implementada (03-C pendiente).
 
 **Ambiente:** exclusivamente DEV. No ejecutar en PROD.
 
-**Rama:** `feature/auth-mig-03-cognito-pilot`
+**Rama:** `feature/auth-mig-03-cognito-pilot` → integrado en `feature/auth-mig-04-cognito-dev-execution`
 
 ---
 
