@@ -11,8 +11,9 @@
  * con permisos restrictivos (0o600).
  */
 import { chmod, writeFile } from 'node:fs/promises';
-import { existsSync, lstatSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import type { MigrationManifestEntry, MigrationReport, ValidatedUser } from './models.js';
 import { escapeCsvValue, findDuplicateEmails, validateOutputPath } from './utils.js';
 
@@ -90,6 +91,7 @@ export interface ExportOptions {
 
 export interface ExportResult {
   readonly csvPath: string | null; // null en dry-run
+  readonly csvSha256: string | null; // SHA-256 del CSV; null en dry-run
   readonly manifestPath: string;
   readonly reportPath: string;
   readonly exceptionsPath: string;
@@ -192,6 +194,7 @@ export async function exportCognitoCsv(
 
   // ── CSV sensible — solo si no es dry-run ─────────────────────────────────
   let csvPath: string | null = null;
+  let csvSha256: string | null = null;
 
   if (!dryRun) {
     const csvLines = [CSV_HEADER];
@@ -202,10 +205,13 @@ export async function exportCognitoCsv(
 
     csvPath = join(safeOutputDir, `cognito-import-${timestamp}.csv`);
     await writeExclusive(csvPath, csvLines.join('\n'));
+    // Calcular SHA-256 del CSV para almacenar en manifest privado
+    csvSha256 = createHash('sha256').update(readFileSync(csvPath)).digest('hex');
   }
 
   return {
     csvPath,
+    csvSha256,
     manifestPath,
     reportPath,
     exceptionsPath,

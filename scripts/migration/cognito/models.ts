@@ -84,6 +84,40 @@ export interface MigrationReport {
   readonly bcryptCost12: number;
 }
 
+// ─── Plan completo (sin allowlist) ─────────────────────────────────────────
+
+/**
+ * Entrada del plan completo con su evaluación de elegibilidad.
+ * No contiene passwordHash.
+ */
+export interface FullPlanEntry {
+  readonly mongoId: string;
+  readonly cognitoUsername: string;
+  readonly normalizedEmail: string;
+  readonly bcryptCost: number | null;
+  readonly eligibility: 'ELIGIBLE' | 'INELIGIBLE' | 'DUPLICATE_EMAIL';
+  readonly reasons: readonly string[];
+}
+
+/**
+ * Resultado del plan completo.
+ *
+ * planDigest: SHA-256 determinista sobre mongoIds, emails normalizados,
+ * elegibilidad y bcryptCost de cada entrada, ordenadas por mongoId.
+ * Excluye planId, generatedAt y passwordHash.
+ * Permite detectar cambios en MongoDB entre planificación y exportación.
+ */
+export interface FullPlanResult {
+  readonly planId: string;
+  readonly planDigest: string;
+  readonly generatedAt: string;
+  readonly totalUsers: number;
+  readonly eligible: number;
+  readonly ineligible: number;
+  readonly duplicateEmail: number;
+  readonly entries: readonly FullPlanEntry[];
+}
+
 // ─── Piloto controlado ───────────────────────────────────────────────────────
 
 /**
