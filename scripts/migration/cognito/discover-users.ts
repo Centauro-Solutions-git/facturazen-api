@@ -14,16 +14,7 @@
  * La salida es un reporte de descubrimiento sin datos sensibles (sin hashes).
  */
 import { createInterface } from 'node:readline';
-
-// eslint-disable-next-line @typescript-eslint/consistent-type-imports
-async function loadMongo(): Promise<typeof import('mongodb')> {
-  try {
-    return await import('mongodb');
-  } catch {
-    console.error('[ERROR] mongodb no está instalado. Ejecuta: npm install --save-dev mongodb');
-    process.exit(1);
-  }
-}
+import { createMongoClient, sanitizeMongoError } from './mongo-client.js';
 
 async function main(): Promise<void> {
   const mongoUri = process.env['MONGO_URI'];
@@ -34,12 +25,11 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const { MongoClient } = await loadMongo();
+  // No registrar la URI — puede contener credenciales
+  console.log('[INFO] Conectando a MongoDB...');
 
-  // TLS habilitado por defecto si la URI lo especifica
-  const client = new MongoClient(mongoUri, {
-    serverSelectionTimeoutMS: 10_000,
-  });
+  // createMongoClient valida TLS y lanza si la URI no es segura
+  const client = await createMongoClient(mongoUri);
 
   try {
     await client.connect();
@@ -104,8 +94,15 @@ async function main(): Promise<void> {
     console.log(`[INFO] Registros en grupos duplicados: ${duplicateRecords}`);
 
     console.log('[OK] Descubrimiento completado. No se modificó ningún documento.');
+  } catch (err) {
+    if (err instanceof Error) {
+      const sanitized = sanitizeMongoError(err.message);
+      throw new Error(`Error al leer MongoDB: ${sanitized}`, { cause: err });
+    }
+    throw new Error('Error desconocido al leer MongoDB', { cause: err });
   } finally {
     await client.close();
+    console.log('[INFO] Conexión MongoDB cerrada');
   }
 }
 
@@ -120,7 +117,8 @@ rl.question(
       process.exit(0);
     }
     main().catch((err: unknown) => {
-      console.error('[ERROR]', err instanceof Error ? err.message : err);
+      const message = err instanceof Error ? err.message : 'error desconocido';
+      console.error(`[ERROR] ${message}`);
       process.exit(1);
     });
   },

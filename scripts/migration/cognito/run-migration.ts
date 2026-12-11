@@ -22,6 +22,7 @@
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MongoUser } from './models.js';
+import { createMongoClient, sanitizeMongoError } from './mongo-client.js';
 import { validateUsers } from './validate-users.js';
 import { exportCognitoCsv } from './export-cognito-csv.js';
 
@@ -44,43 +45,14 @@ function parseArgs(argv: string[]): { mode: 'dry-run' | 'export' | 'reconcile' }
 
 // ─── Carga de MongoDB ─────────────────────────────────────────────────────────
 
-// eslint-disable-next-line @typescript-eslint/consistent-type-imports
-async function loadMongo(): Promise<typeof import('mongodb')> {
-  try {
-    return await import('mongodb');
-  } catch {
-    console.error('[ERROR] mongodb no está instalado. Ejecuta: npm install --save-dev mongodb');
-    process.exit(1);
-  }
-}
-
 // ─── Lectura de usuarios MongoDB ──────────────────────────────────────────────
 
 async function readMongoUsers(mongoUri: string, mongoDb: string): Promise<MongoUser[]> {
-  const { MongoClient } = await loadMongo();
-
   // No registrar la URI — puede contener credenciales
   console.log('[INFO] Conectando a MongoDB...');
 
-  // TLS requerido: rechazar conexiones sin cifrado en tránsito.
-  //
-  // Reglas:
-  //   mongodb+srv://  → TLS obligatorio por protocolo. Aceptar salvo que
-  //                    tls=false esté explícito en el query string.
-  //   mongodb://      → Solo aceptar si tls=true está en el query string.
-  //
-  // Se parsea la URI para extraer el query string sin registrar credenciales.
-  const tlsStatus = evaluateTls(mongoUri);
-  if (!tlsStatus.allowed) {
-    throw new Error(
-      `Conexión MongoDB rechazada: ${tlsStatus.reason} ` +
-        `Use mongodb+srv:// (Atlas), o mongodb:// con tls=true o ssl=true en el query string.`,
-    );
-  }
-
-  const client = new MongoClient(mongoUri, {
-    serverSelectionTimeoutMS: 10_000,
-  });
+  // createMongoClient valida TLS y lanza si la URI no es segura
+  const client = await createMongoClient(mongoUri);
 
   try {
     await client.connect();
@@ -114,9 +86,6 @@ async function readMongoUsers(mongoUri: string, mongoDb: string): Promise<MongoU
       active: typeof doc.active === 'boolean' ? doc.active : doc.active === null ? null : undefined,
     }));
   } catch (err) {
-    // Sanitizar errores del driver: pueden contener la URI con credenciales.
-    // Se pasa cause para satisfacer la regla preserve-caught-error, pero main()
-    // solo imprime err.message (el mensaje sanitizado), nunca el cause.
     if (err instanceof Error) {
       const sanitized = sanitizeMongoError(err.message);
       throw new Error(`Error al leer MongoDB: ${sanitized}`, { cause: err });
@@ -126,67 +95,6 @@ async function readMongoUsers(mongoUri: string, mongoDb: string): Promise<MongoU
     await client.close();
     console.log('[INFO] Conexión MongoDB cerrada');
   }
-}
-
-/**
- * Evalúa si la URI de MongoDB tiene TLS/SSL habilitado.
- *
- * Casos aceptados:
- *   - mongodb+srv://...              → TLS obligatorio por protocolo
- *   - mongodb://...?tls=true         → TLS explícito
- *   - mongodb://...?ssl=true         → SSL (sinónimo de TLS en el driver)
- *
- * Casos rechazados:
- *   - mongodb://... sin tls/ssl      → sin cifrado
- *   - mongodb://...?tls=false        → cifrado deshabilitado explícitamente
- *   - mongodb://...?ssl=false        → cifrado deshabilitado explícitamente
- *   - mongodb+srv://...?tls=false    → override inseguro del protocolo
- *   - mongodb+srv://...?ssl=false    → override inseguro del protocolo
- *
- * No registra la URI ni ningún componente de ella.
- */
-function evaluateTls(uri: string): { allowed: boolean; reason: string } {
-  // Extraer solo el query string sin registrar credenciales ni host
-  const queryStart = uri.indexOf('?');
-  const query = queryStart >= 0 ? uri.slice(queryStart + 1).toLowerCase() : '';
-
-  // Detectar override explícito a false (tls=false o ssl=false)
-  const tlsDisabled = /(?:^|&)tls=false(?:&|$)/.test(query);
-  const sslDisabled = /(?:^|&)ssl=false(?:&|$)/.test(query);
-  if (tlsDisabled || sslDisabled) {
-    return {
-      allowed: false,
-      reason: 'TLS/SSL está deshabilitado explícitamente en el query string.',
-    };
-  }
-
-  // mongodb+srv:// → TLS obligatorio por protocolo
-  if (uri.startsWith('mongodb+srv://')) {
-    return { allowed: true, reason: '' };
-  }
-
-  // mongodb:// → requerir tls=true o ssl=true en el query string
-  const tlsEnabled = /(?:^|&)tls=true(?:&|$)/.test(query);
-  const sslEnabled = /(?:^|&)ssl=true(?:&|$)/.test(query);
-  if (tlsEnabled || sslEnabled) {
-    return { allowed: true, reason: '' };
-  }
-
-  return {
-    allowed: false,
-    reason: 'La URI usa mongodb:// sin tls=true ni ssl=true en el query string.',
-  };
-}
-
-/**
- * Elimina URIs, credenciales y datos sensibles de mensajes de error del driver MongoDB.
- * Reemplaza mongodb://... y mongodb+srv://... con un marcador genérico.
- */
-function sanitizeMongoError(message: string): string {
-  return message
-    .replace(/mongodb(?:\+srv)?:\/\/[^\s"')]+/gi, '<mongodb-uri>')
-    .replace(/password[^\s"',;]*/gi, '<redacted>')
-    .replace(/credentials?[^\s"',;]*/gi, '<redacted>');
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────

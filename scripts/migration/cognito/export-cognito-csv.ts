@@ -11,6 +11,7 @@
  * con permisos restrictivos (0o600).
  */
 import { chmod, writeFile } from 'node:fs/promises';
+import { existsSync, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MigrationManifestEntry, MigrationReport, ValidatedUser } from './models.js';
 import { escapeCsvValue, findDuplicateEmails, validateOutputPath } from './utils.js';
@@ -55,6 +56,22 @@ function buildCsvRow(username: string, email: string, passwordHash: string): str
   row[COL_USERNAME] = escapeCsvValue(username);
   row[COL_PASSWORD_HASH] = escapeCsvValue(passwordHash);
   return row.join(',');
+}
+
+/**
+ * Escribe un archivo con creación exclusiva (flag 'wx') y permisos 0o600.
+ * Lanza si el archivo ya existe o si la ruta es un enlace simbólico.
+ * Evita sobrescrituras accidentales de archivos sensibles.
+ */
+async function writeExclusive(filePath: string, content: string): Promise<void> {
+  // Rechazar symlinks antes de que open() los resuelva
+  if (existsSync(filePath) && lstatSync(filePath).isSymbolicLink()) {
+    throw new Error(`Ruta de archivo es un enlace simbólico: ${filePath}`);
+  }
+  // flag 'wx': falla con EEXIST si el archivo ya existe
+  await writeFile(filePath, content, { encoding: 'utf-8', mode: 0o600, flag: 'wx' });
+  // chmod adicional para garantizar permisos independientemente del umask
+  await chmod(filePath, 0o600);
 }
 
 // ─── Opciones de exportación ─────────────────────────────────────────────────
@@ -163,24 +180,15 @@ export async function exportCognitoCsv(
     })),
   ];
 
-  // ── Escribir archivos — todos con permisos 0o600 ──────────────────────────
+  // ── Escribir archivos — creación exclusiva, permisos 0o600 ───────────────
   // Manifests y reportes contienen ObjectIds y emails (información de identidad).
   const reportPath = join(safeOutputDir, `migration-report-${timestamp}.json`);
   const manifestPath = join(safeOutputDir, `migration-manifest-${timestamp}.json`);
   const exceptionsPath = join(safeOutputDir, `migration-exceptions-${timestamp}.json`);
 
-  await writeFile(reportPath, JSON.stringify(report, null, 2), { encoding: 'utf-8', mode: 0o600 });
-  await chmod(reportPath, 0o600);
-  await writeFile(manifestPath, JSON.stringify(manifest, null, 2), {
-    encoding: 'utf-8',
-    mode: 0o600,
-  });
-  await chmod(manifestPath, 0o600);
-  await writeFile(exceptionsPath, JSON.stringify(exceptions, null, 2), {
-    encoding: 'utf-8',
-    mode: 0o600,
-  });
-  await chmod(exceptionsPath, 0o600);
+  await writeExclusive(reportPath, JSON.stringify(report, null, 2));
+  await writeExclusive(manifestPath, JSON.stringify(manifest, null, 2));
+  await writeExclusive(exceptionsPath, JSON.stringify(exceptions, null, 2));
 
   // ── CSV sensible — solo si no es dry-run ─────────────────────────────────
   let csvPath: string | null = null;
@@ -193,8 +201,7 @@ export async function exportCognitoCsv(
     }
 
     csvPath = join(safeOutputDir, `cognito-import-${timestamp}.csv`);
-    await writeFile(csvPath, csvLines.join('\n'), { encoding: 'utf-8', mode: 0o600 });
-    await chmod(csvPath, 0o600);
+    await writeExclusive(csvPath, csvLines.join('\n'));
   }
 
   return {

@@ -8,6 +8,25 @@ Herramienta de migración de usuarios de Factura Zen desde MongoDB hacia Amazon 
 
 ---
 
+## Resultado del primer dry-run DEV
+
+Ejecutado contra MongoDB DEV (276 documentos reales). Sin datos sensibles.
+
+| Categoría | Registros |
+|---|---|
+| Total | 276 |
+| READY | 274 |
+| REQUIRES_REVIEW | 1 |
+| UNSUPPORTED_HASH | 1 |
+| INVALID_EMAIL | 0 |
+| INCOMPLETE_RECORD | 0 |
+| Grupos email duplicado | 10 |
+| Registros duplicados | 22 |
+
+`READY` significa que el registro supera las validaciones técnicas. No implica autorización para importar sin revisión de identidad.
+
+---
+
 ## Arquitectura
 
 ```
@@ -103,10 +122,10 @@ El directorio de salida se crea con permisos `0o700`. No se genera CSV con hashe
 
 ## Seguridad
 
-- **MongoDB:** solo lectura. TLS requerido — la URI debe usar `mongodb+srv://` o incluir `tls=true` o `ssl=true`. Conexiones sin cifrado son rechazadas.
+- **MongoDB:** solo lectura. TLS requerido — la URI debe usar `mongodb+srv://`, `tls=true` o `ssl=true`. Rechazadas: `tls=false`, `ssl=false`, `tlsInsecure=true`, `tlsAllowInvalidCertificates=true`, `tlsAllowInvalidHostnames=true`. Conexiones sin cifrado o con verificación deshabilitada son rechazadas.
 - **Credenciales:** usuario MongoDB dedicado con privilegio `read` exclusivamente en la base DEV.
 - **Errores sanitizados:** los mensajes de error del driver MongoDB se sanitizan antes de imprimirse. No se registran URIs, credenciales, hashes ni emails en logs de diagnóstico.
-- **CSV de importación:** permisos `0o600`, generado **fuera del repositorio**. No se genera en dry-run.
+- **Archivos de salida:** creación exclusiva (flag `wx`) — se rechaza si el archivo ya existe o si la ruta es un enlace simbólico. Permisos `0o600` desde la creación.
 - **Hashes bcrypt:** nunca se registran en logs ni en reportes. Solo aparecen en el CSV de importación (dryRun=false).
 - **Directorio de salida:** permisos `0o700`. Se rechaza si apunta dentro del repositorio o si es un enlace simbólico.
 - **Dry-run predeterminado:** no escribe archivos con credenciales.
@@ -133,6 +152,16 @@ El CSV de importación contiene hashes bcrypt y debe tratarse como material alta
 | `REQUIRES_REVIEW` | `active=false` (inactivo) o campo `active` ausente |
 
 Los registros con email duplicado se detectan en la fase de exportación y se excluyen del CSV.
+
+---
+
+## Módulo compartido de conexión
+
+`mongo-client.ts` centraliza la lógica de conexión usada por `run-migration.ts` y `discover-users.ts`:
+
+- `evaluateTls(uri)` — valida TLS y rechaza opciones inseguras
+- `createMongoClient(uri)` — valida TLS y crea el cliente
+- `sanitizeMongoError(msg)` — elimina URIs y credenciales de mensajes de error
 
 ---
 

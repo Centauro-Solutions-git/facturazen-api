@@ -12,11 +12,11 @@
  *       tmp-output/    ← subdirectorio interno existente
  *     output/          ← directorio de salida legítimo (fuera de fake-project)
  */
-import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   exportCognitoCsv,
   CSV_HEADER,
@@ -453,6 +453,55 @@ describe('duplicados detectados sobre todos los usuarios con email válido', () 
     });
     expect(result.report.duplicateEmailGroups).toBe(1);
     expect(result.report.duplicateEmailRecords).toBe(2);
+  });
+});
+
+// ─── Creación exclusiva — colisión y symlinks ────────────────────────────────
+
+describe('creación exclusiva de archivos', () => {
+  it('lanza EEXIST si el archivo de reporte ya existe (segunda llamada con mismo timestamp)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2024-01-15T10:00:00.000Z'));
+    try {
+      await exportCognitoCsv([makeReady()], {
+        outputDir: testOutputDir,
+        projectRoot: fakeRoot,
+        dryRun: true,
+      });
+      // Segunda llamada con mismo timestamp → EEXIST
+      await expect(
+        exportCognitoCsv([makeReady()], {
+          outputDir: testOutputDir,
+          projectRoot: fakeRoot,
+          dryRun: true,
+        }),
+      ).rejects.toThrow();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('lanza si la ruta del reporte es un symlink', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2024-01-15T11:00:00.000Z'));
+    const timestamp = '2024-01-15T11-00-00';
+    const reportPath = join(testOutputDir, `migration-report-${timestamp}.json`);
+    const targetPath = join(testOutputDir, 'symlink-target.json');
+
+    await writeFile(targetPath, '{}', { encoding: 'utf-8', mode: 0o600 });
+    await symlink(targetPath, reportPath);
+
+    try {
+      await expect(
+        exportCognitoCsv([makeReady()], {
+          outputDir: testOutputDir,
+          projectRoot: fakeRoot,
+          dryRun: true,
+        }),
+      ).rejects.toThrow('enlace simbólico');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
