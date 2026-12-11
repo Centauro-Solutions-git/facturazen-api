@@ -18,7 +18,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { CSV_HEADER } from './export-cognito-csv.js';
+import { CSV_HEADER } from './utils.js';
 import type { ValidatedUser } from './models.js';
 
 // Índices de columnas pobladas (deben coincidir con export-cognito-csv.ts)

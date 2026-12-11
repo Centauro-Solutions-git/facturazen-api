@@ -18,6 +18,29 @@ import type { ValidatedUser } from './models.js';
 import { findDuplicateEmails } from './utils.js';
 
 /**
+ * Calcula el digest determinista del contenido de un plan a partir de sus entradas.
+ *
+ * Exportada para que loadAndVerifyPlan() pueda verificar la integridad interna
+ * del archivo del plan sin depender de buildFullPlan().
+ *
+ * Orden estable por mongoId. Excluye planId, generatedAt y passwordHash.
+ */
+export function computePlanDigest(entries: readonly FullPlanEntry[]): string {
+  const digestEntries = [...entries]
+    .sort((a, b) => a.mongoId.localeCompare(b.mongoId))
+    .map((e) => ({
+      mongoId: e.mongoId,
+      cognitoUsername: e.cognitoUsername,
+      normalizedEmail: e.normalizedEmail,
+      eligibility: e.eligibility,
+      bcryptCost: e.bcryptCost,
+    }));
+  return createHash('sha256')
+    .update(JSON.stringify({ v: 1, entries: digestEntries }), 'utf-8')
+    .digest('hex');
+}
+
+/**
  * Genera el plan completo de migración a partir del universo validado.
  *
  * @param allValidated Universo completo de usuarios validados de MongoDB.
@@ -71,25 +94,10 @@ export function buildFullPlan(allValidated: readonly ValidatedUser[]): FullPlanR
   // Huella determinista del contenido del plan.
   // Excluye planId y generatedAt (variables entre ejecuciones).
   // Excluye passwordHash (nunca presente en FullPlanEntry).
-  // Orden estable por mongoId — independiente del orden de MongoDB.
-  //
   // LIMITACIÓN CONOCIDA: el digest incluye bcryptCost pero no el valor del hash.
   // No detecta una modificación de contraseña que conserve el mismo costo bcrypt.
-  // La verificación de integridad byte a byte del hash se realiza en validateCsv()
-  // comparando el CSV contra los usuarios autorizados en el momento de exportar.
-  const digestEntries = [...entries]
-    .sort((a, b) => a.mongoId.localeCompare(b.mongoId))
-    .map((e) => ({
-      mongoId: e.mongoId,
-      cognitoUsername: e.cognitoUsername,
-      normalizedEmail: e.normalizedEmail,
-      eligibility: e.eligibility,
-      bcryptCost: e.bcryptCost,
-    }));
-
-  const planDigest = createHash('sha256')
-    .update(JSON.stringify({ v: 1, entries: digestEntries }), 'utf-8')
-    .digest('hex');
+  // La verificación de integridad byte a byte del hash se realiza en validateCsv().
+  const planDigest = computePlanDigest(entries);
 
   return {
     planId,

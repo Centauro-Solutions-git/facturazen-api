@@ -106,6 +106,15 @@ export function findDuplicateEmails(
     .map(([email, ids]) => ({ normalizedEmail: email, mongoIds: ids }));
 }
 
+// ─── Cabecera oficial del CSV de Cognito ─────────────────────────────────────
+//
+// Columnas exactas y en el orden devuelto por:
+//   aws cognito-idp get-csv-header --user-pool-id us-west-2_pIZfZtFpx
+export const CSV_HEADER =
+  'profile,address,birthdate,gender,preferred_username,updated_at,website,picture,' +
+  'email_verified,phone_number_verified,phone_number,zoneinfo,locale,email,' +
+  'given_name,family_name,middle_name,name,nickname,cognito:mfa_enabled,cognito:username,password_hash';
+
 // ─── Validación de ruta de salida ────────────────────────────────────────────
 
 import { existsSync, mkdirSync, chmodSync, lstatSync } from 'node:fs';
