@@ -328,3 +328,44 @@ describe('bloqueo de exportación no autorizada', () => {
     expect(result.ok).toBe(false);
   });
 });
+
+// ─── Parser RFC 4180 ─────────────────────────────────────────────────────────
+
+describe('parser RFC 4180', () => {
+  it('acepta CSV con terminadores CRLF', async () => {
+    const users = [makeReady(ID_1, 'a@example.com'), makeReady(ID_2, 'b@example.com')];
+    const content = buildValidCsv(users).replace(/\n/g, '\r\n');
+    const path = await writeCsv('crlf.csv', content);
+    const result = validateCsv(path, users);
+    expect(result.ok).toBe(true);
+    expect(result.rowCount).toBe(2);
+  });
+
+  it('campo entre comillas con coma interna no rompe el conteo de columnas', async () => {
+    const users = [makeReady(ID_1, 'a@example.com')];
+    const cols = new Array<string>(22).fill('');
+    cols[8] = 'FALSE';
+    cols[13] = '"user,alias@example.com"';
+    cols[19] = 'FALSE';
+    cols[20] = `fz-${ID_1}`;
+    cols[21] = HASH_COST_10;
+    const content = CSV_HEADER + '\n' + cols.join(',');
+    const path = await writeCsv('quoted-comma.csv', content);
+    const result = validateCsv(path, users);
+    expect(result.errors.some((e) => e.includes('columnas'))).toBe(false);
+  });
+
+  it('campo entre comillas con comilla doble escapada no rompe el conteo de columnas', async () => {
+    const users = [makeReady(ID_1, 'a@example.com')];
+    const cols = new Array<string>(22).fill('');
+    cols[8] = 'FALSE';
+    cols[13] = 'a@example.com';
+    cols[19] = 'FALSE';
+    cols[20] = `fz-${ID_1}`;
+    cols[21] = `"${HASH_COST_10}"`;
+    const content = CSV_HEADER + '\n' + cols.join(',');
+    const path = await writeCsv('quoted-hash.csv', content);
+    const result = validateCsv(path, users);
+    expect(result.errors.some((e) => e.includes('columnas'))).toBe(false);
+  });
+});

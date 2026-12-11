@@ -4,14 +4,24 @@
  * Comprueba la integridad estructural y de contenido del CSV generado por
  * exportCognitoCsv, sin depender del estado interno del exportador.
  *
+ * El parser CSV respeta el estándar RFC 4180: los campos entre comillas dobles
+ * pueden contener comas, comillas dobles escapadas ("") y saltos de línea.
+ * No asume que cada línea física corresponde a un registro.
+ *
  * No imprime hashes ni contraseñas durante las verificaciones.
  * No modifica el archivo CSV.
+ *
+ * Limitación conocida de planDigest:
+ *   El planDigest no incluye el valor de passwordHash — solo incluye bcryptCost.
+ *   Por tanto, no detecta una modificación de contraseña que conserve el mismo
+ *   costo bcrypt. La verificación de preservación byte a byte del hash se realiza
+ *   aquí, en validateCsv(), comparando el CSV contra los usuarios autorizados.
+ *   No afirmar que planDigest garantiza integridad de contraseñas.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { CSV_HEADER } from './export-cognito-csv.js';
 import type { ValidatedUser } from './models.js';
-import { escapeCsvValue } from './utils.js';
 
 export interface CsvValidationResult {
   readonly ok: boolean;
@@ -24,7 +34,7 @@ export interface CsvValidationResult {
 /**
  * Valida el CSV generado contra el conjunto de usuarios autorizados.
  *
- * @param csvPath       Ruta al archivo CSV a verificar.
+ * @param csvPath         Ruta al archivo CSV a verificar.
  * @param authorizedUsers Usuarios ELIGIBLE que deben aparecer en el CSV.
  * @returns CsvValidationResult con ok=true solo si todas las verificaciones pasan.
  */
@@ -50,38 +60,63 @@ export function validateCsv(
 
   const csvSha256 = createHash('sha256').update(raw, 'utf-8').digest('hex');
 
-  const lines = raw.split('\n');
-  const header = lines[0] ?? '';
-  const dataLines = lines.slice(1).filter((l) => l.trim() !== '');
+  // ── Parsear el CSV completo respetando RFC 4180 ───────────────────────────
+  // El parser maneja campos entre comillas que pueden contener \n, \r\n y comas.
+  const allRows = parseCsv(raw);
+  if (allRows.length === 0) {
+    return {
+      ok: false,
+      errors: ['El archivo CSV está vacío.'],
+      rowCount: 0,
+      uniqueUsernames: 0,
+      csvSha256,
+    };
+  }
 
   // ── Cabecera exacta ───────────────────────────────────────────────────────
-  if (header !== CSV_HEADER) {
-    errors.push(`Cabecera incorrecta. Esperada: "${CSV_HEADER}". Encontrada: "${header}".`);
+  const headerRow = allRows[0] ?? [];
+  const headerLine = headerRow.join(',');
+  if (headerLine !== CSV_HEADER) {
+    errors.push(`Cabecera incorrecta. Esperada: "${CSV_HEADER}". Encontrada: "${headerLine}".`);
+  }
+  if (headerRow.length !== 22) {
+    errors.push(`La cabecera tiene ${headerRow.length} columnas; se esperan 22.`);
   }
 
-  const headerCols = CSV_HEADER.split(',');
-  if (headerCols.length !== 22) {
-    errors.push(`La cabecera tiene ${headerCols.length} columnas; se esperan 22.`);
+  const dataRows = allRows.slice(1);
+
+  // ── Filas vacías internas ─────────────────────────────────────────────────
+  // Una fila "vacía" es aquella donde todos los campos son cadena vacía.
+  const internalBlanks = dataRows.filter((r) => r.every((c) => c === ''));
+  if (internalBlanks.length > 0) {
+    errors.push(`El CSV contiene ${internalBlanks.length} fila(s) vacía(s) internas.`);
   }
+
+  const nonEmptyRows = dataRows.filter((r) => !r.every((c) => c === ''));
 
   // ── Cantidad de filas ─────────────────────────────────────────────────────
-  const rowCount = dataLines.length;
+  const rowCount = nonEmptyRows.length;
   if (rowCount !== authorizedUsers.length) {
     errors.push(
       `El CSV tiene ${rowCount} filas de datos; se esperan ${authorizedUsers.length} (usuarios autorizados).`,
     );
   }
 
-  // ── Usernames únicos y relación 1:1 ──────────────────────────────────────
+  // ── Índices de verificación ───────────────────────────────────────────────
   const authorizedUsernames = new Set(authorizedUsers.map((u) => u.cognitoUsername));
+  const expectedHashes = new Map<string, string>();
+  for (const u of authorizedUsers) {
+    expectedHashes.set(u.cognitoUsername, u.passwordHash);
+  }
+
   const foundUsernames = new Set<string>();
 
-  for (let i = 0; i < dataLines.length; i++) {
-    const line = dataLines[i] ?? '';
-    const cols = splitCsvRow(line);
+  for (let i = 0; i < nonEmptyRows.length; i++) {
+    const cols = nonEmptyRows[i] ?? [];
+    const rowNum = i + 2; // +1 cabecera, +1 base-1
 
     if (cols.length !== 22) {
-      errors.push(`Fila ${i + 2}: tiene ${cols.length} columnas; se esperan 22.`);
+      errors.push(`Fila ${rowNum}: tiene ${cols.length} columnas; se esperan 22.`);
       continue;
     }
 
@@ -91,23 +126,31 @@ export function validateCsv(
 
     // Username en el conjunto autorizado
     if (!authorizedUsernames.has(username)) {
-      errors.push(`Fila ${i + 2}: username "${username}" no está en el conjunto autorizado.`);
+      errors.push(`Fila ${rowNum}: username "${username}" no está en el conjunto autorizado.`);
     }
 
     // Sin duplicados de username
     if (foundUsernames.has(username)) {
-      errors.push(`Fila ${i + 2}: username duplicado "${username}".`);
+      errors.push(`Fila ${rowNum}: username duplicado "${username}".`);
     }
     foundUsernames.add(username);
 
     // email_verified debe ser FALSE
     if (emailVerified !== 'FALSE') {
-      errors.push(`Fila ${i + 2}: email_verified es "${emailVerified}"; se espera "FALSE".`);
+      errors.push(`Fila ${rowNum}: email_verified es "${emailVerified}"; se espera "FALSE".`);
     }
 
     // Formato bcrypt básico — sin imprimir el hash
     if (!passwordHash.startsWith('$2a$')) {
-      errors.push(`Fila ${i + 2}: password_hash no tiene formato bcrypt $2a$.`);
+      errors.push(`Fila ${rowNum}: password_hash no tiene formato bcrypt $2a$.`);
+    }
+
+    // Preservación exacta del hash — sin imprimir el valor
+    const expected = expectedHashes.get(username);
+    if (expected !== undefined && passwordHash !== expected) {
+      errors.push(
+        `Fila ${rowNum}: el hash de "${username}" no coincide con el original de MongoDB.`,
+      );
     }
   }
 
@@ -116,38 +159,6 @@ export function validateCsv(
     if (!foundUsernames.has(username)) {
       errors.push(`Usuario autorizado "${username}" no encontrado en el CSV.`);
     }
-  }
-
-  // ── Preservación exacta de hashes ────────────────────────────────────────
-  // Construir índice username → hash esperado
-  const expectedHashes = new Map<string, string>();
-  for (const u of authorizedUsers) {
-    expectedHashes.set(u.cognitoUsername, u.passwordHash);
-  }
-
-  for (let i = 0; i < dataLines.length; i++) {
-    const line = dataLines[i] ?? '';
-    const cols = splitCsvRow(line);
-    if (cols.length !== 22) continue;
-
-    const username = cols[20] ?? '';
-    const rawHash = cols[21] ?? '';
-    // Desescapar el hash si fue envuelto en comillas por escapeCsvValue
-    const hash = unescapeCsvValue(rawHash);
-    const expected = expectedHashes.get(username);
-
-    if (expected !== undefined && hash !== expected) {
-      // No imprimir el hash en el error
-      errors.push(
-        `Fila ${i + 2}: el hash de "${username}" no coincide con el original de MongoDB.`,
-      );
-    }
-  }
-
-  // ── Verificar que el CSV no contiene filas vacías internas ────────────────
-  const internalBlanks = lines.slice(1, lines.length - 1).filter((l) => l.trim() === '');
-  if (internalBlanks.length > 0) {
-    errors.push(`El CSV contiene ${internalBlanks.length} fila(s) vacía(s) internas.`);
   }
 
   return {
@@ -160,54 +171,81 @@ export function validateCsv(
 }
 
 /**
- * Divide una fila CSV respetando valores entre comillas dobles.
- * Maneja comillas dobles escapadas ("").
+ * Parsea un string CSV completo conforme a RFC 4180.
+ *
+ * - Los campos entre comillas dobles pueden contener comas, saltos de línea
+ *   y comillas dobles escapadas ("").
+ * - No asume que cada línea física es un registro.
+ * - Retorna un array de filas, cada fila es un array de strings sin escapar.
  */
-function splitCsvRow(line: string): string[] {
-  const cols: string[] = [];
-  let current = '';
+function parseCsv(raw: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
   let inQuotes = false;
+  let i = 0;
 
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        current += '"';
+  while (i < raw.length) {
+    const ch = raw[i];
+
+    if (inQuotes) {
+      if (ch === '"') {
+        if (raw[i + 1] === '"') {
+          // Comilla doble escapada
+          field += '"';
+          i += 2;
+        } else {
+          // Cierre de campo entre comillas
+          inQuotes = false;
+          i++;
+        }
+      } else {
+        field += ch ?? '';
+        i++;
+      }
+    } else {
+      if (ch === '"') {
+        inQuotes = true;
+        i++;
+      } else if (ch === ',') {
+        row.push(field);
+        field = '';
+        i++;
+      } else if (ch === '\r' && raw[i + 1] === '\n') {
+        // CRLF
+        row.push(field);
+        field = '';
+        rows.push(row);
+        row = [];
+        i += 2;
+      } else if (ch === '\n') {
+        // LF
+        row.push(field);
+        field = '';
+        rows.push(row);
+        row = [];
         i++;
       } else {
-        inQuotes = !inQuotes;
+        field += ch ?? '';
+        i++;
       }
-    } else if (ch === ',' && !inQuotes) {
-      cols.push(current);
-      current = '';
-    } else {
-      current += ch ?? '';
     }
   }
-  cols.push(current);
-  return cols;
-}
 
-/**
- * Invierte el escape CSV aplicado por escapeCsvValue.
- * Solo desenvuelve comillas externas y desdobla comillas internas.
- */
-function unescapeCsvValue(value: string): string {
-  if (value.startsWith('"') && value.endsWith('"')) {
-    return value.slice(1, -1).replace(/""/g, '"');
+  // Última fila (sin terminador final)
+  if (field !== '' || row.length > 0) {
+    row.push(field);
+    rows.push(row);
   }
-  return value;
+
+  return rows;
 }
 
 /**
- * Genera la huella SHA-256 del contenido de un archivo.
+ * Genera la huella SHA-256 del contenido binario de un archivo.
  * Usada para almacenar en el manifest privado y verificar integridad posterior.
  */
 export function computeFileSha256(filePath: string): string {
   const content = readFileSync(filePath);
   return createHash('sha256').update(content).digest('hex');
 }
-
-// Re-exportar escapeCsvValue para que los tests puedan verificar el escape
-// sin importar desde utils directamente.
-export { escapeCsvValue };

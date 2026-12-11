@@ -72,6 +72,11 @@ export function buildFullPlan(allValidated: readonly ValidatedUser[]): FullPlanR
   // Excluye planId y generatedAt (variables entre ejecuciones).
   // Excluye passwordHash (nunca presente en FullPlanEntry).
   // Orden estable por mongoId — independiente del orden de MongoDB.
+  //
+  // LIMITACIÓN CONOCIDA: el digest incluye bcryptCost pero no el valor del hash.
+  // No detecta una modificación de contraseña que conserve el mismo costo bcrypt.
+  // La verificación de integridad byte a byte del hash se realiza en validateCsv()
+  // comparando el CSV contra los usuarios autorizados en el momento de exportar.
   const digestEntries = [...entries]
     .sort((a, b) => a.mongoId.localeCompare(b.mongoId))
     .map((e) => ({

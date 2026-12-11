@@ -21,10 +21,7 @@
     "migration:discover": "tsx scripts/migration/cognito/discover-users.ts",
     "migration:plan": "tsx scripts/migration/cognito/run-migration.ts --plan",
     "migration:export": "tsx scripts/migration/cognito/run-migration.ts --export",
-    "migration:reconcile": "tsx scripts/migration/cognito/run-migration.ts --reconcile",
-    "pilot:plan": "tsx scripts/migration/cognito/run-pilot.ts --plan",
-    "pilot:export": "tsx scripts/migration/cognito/run-pilot.ts --export",
-    "pilot:reconcile": "tsx scripts/migration/cognito/run-pilot.ts --reconcile"
+    "migration:reconcile": "tsx scripts/migration/cognito/run-migration.ts --reconcile"
   },
   "dependencies": {
     "decimal.js": "10.6.0",
