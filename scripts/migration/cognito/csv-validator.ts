@@ -4,24 +4,29 @@
  * Comprueba la integridad estructural y de contenido del CSV generado por
  * exportCognitoCsv, sin depender del estado interno del exportador.
  *
- * El parser CSV respeta el estándar RFC 4180: los campos entre comillas dobles
- * pueden contener comas, comillas dobles escapadas ("") y saltos de línea.
- * No asume que cada línea física corresponde a un registro.
+ * El parser CSV respeta RFC 4180: los campos entre comillas dobles pueden
+ * contener comas, comillas dobles escapadas ("") y saltos de línea.
+ * Rechaza CSV malformado: comillas sin cerrar, comillas mal posicionadas.
  *
  * No imprime hashes ni contraseñas durante las verificaciones.
  * No modifica el archivo CSV.
  *
  * Limitación conocida de planDigest:
- *   El planDigest no incluye el valor de passwordHash — solo incluye bcryptCost.
- *   Por tanto, no detecta una modificación de contraseña que conserve el mismo
- *   costo bcrypt. La verificación de preservación byte a byte del hash se realiza
- *   aquí, en validateCsv(), comparando el CSV contra los usuarios autorizados.
- *   No afirmar que planDigest garantiza integridad de contraseñas.
+ *   planDigest incluye bcryptCost pero no el valor del hash. No detecta una
+ *   modificación de contraseña que conserve el mismo costo bcrypt.
+ *   La verificación byte a byte del hash se realiza aquí, en validateCsv().
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { CSV_HEADER } from './export-cognito-csv.js';
 import type { ValidatedUser } from './models.js';
+
+// Índices de columnas pobladas (deben coincidir con export-cognito-csv.ts)
+const COL_EMAIL_VERIFIED = 8;
+const COL_EMAIL = 13;
+const COL_MFA_ENABLED = 19;
+const COL_USERNAME = 20;
+const COL_PASSWORD_HASH = 21;
 
 export interface CsvValidationResult {
   readonly ok: boolean;
@@ -33,6 +38,9 @@ export interface CsvValidationResult {
 
 /**
  * Valida el CSV generado contra el conjunto de usuarios autorizados.
+ *
+ * Verifica por cada fila: username, email, email_verified, mfa_enabled,
+ * formato bcrypt y preservación exacta del hash.
  *
  * @param csvPath         Ruta al archivo CSV a verificar.
  * @param authorizedUsers Usuarios ELIGIBLE que deben aparecer en el CSV.
@@ -61,8 +69,18 @@ export function validateCsv(
   const csvSha256 = createHash('sha256').update(raw, 'utf-8').digest('hex');
 
   // ── Parsear el CSV completo respetando RFC 4180 ───────────────────────────
-  // El parser maneja campos entre comillas que pueden contener \n, \r\n y comas.
-  const allRows = parseCsv(raw);
+  const parseResult = parseCsv(raw);
+  if (!parseResult.ok) {
+    return {
+      ok: false,
+      errors: [parseResult.error],
+      rowCount: 0,
+      uniqueUsernames: 0,
+      csvSha256,
+    };
+  }
+
+  const allRows = parseResult.rows;
   if (allRows.length === 0) {
     return {
       ok: false,
@@ -86,7 +104,6 @@ export function validateCsv(
   const dataRows = allRows.slice(1);
 
   // ── Filas vacías internas ─────────────────────────────────────────────────
-  // Una fila "vacía" es aquella donde todos los campos son cadena vacía.
   const internalBlanks = dataRows.filter((r) => r.every((c) => c === ''));
   if (internalBlanks.length > 0) {
     errors.push(`El CSV contiene ${internalBlanks.length} fila(s) vacía(s) internas.`);
@@ -103,10 +120,9 @@ export function validateCsv(
   }
 
   // ── Índices de verificación ───────────────────────────────────────────────
-  const authorizedUsernames = new Set(authorizedUsers.map((u) => u.cognitoUsername));
-  const expectedHashes = new Map<string, string>();
+  const authorizedByUsername = new Map<string, ValidatedUser>();
   for (const u of authorizedUsers) {
-    expectedHashes.set(u.cognitoUsername, u.passwordHash);
+    authorizedByUsername.set(u.cognitoUsername, u);
   }
 
   const foundUsernames = new Set<string>();
@@ -120,12 +136,15 @@ export function validateCsv(
       continue;
     }
 
-    const username = cols[20] ?? '';
-    const emailVerified = cols[8] ?? '';
-    const passwordHash = cols[21] ?? '';
+    const username = cols[COL_USERNAME] ?? '';
+    const emailInCsv = cols[COL_EMAIL] ?? '';
+    const emailVerified = cols[COL_EMAIL_VERIFIED] ?? '';
+    const mfaEnabled = cols[COL_MFA_ENABLED] ?? '';
+    const passwordHash = cols[COL_PASSWORD_HASH] ?? '';
 
     // Username en el conjunto autorizado
-    if (!authorizedUsernames.has(username)) {
+    const authorizedUser = authorizedByUsername.get(username);
+    if (!authorizedUser) {
       errors.push(`Fila ${rowNum}: username "${username}" no está en el conjunto autorizado.`);
     }
 
@@ -135,9 +154,21 @@ export function validateCsv(
     }
     foundUsernames.add(username);
 
+    // Email coincide exactamente con el esperado para este username
+    if (authorizedUser && emailInCsv !== authorizedUser.normalizedEmail) {
+      errors.push(
+        `Fila ${rowNum}: el email de "${username}" no coincide con el registrado en MongoDB.`,
+      );
+    }
+
     // email_verified debe ser FALSE
     if (emailVerified !== 'FALSE') {
       errors.push(`Fila ${rowNum}: email_verified es "${emailVerified}"; se espera "FALSE".`);
+    }
+
+    // cognito:mfa_enabled debe ser FALSE
+    if (mfaEnabled !== 'FALSE') {
+      errors.push(`Fila ${rowNum}: cognito:mfa_enabled es "${mfaEnabled}"; se espera "FALSE".`);
     }
 
     // Formato bcrypt básico — sin imprimir el hash
@@ -146,8 +177,7 @@ export function validateCsv(
     }
 
     // Preservación exacta del hash — sin imprimir el valor
-    const expected = expectedHashes.get(username);
-    if (expected !== undefined && passwordHash !== expected) {
+    if (authorizedUser && passwordHash !== authorizedUser.passwordHash) {
       errors.push(
         `Fila ${rowNum}: el hash de "${username}" no coincide con el original de MongoDB.`,
       );
@@ -155,7 +185,7 @@ export function validateCsv(
   }
 
   // ── Todos los usuarios autorizados están en el CSV ────────────────────────
-  for (const username of authorizedUsernames) {
+  for (const username of authorizedByUsername.keys()) {
     if (!foundUsernames.has(username)) {
       errors.push(`Usuario autorizado "${username}" no encontrado en el CSV.`);
     }
@@ -170,15 +200,23 @@ export function validateCsv(
   };
 }
 
+// ─── Parser RFC 4180 ─────────────────────────────────────────────────────────
+
+type ParseCsvResult =
+  { readonly ok: true; readonly rows: string[][] } | { readonly ok: false; readonly error: string };
+
 /**
  * Parsea un string CSV completo conforme a RFC 4180.
  *
- * - Los campos entre comillas dobles pueden contener comas, saltos de línea
- *   y comillas dobles escapadas ("").
- * - No asume que cada línea física es un registro.
- * - Retorna un array de filas, cada fila es un array de strings sin escapar.
+ * Rechaza CSV malformado:
+ *   - Comillas sin cerrar al final del archivo.
+ *   - Caracteres después del cierre de comillas (antes de coma o fin de línea).
+ *
+ * Acepta:
+ *   - Campos entre comillas con comas, saltos de línea y comillas dobles ("").
+ *   - Terminadores LF y CRLF.
  */
-function parseCsv(raw: string): string[][] {
+function parseCsv(raw: string): ParseCsvResult {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -191,11 +229,18 @@ function parseCsv(raw: string): string[][] {
     if (inQuotes) {
       if (ch === '"') {
         if (raw[i + 1] === '"') {
-          // Comilla doble escapada
+          // Comilla doble escapada ("")
           field += '"';
           i += 2;
         } else {
-          // Cierre de campo entre comillas
+          // Cierre de campo entre comillas — el siguiente debe ser , \r \n o EOF
+          const next = raw[i + 1];
+          if (next !== undefined && next !== ',' && next !== '\r' && next !== '\n') {
+            return {
+              ok: false,
+              error: `CSV malformado: carácter inesperado después del cierre de comillas en posición ${i + 1}.`,
+            };
+          }
           inQuotes = false;
           i++;
         }
@@ -205,6 +250,13 @@ function parseCsv(raw: string): string[][] {
       }
     } else {
       if (ch === '"') {
+        if (field !== '') {
+          // Comilla de apertura en medio de un campo sin comillas
+          return {
+            ok: false,
+            error: `CSV malformado: comilla de apertura inesperada en posición ${i} (campo ya iniciado sin comillas).`,
+          };
+        }
         inQuotes = true;
         i++;
       } else if (ch === ',') {
@@ -212,14 +264,12 @@ function parseCsv(raw: string): string[][] {
         field = '';
         i++;
       } else if (ch === '\r' && raw[i + 1] === '\n') {
-        // CRLF
         row.push(field);
         field = '';
         rows.push(row);
         row = [];
         i += 2;
       } else if (ch === '\n') {
-        // LF
         row.push(field);
         field = '';
         rows.push(row);
@@ -232,13 +282,21 @@ function parseCsv(raw: string): string[][] {
     }
   }
 
+  // Comilla sin cerrar al final del archivo
+  if (inQuotes) {
+    return {
+      ok: false,
+      error: 'CSV malformado: comilla sin cerrar al final del archivo.',
+    };
+  }
+
   // Última fila (sin terminador final)
   if (field !== '' || row.length > 0) {
     row.push(field);
     rows.push(row);
   }
 
-  return rows;
+  return { ok: true, rows };
 }
 
 /**

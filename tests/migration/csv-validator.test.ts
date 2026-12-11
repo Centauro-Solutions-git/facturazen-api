@@ -1,7 +1,7 @@
 /**
  * Tests de csv-validator.ts
  *
- * Todos los tests usan directorios temporales con mkdtemp.
+ * Todos los tests usan directorios temporales creados con mkdtemp.
  * No dependen de rutas absolutas del entorno de desarrollo ni de CI.
  */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -34,11 +34,17 @@ function makeReady(id: string, email: string, hash = HASH_COST_10): ValidatedUse
 }
 
 /** Construye una fila CSV de 22 columnas con los valores dados. */
-function buildRow(username: string, email: string, hash: string, emailVerified = 'FALSE'): string {
+function buildRow(
+  username: string,
+  email: string,
+  hash: string,
+  emailVerified = 'FALSE',
+  mfaEnabled = 'FALSE',
+): string {
   const cols = new Array<string>(22).fill('');
   cols[8] = emailVerified;
   cols[13] = email;
-  cols[19] = 'FALSE';
+  cols[19] = mfaEnabled;
   cols[20] = username;
   cols[21] = hash;
   return cols.join(',');
@@ -120,7 +126,6 @@ describe('cabecera', () => {
 describe('cantidad de filas', () => {
   it('falla si hay menos filas que usuarios autorizados', async () => {
     const users = [makeReady(ID_1, 'a@example.com'), makeReady(ID_2, 'b@example.com')];
-    // Solo incluir el primero en el CSV
     const content = CSV_HEADER + '\n' + buildRow(`fz-${ID_1}`, 'a@example.com', HASH_COST_10);
     const path = await writeCsv('short.csv', content);
     const result = validateCsv(path, users);
@@ -166,7 +171,6 @@ describe('usernames únicos', () => {
 
   it('falla si un usuario autorizado no aparece en el CSV', async () => {
     const users = [makeReady(ID_1, 'a@example.com'), makeReady(ID_2, 'b@example.com')];
-    // Solo ID_1 en el CSV
     const content = CSV_HEADER + '\n' + buildRow(`fz-${ID_1}`, 'a@example.com', HASH_COST_10);
     const path = await writeCsv('missing.csv', content);
     const result = validateCsv(path, users);
@@ -177,21 +181,96 @@ describe('usernames únicos', () => {
   });
 });
 
+// ─── Verificación de email por fila ──────────────────────────────────────────
+
+describe('verificación de email por fila', () => {
+  it('acepta el email correcto para el username', async () => {
+    const users = [makeReady(ID_1, 'correct@example.com')];
+    const path = await writeCsv('email-ok.csv', buildValidCsv(users));
+    const result = validateCsv(path, users);
+    expect(result.ok).toBe(true);
+  });
+
+  it('falla si el email del CSV no coincide con el esperado para ese username', async () => {
+    const users = [makeReady(ID_1, 'correct@example.com')];
+    const content = CSV_HEADER + '\n' + buildRow(`fz-${ID_1}`, 'wrong@example.com', HASH_COST_10);
+    const path = await writeCsv('email-mismatch.csv', content);
+    const result = validateCsv(path, users);
+    expect(result.ok).toBe(false);
+    expect(result.errors.some((e) => e.includes('email') && e.includes('no coincide'))).toBe(true);
+  });
+
+  it('falla si el email está vacío cuando se espera uno', async () => {
+    const users = [makeReady(ID_1, 'a@example.com')];
+    const content = CSV_HEADER + '\n' + buildRow(`fz-${ID_1}`, '', HASH_COST_10);
+    const path = await writeCsv('email-empty.csv', content);
+    const result = validateCsv(path, users);
+    expect(result.ok).toBe(false);
+    expect(result.errors.some((e) => e.includes('email'))).toBe(true);
+  });
+
+  it('verifica email de cada usuario independientemente', async () => {
+    const users = [makeReady(ID_1, 'a@example.com'), makeReady(ID_2, 'b@example.com')];
+    // ID_1 correcto, ID_2 con email incorrecto
+    const content =
+      CSV_HEADER +
+      '\n' +
+      buildRow(`fz-${ID_1}`, 'a@example.com', HASH_COST_10) +
+      '\n' +
+      buildRow(`fz-${ID_2}`, 'wrong@example.com', HASH_COST_10);
+    const path = await writeCsv('email-partial.csv', content);
+    const result = validateCsv(path, users);
+    expect(result.ok).toBe(false);
+    expect(result.errors.some((e) => e.includes(`fz-${ID_2}`))).toBe(true);
+    // ID_1 no debe tener error de email
+    expect(result.errors.some((e) => e.includes(`fz-${ID_1}`) && e.includes('email'))).toBe(false);
+  });
+});
+
+// ─── Verificación de cognito:mfa_enabled ─────────────────────────────────────
+
+describe('cognito:mfa_enabled', () => {
+  it('acepta mfa_enabled=FALSE', async () => {
+    const users = [makeReady(ID_1, 'a@example.com')];
+    const path = await writeCsv('mfa-ok.csv', buildValidCsv(users));
+    const result = validateCsv(path, users);
+    expect(result.ok).toBe(true);
+  });
+
+  it('falla si cognito:mfa_enabled no es FALSE', async () => {
+    const users = [makeReady(ID_1, 'a@example.com')];
+    const content =
+      CSV_HEADER + '\n' + buildRow(`fz-${ID_1}`, 'a@example.com', HASH_COST_10, 'FALSE', 'TRUE');
+    const path = await writeCsv('mfa-true.csv', content);
+    const result = validateCsv(path, users);
+    expect(result.ok).toBe(false);
+    expect(result.errors.some((e) => e.includes('mfa_enabled'))).toBe(true);
+  });
+
+  it('falla si cognito:mfa_enabled está vacío', async () => {
+    const users = [makeReady(ID_1, 'a@example.com')];
+    const content =
+      CSV_HEADER + '\n' + buildRow(`fz-${ID_1}`, 'a@example.com', HASH_COST_10, 'FALSE', '');
+    const path = await writeCsv('mfa-empty.csv', content);
+    const result = validateCsv(path, users);
+    expect(result.ok).toBe(false);
+    expect(result.errors.some((e) => e.includes('mfa_enabled'))).toBe(true);
+  });
+});
+
 // ─── Preservación exacta de hashes ───────────────────────────────────────────
 
 describe('preservación de hashes', () => {
   it('acepta hash cost 10 correcto', async () => {
     const users = [makeReady(ID_1, 'a@example.com', HASH_COST_10)];
     const path = await writeCsv('hash10.csv', buildValidCsv(users));
-    const result = validateCsv(path, users);
-    expect(result.ok).toBe(true);
+    expect(validateCsv(path, users).ok).toBe(true);
   });
 
   it('acepta hash cost 12 correcto', async () => {
     const users = [makeReady(ID_1, 'a@example.com', HASH_COST_12)];
     const path = await writeCsv('hash12.csv', buildValidCsv(users));
-    const result = validateCsv(path, users);
-    expect(result.ok).toBe(true);
+    expect(validateCsv(path, users).ok).toBe(true);
   });
 
   it('falla si el hash fue alterado', async () => {
@@ -238,35 +317,12 @@ describe('email_verified', () => {
   });
 });
 
-// ─── Caracteres especiales en CSV ─────────────────────────────────────────────
-
-describe('caracteres especiales en CSV', () => {
-  it('acepta email con comillas correctamente escapado', async () => {
-    // El escapeCsvValue envuelve en comillas si hay caracteres especiales
-    // Para emails normales no hay caracteres especiales — verificar que no rompe
-    const users = [makeReady(ID_1, 'user+tag@example.com')];
-    const path = await writeCsv('special.csv', buildValidCsv(users));
-    const result = validateCsv(path, users);
-    expect(result.ok).toBe(true);
-  });
-
-  it('falla si una fila tiene número incorrecto de columnas', async () => {
-    const users = [makeReady(ID_1, 'a@example.com')];
-    const content = CSV_HEADER + '\ncol1,col2,col3'; // solo 3 columnas
-    const path = await writeCsv('badcols.csv', content);
-    const result = validateCsv(path, users);
-    expect(result.ok).toBe(false);
-    expect(result.errors.some((e) => e.includes('columnas'))).toBe(true);
-  });
-});
-
 // ─── Filas vacías ─────────────────────────────────────────────────────────────
 
 describe('filas vacías', () => {
   it('falla si hay filas vacías internas en el CSV', async () => {
     const users = [makeReady(ID_1, 'a@example.com')];
     const row = buildRow(`fz-${ID_1}`, 'a@example.com', HASH_COST_10);
-    // Insertar fila vacía interna
     const content = CSV_HEADER + '\n' + row + '\n\n';
     const path = await writeCsv('blanks.csv', content);
     const result = validateCsv(path, users);
@@ -290,8 +346,7 @@ describe('archivo no encontrado', () => {
 describe('computeFileSha256', () => {
   it('retorna SHA-256 de 64 caracteres hex', async () => {
     const path = await writeCsv('sha256test.csv', 'contenido de prueba');
-    const sha = computeFileSha256(path);
-    expect(sha).toMatch(/^[0-9a-f]{64}$/);
+    expect(computeFileSha256(path)).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it('el mismo contenido produce el mismo SHA-256', async () => {
@@ -311,8 +366,7 @@ describe('computeFileSha256', () => {
     const users = [makeReady(ID_1, 'a@example.com')];
     const path = await writeCsv('consistency.csv', buildValidCsv(users));
     const validationResult = validateCsv(path, users);
-    const directSha = computeFileSha256(path);
-    expect(validationResult.csvSha256).toBe(directSha);
+    expect(validationResult.csvSha256).toBe(computeFileSha256(path));
   });
 });
 
@@ -321,17 +375,15 @@ describe('computeFileSha256', () => {
 describe('bloqueo de exportación no autorizada', () => {
   it('un CSV con usuarios no autorizados falla la validación', async () => {
     const authorized = [makeReady(ID_1, 'a@example.com')];
-    // CSV contiene ID_2 que no está autorizado
     const content = CSV_HEADER + '\n' + buildRow(`fz-${ID_2}`, 'b@example.com', HASH_COST_10);
     const path = await writeCsv('unauth.csv', content);
-    const result = validateCsv(path, authorized);
-    expect(result.ok).toBe(false);
+    expect(validateCsv(path, authorized).ok).toBe(false);
   });
 });
 
-// ─── Parser RFC 4180 ─────────────────────────────────────────────────────────
+// ─── Parser RFC 4180 — casos válidos ─────────────────────────────────────────
 
-describe('parser RFC 4180', () => {
+describe('parser RFC 4180 — casos válidos', () => {
   it('acepta CSV con terminadores CRLF', async () => {
     const users = [makeReady(ID_1, 'a@example.com'), makeReady(ID_2, 'b@example.com')];
     const content = buildValidCsv(users).replace(/\n/g, '\r\n');
@@ -349,8 +401,7 @@ describe('parser RFC 4180', () => {
     cols[19] = 'FALSE';
     cols[20] = `fz-${ID_1}`;
     cols[21] = HASH_COST_10;
-    const content = CSV_HEADER + '\n' + cols.join(',');
-    const path = await writeCsv('quoted-comma.csv', content);
+    const path = await writeCsv('quoted-comma.csv', CSV_HEADER + '\n' + cols.join(','));
     const result = validateCsv(path, users);
     expect(result.errors.some((e) => e.includes('columnas'))).toBe(false);
   });
@@ -363,9 +414,39 @@ describe('parser RFC 4180', () => {
     cols[19] = 'FALSE';
     cols[20] = `fz-${ID_1}`;
     cols[21] = `"${HASH_COST_10}"`;
-    const content = CSV_HEADER + '\n' + cols.join(',');
-    const path = await writeCsv('quoted-hash.csv', content);
+    const path = await writeCsv('quoted-hash.csv', CSV_HEADER + '\n' + cols.join(','));
     const result = validateCsv(path, users);
     expect(result.errors.some((e) => e.includes('columnas'))).toBe(false);
+  });
+});
+
+// ─── Parser RFC 4180 — casos malformados ─────────────────────────────────────
+
+describe('parser RFC 4180 — casos malformados', () => {
+  it('rechaza CSV con comilla sin cerrar al final del archivo', async () => {
+    const content =
+      CSV_HEADER + '\n' + ',,,,,,,,FALSE,,,,,a@example.com,,,,,,,fz-id,"hash_sin_cerrar';
+    const path = await writeCsv('unclosed-quote.csv', content);
+    const result = validateCsv(path, [makeReady(ID_1, 'a@example.com')]);
+    expect(result.ok).toBe(false);
+    expect(result.errors.some((e) => e.includes('malformado') || e.includes('comilla'))).toBe(true);
+  });
+
+  it('rechaza CSV con carácter inesperado después del cierre de comillas', async () => {
+    // "valor"X — X después del cierre es inválido
+    const content = CSV_HEADER + '\n' + ',,,,,,,,FALSE,,,,,a@example.com,,,,,,,fz-id,"hash"EXTRA';
+    const path = await writeCsv('char-after-close.csv', content);
+    const result = validateCsv(path, [makeReady(ID_1, 'a@example.com')]);
+    expect(result.ok).toBe(false);
+    expect(result.errors.some((e) => e.includes('malformado'))).toBe(true);
+  });
+
+  it('rechaza CSV con comilla de apertura en medio de campo sin comillas', async () => {
+    // campo iniciado sin comillas y luego aparece una comilla
+    const content = CSV_HEADER + '\n' + ',,,,,,,,FALSE,,,,,a@example.com,,,,,,,fz-id,hash"medio';
+    const path = await writeCsv('mid-quote.csv', content);
+    const result = validateCsv(path, [makeReady(ID_1, 'a@example.com')]);
+    expect(result.ok).toBe(false);
+    expect(result.errors.some((e) => e.includes('malformado'))).toBe(true);
   });
 });

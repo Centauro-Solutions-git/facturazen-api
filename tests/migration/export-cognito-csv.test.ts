@@ -112,11 +112,18 @@ describe('dry-run', () => {
 // ─── Exportación real ─────────────────────────────────────────────────────────
 
 describe('exportación real (dryRun=false)', () => {
+  const APPROVED_IDS = new Set(['507f1f77bcf86cd799439011']);
+  const PLAN_ID = 'test-plan-id-001';
+  const PLAN_DIGEST = 'a'.repeat(64);
+
   it('genera CSV con permisos 0o600', async () => {
     const result = await exportCognitoCsv([makeReady()], {
       outputDir: testOutputDir,
       projectRoot: fakeRoot,
       dryRun: false,
+      approvedMongoIds: APPROVED_IDS,
+      approvedPlanId: PLAN_ID,
+      approvedPlanDigest: PLAN_DIGEST,
     });
     expect(result.csvPath).not.toBeNull();
     const csvPath = result.csvPath;
@@ -130,34 +137,36 @@ describe('exportación real (dryRun=false)', () => {
       outputDir: testOutputDir,
       projectRoot: fakeRoot,
       dryRun: false,
+      approvedMongoIds: APPROVED_IDS,
+      approvedPlanId: PLAN_ID,
+      approvedPlanDigest: PLAN_DIGEST,
     });
     const csvPath = result.csvPath;
     if (!csvPath) throw new Error('csvPath es null');
     const csv = await readFile(csvPath, 'utf-8');
-    // Verificar contra la constante exportada — fuente única de verdad
     expect(csv.split('\n')[0]).toBe(CSV_HEADER);
   });
 
   it('cabecera tiene exactamente 22 columnas en el orden correcto del User Pool DEV', () => {
     const columns = CSV_HEADER.split(',');
     expect(columns).toHaveLength(22);
-    // Columnas críticas verificadas contra get-csv-header us-west-2_pIZfZtFpx
     expect(columns[8]).toBe('email_verified');
     expect(columns[13]).toBe('email');
     expect(columns[19]).toBe('cognito:mfa_enabled');
     expect(columns[20]).toBe('cognito:username');
     expect(columns[21]).toBe('password_hash');
-    // cognito:password no existe en este User Pool
     expect(columns).not.toContain('cognito:password');
-    // name presente en posición 17
     expect(columns[17]).toBe('name');
   });
 
-  it('CSV no contiene columna cognito:password (nombre incorrecto para este User Pool)', async () => {
+  it('CSV no contiene columna cognito:password', async () => {
     const result = await exportCognitoCsv([makeReady()], {
       outputDir: testOutputDir,
       projectRoot: fakeRoot,
       dryRun: false,
+      approvedMongoIds: APPROVED_IDS,
+      approvedPlanId: PLAN_ID,
+      approvedPlanDigest: PLAN_DIGEST,
     });
     const csvPath = result.csvPath;
     if (!csvPath) throw new Error('csvPath es null');
@@ -170,6 +179,9 @@ describe('exportación real (dryRun=false)', () => {
       outputDir: testOutputDir,
       projectRoot: fakeRoot,
       dryRun: false,
+      approvedMongoIds: APPROVED_IDS,
+      approvedPlanId: PLAN_ID,
+      approvedPlanDigest: PLAN_DIGEST,
     });
     const csvPath = result.csvPath;
     if (!csvPath) throw new Error('csvPath es null');
@@ -182,17 +194,15 @@ describe('exportación real (dryRun=false)', () => {
       outputDir: testOutputDir,
       projectRoot: fakeRoot,
       dryRun: false,
+      approvedMongoIds: APPROVED_IDS,
+      approvedPlanId: PLAN_ID,
+      approvedPlanDigest: PLAN_DIGEST,
     });
     const csvPath = result.csvPath;
     if (!csvPath) throw new Error('csvPath es null');
     const csv = await readFile(csvPath, 'utf-8');
     const dataLines = csv.split('\n').slice(1).filter(Boolean);
-    expect(
-      dataLines.every((l) => {
-        const cols = l.split(',');
-        return cols[8] === 'FALSE';
-      }),
-    ).toBe(true);
+    expect(dataLines.every((l) => l.split(',')[8] === 'FALSE')).toBe(true);
   });
 
   it('exportedCount refleja usuarios exportados', async () => {
@@ -211,9 +221,114 @@ describe('exportación real (dryRun=false)', () => {
           normalizedEmail: 'b@example.com',
         }),
       ],
-      { outputDir: testOutputDir, projectRoot: fakeRoot, dryRun: false },
+      {
+        outputDir: testOutputDir,
+        projectRoot: fakeRoot,
+        dryRun: false,
+        approvedMongoIds: new Set(['507f1f77bcf86cd799439011', '507f1f77bcf86cd799439012']),
+        approvedPlanId: PLAN_ID,
+        approvedPlanDigest: PLAN_DIGEST,
+      },
     );
     expect(result.exportedCount).toBe(2);
+  });
+
+  it('genera export-manifest con csvSha256 y planId', async () => {
+    const result = await exportCognitoCsv([makeReady()], {
+      outputDir: testOutputDir,
+      projectRoot: fakeRoot,
+      dryRun: false,
+      approvedMongoIds: APPROVED_IDS,
+      approvedPlanId: PLAN_ID,
+      approvedPlanDigest: PLAN_DIGEST,
+    });
+    expect(result.exportManifestPath).not.toBeNull();
+    const manifestContent = JSON.parse(
+      await readFile(result.exportManifestPath ?? '', 'utf-8'),
+    ) as Record<string, unknown>;
+    expect(manifestContent['csvSha256']).toBe(result.csvSha256);
+    expect(manifestContent['planId']).toBe(PLAN_ID);
+    expect(manifestContent['planDigest']).toBe(PLAN_DIGEST);
+    expect(manifestContent['exportedCount']).toBe(1);
+  });
+
+  it('export-manifest tiene permisos 0o600', async () => {
+    const result = await exportCognitoCsv([makeReady()], {
+      outputDir: testOutputDir,
+      projectRoot: fakeRoot,
+      dryRun: false,
+      approvedMongoIds: APPROVED_IDS,
+      approvedPlanId: PLAN_ID,
+      approvedPlanDigest: PLAN_DIGEST,
+    });
+    if (!result.exportManifestPath) throw new Error('exportManifestPath es null');
+    const manifestStat = await stat(result.exportManifestPath);
+    expect(manifestStat.mode & 0o777).toBe(0o600);
+  });
+
+  it('export-manifest no contiene hashes bcrypt', async () => {
+    const result = await exportCognitoCsv([makeReady()], {
+      outputDir: testOutputDir,
+      projectRoot: fakeRoot,
+      dryRun: false,
+      approvedMongoIds: APPROVED_IDS,
+      approvedPlanId: PLAN_ID,
+      approvedPlanDigest: PLAN_DIGEST,
+    });
+    if (!result.exportManifestPath) throw new Error('exportManifestPath es null');
+    const content = await readFile(result.exportManifestPath, 'utf-8');
+    expect(content).not.toContain('$2a$');
+  });
+
+  it('lanza si dryRun=false sin approvedMongoIds', async () => {
+    await expect(
+      exportCognitoCsv([makeReady()], {
+        outputDir: testOutputDir,
+        projectRoot: fakeRoot,
+        dryRun: false,
+      }),
+    ).rejects.toThrow('approvedMongoIds');
+  });
+
+  it('lanza si dryRun=false sin approvedPlanId', async () => {
+    await expect(
+      exportCognitoCsv([makeReady()], {
+        outputDir: testOutputDir,
+        projectRoot: fakeRoot,
+        dryRun: false,
+        approvedMongoIds: APPROVED_IDS,
+      }),
+    ).rejects.toThrow('approvedPlanId');
+  });
+
+  it('excluye usuarios no aprobados aunque sean READY', async () => {
+    const users = [
+      makeReady({
+        mongoId: '507f1f77bcf86cd799439011',
+        cognitoUsername: 'fz-507f1f77bcf86cd799439011',
+        normalizedEmail: 'a@example.com',
+      }),
+      makeReady({
+        mongoId: '507f1f77bcf86cd799439012',
+        cognitoUsername: 'fz-507f1f77bcf86cd799439012',
+        normalizedEmail: 'b@example.com',
+      }),
+    ];
+    const result = await exportCognitoCsv(users, {
+      outputDir: testOutputDir,
+      projectRoot: fakeRoot,
+      dryRun: false,
+      approvedMongoIds: new Set(['507f1f77bcf86cd799439011']),
+      approvedPlanId: PLAN_ID,
+      approvedPlanDigest: PLAN_DIGEST,
+    });
+    expect(result.exportedCount).toBe(1);
+    expect(result.skippedCount).toBe(1);
+    const csvPath = result.csvPath;
+    if (!csvPath) throw new Error('csvPath es null');
+    const csv = await readFile(csvPath, 'utf-8');
+    expect(csv).toContain('fz-507f1f77bcf86cd799439011');
+    expect(csv).not.toContain('fz-507f1f77bcf86cd799439012');
   });
 });
 
@@ -236,7 +351,7 @@ describe('duplicados de email', () => {
     const result = await exportCognitoCsv(users, {
       outputDir: testOutputDir,
       projectRoot: fakeRoot,
-      dryRun: false,
+      dryRun: true,
     });
     expect(result.exportedCount).toBe(0);
     expect(result.skippedCount).toBe(2);

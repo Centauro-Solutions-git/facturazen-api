@@ -84,6 +84,25 @@ export interface MigrationReport {
   readonly bcryptCost12: number;
 }
 
+// ─── Manifest privado de exportación ───────────────────────────────────────────────────────
+
+/**
+ * Manifest privado generado junto al CSV de exportación.
+ *
+ * Almacena el SHA-256 del CSV y los identificadores del lote aprobado.
+ * Se escribe con permisos 0o600 en el mismo directorio que el CSV.
+ * No contiene hashes de contraseñas.
+ */
+export interface ExportManifest {
+  readonly exportedAt: string;
+  readonly planId: string;
+  readonly planDigest: string;
+  readonly csvPath: string;
+  readonly csvSha256: string;
+  readonly exportedCount: number;
+  readonly approvedMongoIds: readonly string[];
+}
+
 // ─── Plan completo (sin allowlist) ─────────────────────────────────────────
 
 /**

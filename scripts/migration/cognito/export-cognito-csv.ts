@@ -14,7 +14,12 @@ import { chmod, writeFile } from 'node:fs/promises';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import type { MigrationManifestEntry, MigrationReport, ValidatedUser } from './models.js';
+import type {
+  ExportManifest,
+  MigrationManifestEntry,
+  MigrationReport,
+  ValidatedUser,
+} from './models.js';
 import { escapeCsvValue, findDuplicateEmails, validateOutputPath } from './utils.js';
 
 // ─── Cabecera oficial del CSV de Cognito ─────────────────────────────────────
@@ -87,11 +92,26 @@ export interface ExportOptions {
    * Solo genera el reporte agregado y el manifest.
    */
   readonly dryRun: boolean;
+  /**
+   * Conjunto de mongoIds explícitamente aprobados para exportar.
+   * Requerido cuando dryRun=false. Si se provee en dry-run, también se valida.
+   *
+   * Garantiza que exportCognitoCsv() nunca exporte automáticamente todos los
+   * usuarios READY sin una autorización explícita por lote.
+   */
+  readonly approvedMongoIds?: ReadonlySet<string>;
+  /**
+   * planId y planDigest del plan aprobado.
+   * Requeridos cuando dryRun=false para vincular el CSV al plan.
+   */
+  readonly approvedPlanId?: string;
+  readonly approvedPlanDigest?: string;
 }
 
 export interface ExportResult {
-  readonly csvPath: string | null; // null en dry-run
-  readonly csvSha256: string | null; // SHA-256 del CSV; null en dry-run
+  readonly csvPath: string | null;
+  readonly csvSha256: string | null;
+  readonly exportManifestPath: string | null; // manifest privado con csvSha256; null en dry-run
   readonly manifestPath: string;
   readonly reportPath: string;
   readonly exceptionsPath: string;
@@ -107,7 +127,23 @@ export async function exportCognitoCsv(
   validatedUsers: readonly ValidatedUser[],
   options: ExportOptions,
 ): Promise<ExportResult> {
-  const { dryRun, outputDir, projectRoot } = options;
+  const { dryRun, outputDir, projectRoot, approvedMongoIds, approvedPlanId, approvedPlanDigest } =
+    options;
+
+  // ── Validar autorización del lote cuando no es dry-run ────────────────────
+  if (!dryRun) {
+    if (!approvedMongoIds || approvedMongoIds.size === 0) {
+      throw new Error(
+        'exportCognitoCsv: se requiere approvedMongoIds para exportar (dryRun=false). ' +
+          'No se permite exportar sin un lote explícitamente aprobado.',
+      );
+    }
+    if (!approvedPlanId || !approvedPlanDigest) {
+      throw new Error(
+        'exportCognitoCsv: se requieren approvedPlanId y approvedPlanDigest para exportar.',
+      );
+    }
+  }
 
   // Validar ruta de salida — lanza si está dentro del repositorio
   const safeOutputDir = validateOutputPath(outputDir, projectRoot);
@@ -126,9 +162,18 @@ export async function exportCognitoCsv(
   );
   const allDuplicateIds = new Set(allDuplicateGroups.flatMap((g) => g.mongoIds));
 
-  // Usuarios READY sin duplicados de email
-  const exportableUsers = readyUsers.filter((u) => !allDuplicateIds.has(u.mongoId));
+  // Usuarios READY sin duplicados de email — filtrados además por aprobación explícita
+  const exportableUsers = readyUsers.filter((u) => {
+    if (allDuplicateIds.has(u.mongoId)) return false;
+    // Si se provee approvedMongoIds, solo exportar los aprobados
+    if (approvedMongoIds) return approvedMongoIds.has(u.mongoId);
+    // En dry-run sin approvedMongoIds: incluir todos los elegibles (solo para reporte)
+    return true;
+  });
   const duplicateReadyUsers = readyUsers.filter((u) => allDuplicateIds.has(u.mongoId));
+  const notApprovedUsers = approvedMongoIds
+    ? readyUsers.filter((u) => !allDuplicateIds.has(u.mongoId) && !approvedMongoIds.has(u.mongoId))
+    : [];
 
   // ── Reporte agregado ──────────────────────────────────────────────────────
   const report: MigrationReport = {
@@ -180,6 +225,12 @@ export async function exportCognitoCsv(
       status: 'DUPLICATE_EMAIL' as const,
       reasons: [`email duplicado: ${u.normalizedEmail}`],
     })),
+    ...notApprovedUsers.map((u) => ({
+      mongoId: u.mongoId,
+      cognitoUsername: u.cognitoUsername,
+      status: 'NOT_APPROVED' as const,
+      reasons: ['usuario no incluido en el lote aprobado'],
+    })),
   ];
 
   // ── Escribir archivos — creación exclusiva, permisos 0o600 ───────────────
@@ -195,29 +246,42 @@ export async function exportCognitoCsv(
   // ── CSV sensible — solo si no es dry-run ─────────────────────────────────
   let csvPath: string | null = null;
   let csvSha256: string | null = null;
+  let exportManifestPath: string | null = null;
 
   if (!dryRun) {
     const csvLines = [CSV_HEADER];
-
     for (const user of exportableUsers) {
       csvLines.push(buildCsvRow(user.cognitoUsername, user.normalizedEmail, user.passwordHash));
     }
 
     csvPath = join(safeOutputDir, `cognito-import-${timestamp}.csv`);
     await writeExclusive(csvPath, csvLines.join('\n'));
-    // Calcular SHA-256 del CSV para almacenar en manifest privado
     csvSha256 = createHash('sha256').update(readFileSync(csvPath)).digest('hex');
+
+    // Manifest privado: vincula el CSV al plan aprobado y registra su SHA-256
+    const exportManifest: ExportManifest = {
+      exportedAt: now,
+      planId: approvedPlanId ?? '',
+      planDigest: approvedPlanDigest ?? '',
+      csvPath,
+      csvSha256,
+      exportedCount: exportableUsers.length,
+      approvedMongoIds: approvedMongoIds ? [...approvedMongoIds].sort() : [],
+    };
+    exportManifestPath = join(safeOutputDir, `export-manifest-${timestamp}.json`);
+    await writeExclusive(exportManifestPath, JSON.stringify(exportManifest, null, 2));
   }
 
   return {
     csvPath,
     csvSha256,
+    exportManifestPath,
     manifestPath,
     reportPath,
     exceptionsPath,
     report,
     manifest,
     exportedCount: dryRun ? 0 : exportableUsers.length,
-    skippedCount: skippedUsers.length + duplicateReadyUsers.length,
+    skippedCount: skippedUsers.length + duplicateReadyUsers.length + notApprovedUsers.length,
   };
 }
