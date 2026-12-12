@@ -30,7 +30,10 @@ import {
 } from '../../scripts/migration/cognito/export-authorization.js';
 import { validateCsv } from '../../scripts/migration/cognito/csv-validator.js';
 import { CSV_HEADER } from '../../scripts/migration/cognito/export-cognito-csv.js';
-import type { MongoUser } from '../../scripts/migration/cognito/models.js';
+import type {
+  EmailVerificationAttestation,
+  MongoUser,
+} from '../../scripts/migration/cognito/models.js';
 
 // ─── Fixtures sintéticos ──────────────────────────────────────────────────────
 //
@@ -83,6 +86,25 @@ async function readdirSafe(dir: string): Promise<string[]> {
   return readdir(dir).catch(() => []);
 }
 
+function makeVerifications(
+  mongoIds: string[],
+  normalizedEmails: string[],
+  planDigest: string,
+): ReadonlyMap<string, EmailVerificationAttestation> {
+  return new Map(
+    mongoIds.map((id, i) => [
+      id,
+      {
+        mongoId: id,
+        normalizedEmail: normalizedEmails[i] ?? '',
+        planDigest,
+        attestedBy: 'qa-e2e-operador',
+        attestedAt: '2024-01-15T10:00:00.000Z',
+      },
+    ]),
+  );
+}
+
 // ─── FLUJO POSITIVO COMPLETO ──────────────────────────────────────────────────
 
 describe('QA-E2E-01 — flujo completo con dos usuarios sintéticos', () => {
@@ -127,9 +149,15 @@ describe('QA-E2E-01 — flujo completo con dos usuarios sintéticos', () => {
     expect(approvalStat.mode & 0o777).toBe(0o600);
 
     // Paso 5: exportación coordinada (authorizeAndExport)
+    const emailVerifications = makeVerifications(
+      [MONGO_ID_1, MONGO_ID_2],
+      ['alice@example.com', 'bob@example.com'],
+      plan.planDigest,
+    );
     const exportResult = await authorizeAndExport(planPath, approvalPath, validated, {
       outputDir,
       projectRoot: fakeRoot,
+      emailVerifications,
     });
     expect(exportResult.ok).toBe(true);
     if (!exportResult.ok) throw new Error(exportResult.reason);
@@ -221,7 +249,7 @@ describe('QA-E2E-01 — flujo completo con dos usuarios sintéticos', () => {
     expect(migManifest.every((e) => e.exportedAt !== null)).toBe(true);
 
     // ── Verificación: validación CSV independiente ────────────────────────
-    const csvValidation = validateCsv(result.csvPath ?? '', validated);
+    const csvValidation = validateCsv(result.csvPath ?? '', validated, emailVerifications);
     expect(csvValidation.ok).toBe(true);
     expect(csvValidation.errors).toHaveLength(0);
     expect(csvValidation.rowCount).toBe(2);
@@ -457,9 +485,15 @@ describe('QA-E2E-01 — caso negativo: CSV falla la validación', () => {
       };
     };
 
+    const validateTestVerifications = makeVerifications(
+      [MONGO_ID_1, MONGO_ID_2],
+      ['alice@example.com', 'bob@example.com'],
+      plan.planDigest,
+    );
     const result = await authorizeAndExport(planPath, approvalPath, summary.validated, {
       outputDir,
       projectRoot: fakeRoot,
+      emailVerifications: validateTestVerifications,
       _validateCsvFn: failingValidateCsv,
     });
 
@@ -495,9 +529,15 @@ describe('QA-E2E-01 — caso negativo: fallo de publicación final', () => {
     // Publicar un lote previo exitoso para verificar que no se toca ante el fallo
     const approvalPath1 = join(testDir, 'approval1.json');
     createApproval(approvalPath1, plan.planDigest, new Set([MONGO_ID_1, MONGO_ID_2]), 'ops');
+    const priorVerifications = makeVerifications(
+      [MONGO_ID_1, MONGO_ID_2],
+      ['alice@example.com', 'bob@example.com'],
+      plan.planDigest,
+    );
     const priorResult = await authorizeAndExport(planPath, approvalPath1, summary.validated, {
       outputDir,
       projectRoot: fakeRoot,
+      emailVerifications: priorVerifications,
     });
     expect(priorResult.ok).toBe(true);
     const priorBatchDir = priorResult.ok ? dirname(priorResult.result.csvPath ?? '') : '';
@@ -518,6 +558,7 @@ describe('QA-E2E-01 — caso negativo: fallo de publicación final', () => {
     const result = await authorizeAndExport(planPath, approvalPath2, summary.validated, {
       outputDir,
       projectRoot: fakeRoot,
+      emailVerifications: priorVerifications,
       _renameFn: failingRename,
     });
 

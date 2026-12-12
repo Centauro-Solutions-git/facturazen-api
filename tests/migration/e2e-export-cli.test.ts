@@ -39,7 +39,10 @@ import {
   parseCognitoConfig,
   verifyCognitoDevTarget,
 } from '../../scripts/migration/cognito/cognito-config.js';
-import type { MongoUser } from '../../scripts/migration/cognito/models.js';
+import type {
+  EmailVerificationAttestation,
+  MongoUser,
+} from '../../scripts/migration/cognito/models.js';
 
 // ─── Fixtures sintéticos ──────────────────────────────────────────────────────
 
@@ -100,6 +103,36 @@ async function setupPlanAndApproval(
   const approvalPath = join(testDir, 'approval.json');
   createApproval(approvalPath, plan.planDigest, new Set(approvedIds), 'test-operador');
   return { planPath, approvalPath };
+}
+
+async function setupPlanAndApprovalWithVerifications(
+  users: MongoUser[],
+  approvedIds: string[],
+): Promise<{
+  planPath: string;
+  approvalPath: string;
+  emailVerifications: ReadonlyMap<string, EmailVerificationAttestation>;
+}> {
+  const summary = validateUsers(users);
+  const plan = buildFullPlan(summary.validated);
+  const planPath = join(testDir, 'plan.json');
+  await writeFile(planPath, JSON.stringify(plan), { encoding: 'utf-8', mode: 0o600 });
+  const approvalPath = join(testDir, 'approval.json');
+  createApproval(approvalPath, plan.planDigest, new Set(approvedIds), 'test-operador');
+  const approvedUsers = summary.validated.filter((u) => approvedIds.includes(u.mongoId));
+  const emailVerifications = new Map(
+    approvedUsers.map((u) => [
+      u.mongoId,
+      {
+        mongoId: u.mongoId,
+        normalizedEmail: u.normalizedEmail,
+        planDigest: plan.planDigest,
+        attestedBy: 'test-operador',
+        attestedAt: '2024-01-15T10:00:00.000Z',
+      } satisfies EmailVerificationAttestation,
+    ]),
+  );
+  return { planPath, approvalPath, emailVerifications };
 }
 
 async function readdirSafe(dir: string): Promise<string[]> {
@@ -439,12 +472,14 @@ describe('AUTH-MIG-04 — cambio de hash preservando costo bcrypt', () => {
 
 describe('AUTH-MIG-04 — publicación atómica', () => {
   it('el batchDir aparece completo o no aparece (sin staging residual)', async () => {
-    const { planPath, approvalPath } = await setupPlanAndApproval([USER1, USER2], [ID1, ID2]);
+    const { planPath, approvalPath, emailVerifications } =
+      await setupPlanAndApprovalWithVerifications([USER1, USER2], [ID1, ID2]);
     const summary = validateUsers([USER1, USER2]);
 
     const result = await authorizeAndExport(planPath, approvalPath, summary.validated, {
       outputDir,
       projectRoot: fakeRoot,
+      emailVerifications,
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -459,13 +494,15 @@ describe('AUTH-MIG-04 — publicación atómica', () => {
 
 describe('AUTH-MIG-04 — hooks de prueba no accesibles desde el CLI real', () => {
   it('authorizeAndExport sin _validateCsvFn ni _renameFn usa implementaciones reales', async () => {
-    const { planPath, approvalPath } = await setupPlanAndApproval([USER1], [ID1]);
+    const { planPath, approvalPath, emailVerifications } =
+      await setupPlanAndApprovalWithVerifications([USER1], [ID1]);
     const summary = validateUsers([USER1]);
 
     // Sin inyección de hooks — ruta de producción
     const result = await authorizeAndExport(planPath, approvalPath, summary.validated, {
       outputDir,
       projectRoot: fakeRoot,
+      emailVerifications,
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -508,7 +545,8 @@ describe('AUTH-MIG-04 — bloqueo de PROD', () => {
 
 describe('AUTH-MIG-04 — ausencia de operaciones de escritura', () => {
   it('authorizeAndExport no modifica validatedUsers (solo lectura)', async () => {
-    const { planPath, approvalPath } = await setupPlanAndApproval([USER1], [ID1]);
+    const { planPath, approvalPath, emailVerifications } =
+      await setupPlanAndApprovalWithVerifications([USER1], [ID1]);
     const summary = validateUsers([USER1]);
     const originalLength = summary.validated.length;
     const originalMongoId = summary.validated[0]?.mongoId;
@@ -516,6 +554,7 @@ describe('AUTH-MIG-04 — ausencia de operaciones de escritura', () => {
     await authorizeAndExport(planPath, approvalPath, summary.validated, {
       outputDir,
       projectRoot: fakeRoot,
+      emailVerifications,
     });
 
     // validatedUsers no fue modificado
@@ -600,12 +639,14 @@ describe('AUTH-MIG-04 — ejecución no interactiva rechazada', () => {
 
 describe('AUTH-MIG-04 — contadores exactos: APPROVED === EXPORTED', () => {
   it('exportedCount coincide con el tamaño del conjunto aprobado', async () => {
-    const { planPath, approvalPath } = await setupPlanAndApproval([USER1, USER2], [ID1, ID2]);
+    const { planPath, approvalPath, emailVerifications } =
+      await setupPlanAndApprovalWithVerifications([USER1, USER2], [ID1, ID2]);
     const summary = validateUsers([USER1, USER2]);
 
     const result = await authorizeAndExport(planPath, approvalPath, summary.validated, {
       outputDir,
       projectRoot: fakeRoot,
+      emailVerifications,
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -613,12 +654,14 @@ describe('AUTH-MIG-04 — contadores exactos: APPROVED === EXPORTED', () => {
   });
 
   it('exportedCount es 1 cuando solo se aprueba un usuario del universo', async () => {
-    const { planPath, approvalPath } = await setupPlanAndApproval([USER1, USER2], [ID1]);
+    const { planPath, approvalPath, emailVerifications } =
+      await setupPlanAndApprovalWithVerifications([USER1, USER2], [ID1]);
     const summary = validateUsers([USER1, USER2]);
 
     const result = await authorizeAndExport(planPath, approvalPath, summary.validated, {
       outputDir,
       projectRoot: fakeRoot,
+      emailVerifications,
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;

@@ -450,3 +450,117 @@ describe('parser RFC 4180 — casos malformados', () => {
     expect(result.errors.some((e) => e.includes('malformado'))).toBe(true);
   });
 });
+
+// ─── Política de email_verified según atestaciones ────────────────────────────
+// Regresión AUTH-MIG-06A: CloudWatch line 2 — email_verified=FALSE rechazado
+// cuando email está en AutoVerifiedAttributes del User Pool.
+
+import type { EmailVerificationAttestation } from '../../scripts/migration/cognito/models.js';
+
+function makeAttestation(
+  mongoId: string,
+  normalizedEmail: string,
+  planDigest: string,
+): EmailVerificationAttestation {
+  return {
+    mongoId,
+    normalizedEmail,
+    planDigest,
+    attestedBy: 'test-operador',
+    attestedAt: '2024-01-15T10:00:00.000Z',
+  };
+}
+
+describe('email_verified — regresión AUTH-MIG-06A (CloudWatch line 2)', () => {
+  it('rechaza email_verified=FALSE cuando hay atestación (pool requiere TRUE)', async () => {
+    const users = [makeReady(ID_1, 'a@example.com')];
+    // CSV con FALSE pero hay atestación — debe rechazarse
+    const content =
+      CSV_HEADER + '\n' + buildRow(`fz-${ID_1}`, 'a@example.com', HASH_COST_10, 'FALSE');
+    const path = await writeCsv('regression-false.csv', content);
+    const verifications = new Map([
+      [ID_1, makeAttestation(ID_1, 'a@example.com', 'plan-digest-test')],
+    ]);
+    const result = validateCsv(path, users, verifications);
+    expect(result.ok).toBe(false);
+    expect(result.errors.some((e) => e.includes('email_verified'))).toBe(true);
+    expect(result.errors.some((e) => e.includes('TRUE'))).toBe(true);
+  });
+
+  it('acepta email_verified=TRUE cuando hay atestación válida', async () => {
+    const users = [makeReady(ID_1, 'a@example.com')];
+    const content =
+      CSV_HEADER + '\n' + buildRow(`fz-${ID_1}`, 'a@example.com', HASH_COST_10, 'TRUE');
+    const path = await writeCsv('attested-true.csv', content);
+    const verifications = new Map([
+      [ID_1, makeAttestation(ID_1, 'a@example.com', 'plan-digest-test')],
+    ]);
+    const result = validateCsv(path, users, verifications);
+    expect(result.ok).toBe(true);
+    expect(result.errors).toHaveLength(0);
+  });
+
+  it('acepta email_verified=FALSE cuando no hay atestación', async () => {
+    const users = [makeReady(ID_1, 'a@example.com')];
+    const content =
+      CSV_HEADER + '\n' + buildRow(`fz-${ID_1}`, 'a@example.com', HASH_COST_10, 'FALSE');
+    const path = await writeCsv('no-attest-false.csv', content);
+    // Sin emailVerifications — se espera FALSE
+    const result = validateCsv(path, users);
+    expect(result.ok).toBe(true);
+  });
+
+  it('rechaza email_verified=TRUE cuando no hay atestación', async () => {
+    const users = [makeReady(ID_1, 'a@example.com')];
+    const content =
+      CSV_HEADER + '\n' + buildRow(`fz-${ID_1}`, 'a@example.com', HASH_COST_10, 'TRUE');
+    const path = await writeCsv('no-attest-true.csv', content);
+    const result = validateCsv(path, users);
+    expect(result.ok).toBe(false);
+    expect(result.errors.some((e) => e.includes('email_verified'))).toBe(true);
+  });
+
+  it('atestación de otro mongoId no aplica al usuario actual', async () => {
+    const users = [makeReady(ID_1, 'a@example.com')];
+    const content =
+      CSV_HEADER + '\n' + buildRow(`fz-${ID_1}`, 'a@example.com', HASH_COST_10, 'TRUE');
+    const path = await writeCsv('wrong-id-attest.csv', content);
+    // Atestación para ID_2, no para ID_1
+    const verifications = new Map([
+      [ID_2, makeAttestation(ID_2, 'b@example.com', 'plan-digest-test')],
+    ]);
+    const result = validateCsv(path, users, verifications);
+    expect(result.ok).toBe(false);
+    expect(result.errors.some((e) => e.includes('email_verified'))).toBe(true);
+  });
+
+  it('múltiples usuarios: cada uno validado independientemente según su atestación', async () => {
+    const users = [makeReady(ID_1, 'a@example.com'), makeReady(ID_2, 'b@example.com')];
+    // ID_1 con atestación → TRUE; ID_2 sin atestación → FALSE
+    const content =
+      CSV_HEADER +
+      '\n' +
+      buildRow(`fz-${ID_1}`, 'a@example.com', HASH_COST_10, 'TRUE') +
+      '\n' +
+      buildRow(`fz-${ID_2}`, 'b@example.com', HASH_COST_10, 'FALSE');
+    const path = await writeCsv('mixed-attest.csv', content);
+    const verifications = new Map([
+      [ID_1, makeAttestation(ID_1, 'a@example.com', 'plan-digest-test')],
+    ]);
+    const result = validateCsv(path, users, verifications);
+    expect(result.ok).toBe(true);
+  });
+
+  it('no modifica el hash bcrypt al cambiar email_verified', async () => {
+    const users = [makeReady(ID_1, 'a@example.com', HASH_COST_12)];
+    const content =
+      CSV_HEADER + '\n' + buildRow(`fz-${ID_1}`, 'a@example.com', HASH_COST_12, 'TRUE');
+    const path = await writeCsv('hash-preserved.csv', content);
+    const verifications = new Map([
+      [ID_1, makeAttestation(ID_1, 'a@example.com', 'plan-digest-test')],
+    ]);
+    const result = validateCsv(path, users, verifications);
+    expect(result.ok).toBe(true);
+    expect(result.errors).toHaveLength(0);
+  });
+});

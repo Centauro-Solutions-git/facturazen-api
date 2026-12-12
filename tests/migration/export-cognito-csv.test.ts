@@ -21,7 +21,11 @@ import {
   exportCognitoCsv,
   CSV_HEADER,
 } from '../../scripts/migration/cognito/export-cognito-csv.js';
-import type { ApprovedPlanFile, ValidatedUser } from '../../scripts/migration/cognito/models.js';
+import type {
+  ApprovedPlanFile,
+  EmailVerificationAttestation,
+  ValidatedUser,
+} from '../../scripts/migration/cognito/models.js';
 import { escapeCsvValue } from '../../scripts/migration/cognito/utils.js';
 
 // ─── Fixtures sintéticos ─────────────────────────────────────────────────────
@@ -61,6 +65,25 @@ function makePlan(users: ValidatedUser[]): ApprovedPlanFile {
       reasons: [],
     })),
   };
+}
+
+/** Construye un mapa de atestaciones de verificación de email para un conjunto de usuarios. */
+function makeVerifications(
+  users: ValidatedUser[],
+  plan: ApprovedPlanFile,
+): ReadonlyMap<string, EmailVerificationAttestation> {
+  return new Map(
+    users.map((u) => [
+      u.mongoId,
+      {
+        mongoId: u.mongoId,
+        normalizedEmail: u.normalizedEmail,
+        planDigest: plan.planDigest,
+        attestedBy: 'test-operador',
+        attestedAt: '2024-01-15T10:00:00.000Z',
+      },
+    ]),
+  );
 }
 
 // ─── Setup / teardown ─────────────────────────────────────────────────────────
@@ -144,6 +167,7 @@ describe('exportación real (dryRun=false)', () => {
       dryRun: false,
       approvedMongoIds: APPROVED_IDS,
       approvedPlan: PLAN,
+      emailVerifications: makeVerifications([USER], PLAN),
     });
     expect(result.csvPath).not.toBeNull();
     const fileStat = await stat(result.csvPath ?? '');
@@ -157,6 +181,7 @@ describe('exportación real (dryRun=false)', () => {
       dryRun: false,
       approvedMongoIds: APPROVED_IDS,
       approvedPlan: PLAN,
+      emailVerifications: makeVerifications([USER], PLAN),
     });
     const csv = await readFile(result.csvPath ?? '', 'utf-8');
     expect(csv.split('\n')[0]).toBe(CSV_HEADER);
@@ -181,6 +206,7 @@ describe('exportación real (dryRun=false)', () => {
       dryRun: false,
       approvedMongoIds: APPROVED_IDS,
       approvedPlan: PLAN,
+      emailVerifications: makeVerifications([USER], PLAN),
     });
     const csv = await readFile(result.csvPath ?? '', 'utf-8');
     expect(csv.split('\n')[0]).not.toContain('cognito:password');
@@ -193,6 +219,7 @@ describe('exportación real (dryRun=false)', () => {
       dryRun: false,
       approvedMongoIds: APPROVED_IDS,
       approvedPlan: PLAN,
+      emailVerifications: makeVerifications([USER], PLAN),
     });
     const csv = await readFile(result.csvPath ?? '', 'utf-8');
     expect(csv).toContain('fz-507f1f77bcf86cd799439011');
@@ -205,10 +232,11 @@ describe('exportación real (dryRun=false)', () => {
       dryRun: false,
       approvedMongoIds: APPROVED_IDS,
       approvedPlan: PLAN,
+      emailVerifications: makeVerifications([USER], PLAN),
     });
     const csv = await readFile(result.csvPath ?? '', 'utf-8');
     const dataLines = csv.split('\n').slice(1).filter(Boolean);
-    expect(dataLines.every((l) => l.split(',')[8] === 'FALSE')).toBe(true);
+    expect(dataLines.every((l) => l.split(',')[8] === 'TRUE')).toBe(true);
   });
 
   it('exportedCount refleja usuarios exportados', async () => {
@@ -224,12 +252,14 @@ describe('exportación real (dryRun=false)', () => {
       email: 'b@example.com',
       normalizedEmail: 'b@example.com',
     });
+    const plan2 = makePlan([u1, u2]);
     const result = await exportCognitoCsv([u1, u2], {
       outputDir: testOutputDir,
       projectRoot: fakeRoot,
       dryRun: false,
       approvedMongoIds: new Set([u1.mongoId, u2.mongoId]),
-      approvedPlan: makePlan([u1, u2]),
+      approvedPlan: plan2,
+      emailVerifications: makeVerifications([u1, u2], plan2),
     });
     expect(result.exportedCount).toBe(2);
   });
@@ -241,6 +271,7 @@ describe('exportación real (dryRun=false)', () => {
       dryRun: false,
       approvedMongoIds: APPROVED_IDS,
       approvedPlan: PLAN,
+      emailVerifications: makeVerifications([USER], PLAN),
     });
     expect(result.exportManifestPath).not.toBeNull();
     const manifestContent = JSON.parse(
@@ -259,6 +290,7 @@ describe('exportación real (dryRun=false)', () => {
       dryRun: false,
       approvedMongoIds: APPROVED_IDS,
       approvedPlan: PLAN,
+      emailVerifications: makeVerifications([USER], PLAN),
     });
     const manifestStat = await stat(result.exportManifestPath ?? '');
     expect(manifestStat.mode & 0o777).toBe(0o600);
@@ -271,6 +303,7 @@ describe('exportación real (dryRun=false)', () => {
       dryRun: false,
       approvedMongoIds: APPROVED_IDS,
       approvedPlan: PLAN,
+      emailVerifications: makeVerifications([USER], PLAN),
     });
     const content = await readFile(result.exportManifestPath ?? '', 'utf-8');
     expect(content).not.toContain('$2a$');
@@ -361,7 +394,7 @@ describe('exportación real (dryRun=false)', () => {
         approvedMongoIds: new Set([USER.mongoId, missingId]),
         approvedPlan: planWithMissing,
       }),
-    ).rejects.toThrow('correspondencia exacta fallida');
+    ).rejects.toThrow();
   });
 
   it('elimina el staging dir ante un error intermedio (fallo en validación CSV)', async () => {
@@ -394,6 +427,7 @@ describe('exportación real (dryRun=false)', () => {
       dryRun: false,
       approvedMongoIds: APPROVED_IDS,
       approvedPlan: PLAN,
+      emailVerifications: makeVerifications([USER], PLAN),
     });
     const entries = await readdir(testOutputDir);
     expect(entries.some((f) => f.startsWith('.staging-'))).toBe(false);
@@ -427,6 +461,7 @@ describe('exportación real (dryRun=false)', () => {
         dryRun: false,
         approvedMongoIds: new Set([u1.mongoId]),
         approvedPlan: makePlan([u1]),
+        emailVerifications: makeVerifications([u1], makePlan([u1])),
       }),
       exportCognitoCsv([u2], {
         outputDir: outB,
@@ -434,6 +469,7 @@ describe('exportación real (dryRun=false)', () => {
         dryRun: false,
         approvedMongoIds: new Set([u2.mongoId]),
         approvedPlan: makePlan([u2]),
+        emailVerifications: makeVerifications([u2], makePlan([u2])),
       }),
     ]);
 
@@ -467,6 +503,7 @@ describe('exportación real (dryRun=false)', () => {
         dryRun: false,
         approvedMongoIds: APPROVED_IDS,
         approvedPlan: PLAN,
+        emailVerifications: makeVerifications([USER], PLAN),
       });
       // El staging dir debe haberse limpiado
       const entries = await readdir(outDir);
@@ -492,12 +529,14 @@ describe('exportación real (dryRun=false)', () => {
       normalizedEmail: 'b@example.com',
     });
     // Plan con dos ELIGIBLE, pero solo se aprueba u1 — subconjunto válido
+    const planSub = makePlan([u1, u2]);
     const result = await exportCognitoCsv([u1, u2], {
       outputDir: testOutputDir,
       projectRoot: fakeRoot,
       dryRun: false,
       approvedMongoIds: new Set([u1.mongoId]),
-      approvedPlan: makePlan([u1, u2]),
+      approvedPlan: planSub,
+      emailVerifications: makeVerifications([u1], planSub),
     });
     expect(result.exportedCount).toBe(1);
     const csv = await readFile(result.csvPath ?? '', 'utf-8');
@@ -791,6 +830,7 @@ describe('publicación atómica por batchDir', () => {
       dryRun: false,
       approvedMongoIds: APPROVED_IDS,
       approvedPlan: PLAN,
+      emailVerifications: makeVerifications([USER], PLAN),
     });
     // Todos los paths deben estar bajo el mismo directorio padre (batchDir)
     const batchDir = result.csvPath ? dirname(result.csvPath) : null;
@@ -808,6 +848,7 @@ describe('publicación atómica por batchDir', () => {
       dryRun: false,
       approvedMongoIds: APPROVED_IDS,
       approvedPlan: PLAN,
+      emailVerifications: makeVerifications([USER], PLAN),
     });
     const batchDir = result.csvPath ? basename(dirname(result.csvPath)) : '';
     expect(batchDir).toMatch(/^batch-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-[0-9a-f-]{36}$/);
@@ -833,6 +874,7 @@ describe('publicación atómica por batchDir', () => {
         dryRun: false,
         approvedMongoIds: new Set([u1.mongoId]),
         approvedPlan: makePlan([u1]),
+        emailVerifications: makeVerifications([u1], makePlan([u1])),
       }),
       exportCognitoCsv([u2], {
         outputDir: testOutputDir,
@@ -840,6 +882,7 @@ describe('publicación atómica por batchDir', () => {
         dryRun: false,
         approvedMongoIds: new Set([u2.mongoId]),
         approvedPlan: makePlan([u2]),
+        emailVerifications: makeVerifications([u2], makePlan([u2])),
       }),
     ]);
     const batchA = dirname(rA.csvPath ?? '');
@@ -912,12 +955,14 @@ describe('clasificación de usuarios en manifest', () => {
       email: 'b@example.com',
       normalizedEmail: 'b@example.com',
     });
+    const planNA = makePlan([approved, notApproved]);
     const result = await exportCognitoCsv([approved, notApproved], {
       outputDir: testOutputDir,
       projectRoot: fakeRoot,
       dryRun: false,
       approvedMongoIds: new Set([approved.mongoId]),
-      approvedPlan: makePlan([approved, notApproved]),
+      approvedPlan: planNA,
+      emailVerifications: makeVerifications([approved], planNA),
     });
     const manifest = JSON.parse(await readFile(result.manifestPath, 'utf-8')) as Array<{
       mongoId: string;

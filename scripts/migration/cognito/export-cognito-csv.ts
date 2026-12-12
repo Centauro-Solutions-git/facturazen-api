@@ -7,6 +7,16 @@
  * El CSV contiene hashes bcrypt y debe tratarse como material sensible.
  * Nunca se genera dentro del repositorio.
  *
+ * Política de email_verified:
+ *   AWS exige que al menos un AutoVerifiedAttribute esté marcado como
+ *   verificado en cada fila del CSV. Para el pool DEV (us-west-2_pIZfZtFpx),
+ *   email es el único AutoVerifiedAttribute.
+ *
+ *   email_verified=TRUE requiere una EmailVerificationAttestation explícita
+ *   vinculada al mongoId, normalizedEmail y planDigest exactos del usuario.
+ *   Sin atestación válida para un usuario aprobado, la exportación aborta
+ *   antes de generar el CSV. Nunca se inventa una verificación.
+ *
  * Estrategia de publicación segura:
  *   1. Se crea un directorio de staging privado y exclusivo por ejecución
  *      (<outputDir>/<runId>/, 0o700) usando mkdir con flag exclusivo.
@@ -24,6 +34,7 @@ import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import type {
   ApprovedPlanFile,
+  EmailVerificationAttestation,
   ExportManifest,
   MigrationManifestEntry,
   MigrationReport,
@@ -44,9 +55,14 @@ const COL_MFA_ENABLED = 19;
 const COL_USERNAME = 20;
 const COL_PASSWORD_HASH = 21;
 
-function buildCsvRow(username: string, email: string, passwordHash: string): string {
+function buildCsvRow(
+  username: string,
+  email: string,
+  passwordHash: string,
+  emailVerified: 'TRUE' | 'FALSE',
+): string {
   const row = new Array<string>(COL_COUNT).fill('');
-  row[COL_EMAIL_VERIFIED] = 'FALSE';
+  row[COL_EMAIL_VERIFIED] = emailVerified;
   row[COL_EMAIL] = escapeCsvValue(email);
   row[COL_MFA_ENABLED] = 'FALSE';
   row[COL_USERNAME] = escapeCsvValue(username);
@@ -69,7 +85,7 @@ async function writeExclusive(finalPath: string, content: string): Promise<void>
   await chmod(finalPath, 0o600);
 }
 
-// ─── Opciones de exportación ─────────────────────────────────────────────────
+// ─── Opciones de exportación ──────────────────────────────────────────────────
 
 export interface ExportOptions {
   readonly outputDir: string;
@@ -85,6 +101,17 @@ export interface ExportOptions {
    * Requerido cuando dryRun=false.
    */
   readonly approvedPlan?: ApprovedPlanFile;
+  /**
+   * Atestaciones de verificación de email por mongoId.
+   *
+   * Requerido cuando dryRun=false. Cada atestación debe estar vinculada al
+   * planDigest del plan aprobado, al mongoId y al normalizedEmail exactos del
+   * usuario. Sin atestación válida para un usuario aprobado, la exportación
+   * aborta antes de generar el CSV.
+   *
+   * Nunca se genera email_verified=TRUE sin evidencia autorizada.
+   */
+  readonly emailVerifications?: ReadonlyMap<string, EmailVerificationAttestation>;
   /**
    * Función de validación independiente del CSV.
    * Solo para tests: permite inyectar un fallo controlado en validateCsv().
@@ -114,13 +141,14 @@ export interface ExportResult {
   readonly skippedCount: number;
 }
 
-// ─── Función principal ───────────────────────────────────────────────────────
+// ─── Función principal ────────────────────────────────────────────────────────
 
 export async function exportCognitoCsv(
   validatedUsers: readonly ValidatedUser[],
   options: ExportOptions,
 ): Promise<ExportResult> {
-  const { dryRun, outputDir, projectRoot, approvedMongoIds, approvedPlan } = options;
+  const { dryRun, outputDir, projectRoot, approvedMongoIds, approvedPlan, emailVerifications } =
+    options;
 
   // ── Validar autorización del lote cuando no es dry-run ────────────────────
   if (!dryRun) {
@@ -147,6 +175,52 @@ export async function exportCognitoCsv(
     const batchCheck = verifyBatchExact(approvedMongoIds, approvedPlan.entries);
     if (!batchCheck.ok) {
       throw new Error(`exportCognitoCsv: lote rechazado — ${batchCheck.reason}`);
+    }
+
+    // ── Verificar atestaciones de email para cada usuario aprobado ────────────
+    // AWS exige email_verified=TRUE cuando email está en AutoVerifiedAttributes.
+    // Sin atestación válida vinculada al plan, mongoId y email exactos, se aborta.
+    const missingAttestations: string[] = [];
+    const invalidAttestations: string[] = [];
+
+    for (const mongoId of approvedMongoIds) {
+      const attestation = emailVerifications?.get(mongoId);
+      if (!attestation) {
+        missingAttestations.push(mongoId);
+        continue;
+      }
+      // Verificar vinculación: planDigest, mongoId y normalizedEmail deben coincidir
+      if (attestation.planDigest !== approvedPlan.planDigest) {
+        invalidAttestations.push(
+          `mongoId ${mongoId}: planDigest de la atestación no coincide con el plan aprobado.`,
+        );
+        continue;
+      }
+      if (attestation.mongoId !== mongoId) {
+        invalidAttestations.push(`mongoId ${mongoId}: la atestación pertenece a otro mongoId.`);
+        continue;
+      }
+      // Verificar que el email de la atestación coincide con el del plan
+      const planEntry = approvedPlan.entries.find((e) => e.mongoId === mongoId);
+      if (planEntry && attestation.normalizedEmail !== planEntry.normalizedEmail) {
+        invalidAttestations.push(
+          `mongoId ${mongoId}: el email de la atestación no coincide con el del plan.`,
+        );
+      }
+    }
+
+    if (missingAttestations.length > 0) {
+      throw new Error(
+        `exportCognitoCsv: atestaciones de verificación de email ausentes para ${missingAttestations.length} usuario(s). ` +
+          `El User Pool DEV requiere email_verified=TRUE (email está en AutoVerifiedAttributes). ` +
+          `Proporcione EmailVerificationAttestation para cada usuario aprobado.`,
+      );
+    }
+    if (invalidAttestations.length > 0) {
+      throw new Error(
+        `exportCognitoCsv: atestaciones de verificación de email inválidas:\n` +
+          invalidAttestations.map((e) => `  - ${e}`).join('\n'),
+      );
     }
 
     // ── Verificar correspondencia exacta approvedMongoIds ↔ validatedUsers ───
@@ -312,20 +386,11 @@ export async function exportCognitoCsv(
   }
 
   // ── Exportación real: staging privado → rename atómico del directorio ─────
-  //
-  // El lote final se publica como un único directorio con nombre único:
-  //   <outputDir>/batch-<timestamp>-<runId>/
-  //
-  // La publicación es un único rename() del directorio completo — atómico en
-  // sistemas POSIX. Ante cualquier fallo se elimina solo el staging dir.
-  // Dos procesos concurrentes obtienen runIds distintos (UUID v4) y publican
-  // en directorios de lote distintos sin posibilidad de colisión.
   const runId = randomUUID();
   const batchName = `batch-${timestamp}-${runId}`;
   const stagingDir = join(safeOutputDir, `.staging-${runId}`);
   const batchDir = join(safeOutputDir, batchName);
 
-  // mkdir exclusivo del staging — UUID hace colisión prácticamente imposible
   await mkdir(stagingDir, { mode: 0o700 });
 
   const csvName = 'cognito-import.csv';
@@ -337,17 +402,21 @@ export async function exportCognitoCsv(
     await writeExclusive(join(stagingDir, manifestName), JSON.stringify(manifest, null, 2));
     await writeExclusive(join(stagingDir, exceptionsName), JSON.stringify(exceptions, null, 2));
 
-    // CSV sensible
+    // CSV sensible — email_verified=TRUE para cada usuario con atestación válida
+    // (ya verificadas arriba; aquí solo se consulta el mapa)
     const csvLines = [CSV_HEADER];
     for (const user of exportableUsers) {
-      csvLines.push(buildCsvRow(user.cognitoUsername, user.normalizedEmail, user.passwordHash));
+      const emailVerified = emailVerifications?.has(user.mongoId) ? 'TRUE' : 'FALSE';
+      csvLines.push(
+        buildCsvRow(user.cognitoUsername, user.normalizedEmail, user.passwordHash, emailVerified),
+      );
     }
     await writeExclusive(join(stagingDir, csvName), csvLines.join('\n'));
 
     // Validación independiente del CSV en staging
     const stagingCsv = join(stagingDir, csvName);
     const validateCsvFn = options._validateCsvFn ?? validateCsv;
-    const csvValidation = validateCsvFn(stagingCsv, exportableUsers);
+    const csvValidation = validateCsvFn(stagingCsv, exportableUsers, emailVerifications);
     if (!csvValidation.ok) {
       throw new Error(
         `exportCognitoCsv: el CSV no superó la validación independiente:\n` +
@@ -375,15 +444,12 @@ export async function exportCognitoCsv(
 
     const csvSha256 = csvValidation.csvSha256;
 
-    // Export manifest — vincula CSV al plan aprobado
-    // approvedPlan y approvedMongoIds ya fueron verificados no-undefined arriba
     const plan = approvedPlan as ApprovedPlanFile;
     const ids = approvedMongoIds as ReadonlySet<string>;
     const exportManifest: ExportManifest = {
       exportedAt: now,
       planId: plan.planId,
       planDigest: plan.planDigest,
-      // csvPath apunta al destino final (dentro del batchDir publicado)
       csvPath: join(batchDir, csvName),
       csvSha256,
       exportedCount: exportableUsers.length,
@@ -395,9 +461,6 @@ export async function exportCognitoCsv(
     );
 
     // ── Publicar: rename atómico del directorio completo ──────────────────
-    // Un único rename() mueve el staging dir al nombre de lote final.
-    // Si batchDir ya existe (colisión de UUID — imposible en práctica),
-    // rename falla y el staging se limpia en el catch.
     const renameFn = options._renameFn ?? rename;
     await renameFn(stagingDir, batchDir);
 
@@ -414,8 +477,6 @@ export async function exportCognitoCsv(
       skippedCount: skippedUsers.length + duplicateReadyUsers.length + notApprovedUsers.length,
     };
   } catch (err) {
-    // Limpiar exclusivamente el staging dir de esta ejecución.
-    // Los lotes ya publicados en safeOutputDir no se tocan.
     await rm(stagingDir, { recursive: true, force: true });
     throw err;
   }

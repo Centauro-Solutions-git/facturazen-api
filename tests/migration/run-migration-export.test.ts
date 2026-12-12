@@ -31,7 +31,10 @@ import {
   verifyBatchExact,
   authorizeAndExport,
 } from '../../scripts/migration/cognito/export-authorization.js';
-import type { MongoUser } from '../../scripts/migration/cognito/models.js';
+import type {
+  EmailVerificationAttestation,
+  MongoUser,
+} from '../../scripts/migration/cognito/models.js';
 
 // ─── Fixtures sintéticos ──────────────────────────────────────────────────────
 
@@ -67,6 +70,24 @@ const USER4: MongoUser = {
   password: HASH_COST_12,
   active: true,
 };
+
+function makeVerifications(
+  users: { mongoId: string; normalizedEmail: string }[],
+  planDigest: string,
+): ReadonlyMap<string, EmailVerificationAttestation> {
+  return new Map(
+    users.map((u) => [
+      u.mongoId,
+      {
+        mongoId: u.mongoId,
+        normalizedEmail: u.normalizedEmail,
+        planDigest,
+        attestedBy: 'test-operador',
+        attestedAt: '2024-01-15T10:00:00.000Z',
+      },
+    ]),
+  );
+}
 
 // ─── Setup / teardown ─────────────────────────────────────────────────────────
 
@@ -317,9 +338,14 @@ describe('CLI coordinación — flujo exitoso APPROVED = EXPORTED = 2', () => {
     const approvalPath = writeApproval(planDigest, [ID1, ID2]);
     const summary = validateUsers([USER1, USER2]);
 
+    const verif1 = makeVerifications(
+      summary.validated.map((u) => ({ mongoId: u.mongoId, normalizedEmail: u.normalizedEmail })),
+      planDigest,
+    );
     const result = await authorizeAndExport(planPath, approvalPath, summary.validated, {
       outputDir,
       projectRoot: fakeRoot,
+      emailVerifications: verif1,
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -372,11 +398,15 @@ describe('identidad del lote confirmado — confirmar A y B; exportar A y B: éx
     const approvalPath = writeApproval(planDigest, [ID1, ID2]);
     const summary = validateUsers([USER1, USER2]);
 
+    const verifAB = makeVerifications(
+      summary.validated.map((u) => ({ mongoId: u.mongoId, normalizedEmail: u.normalizedEmail })),
+      planDigest,
+    );
     const result = await authorizeAndExport(
       planPath,
       approvalPath,
       summary.validated,
-      { outputDir, projectRoot: fakeRoot },
+      { outputDir, projectRoot: fakeRoot, emailVerifications: verifAB },
       new Set([ID1, ID2]),
     );
     expect(result.ok).toBe(true);
@@ -460,11 +490,15 @@ describe('identidad del lote confirmado — cambiar orden de A y B: éxito', () 
     const summary = validateUsers([USER1, USER2]);
 
     // confirmedMongoIds con orden diferente — el conjunto es el mismo
+    const verifOrder = makeVerifications(
+      summary.validated.map((u) => ({ mongoId: u.mongoId, normalizedEmail: u.normalizedEmail })),
+      planDigest,
+    );
     const result = await authorizeAndExport(
       planPath,
       approvalPath,
       summary.validated,
-      { outputDir, projectRoot: fakeRoot },
+      { outputDir, projectRoot: fakeRoot, emailVerifications: verifOrder },
       new Set([ID1, ID2]),
     );
     expect(result.ok).toBe(true);
@@ -560,11 +594,15 @@ describe('identidad del lote confirmado — flujo completo de coordinación', ()
 
     // ── Exportación con confirmedMongoIds vinculado ──────────────────────────
     const summary = validateUsers([USER1, USER2]);
+    const verifFull = makeVerifications(
+      summary.validated.map((u) => ({ mongoId: u.mongoId, normalizedEmail: u.normalizedEmail })),
+      planDigest,
+    );
     const exportResult = await authorizeAndExport(
       planPath,
       approvalPath,
       summary.validated,
-      { outputDir, projectRoot: fakeRoot },
+      { outputDir, projectRoot: fakeRoot, emailVerifications: verifFull },
       confirmedMongoIds,
     );
 

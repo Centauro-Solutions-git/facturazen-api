@@ -4,6 +4,15 @@
  * Comprueba la integridad estructural y de contenido del CSV generado por
  * exportCognitoCsv, sin depender del estado interno del exportador.
  *
+ * Política de email_verified:
+ *   AWS exige que al menos un AutoVerifiedAttribute esté marcado como
+ *   verificado en cada fila. Para el pool DEV (us-west-2_pIZfZtFpx), email
+ *   es el único AutoVerifiedAttribute.
+ *
+ *   - Si se provee emailVerifications para un usuario: se espera TRUE.
+ *   - Si no se provee: se espera FALSE (y la exportación ya habrá abortado
+ *     antes de llegar aquí, porque exportCognitoCsv exige atestación).
+ *
  * El parser CSV respeta RFC 4180: los campos entre comillas dobles pueden
  * contener comas, comillas dobles escapadas ("") y saltos de línea.
  * Rechaza CSV malformado: comillas sin cerrar, comillas mal posicionadas.
@@ -19,7 +28,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { CSV_HEADER } from './utils.js';
-import type { ValidatedUser } from './models.js';
+import type { EmailVerificationAttestation, ValidatedUser } from './models.js';
 
 // Índices de columnas pobladas (deben coincidir con export-cognito-csv.ts)
 const COL_EMAIL_VERIFIED = 8;
@@ -39,16 +48,20 @@ export interface CsvValidationResult {
 /**
  * Valida el CSV generado contra el conjunto de usuarios autorizados.
  *
- * Verifica por cada fila: username, email, email_verified, mfa_enabled,
- * formato bcrypt y preservación exacta del hash.
+ * Verifica por cada fila: username, email, email_verified (según atestación),
+ * mfa_enabled, formato bcrypt y preservación exacta del hash.
  *
- * @param csvPath         Ruta al archivo CSV a verificar.
- * @param authorizedUsers Usuarios ELIGIBLE que deben aparecer en el CSV.
+ * @param csvPath             Ruta al archivo CSV a verificar.
+ * @param authorizedUsers     Usuarios ELIGIBLE que deben aparecer en el CSV.
+ * @param emailVerifications  Atestaciones de verificación de email por mongoId.
+ *                            Si se provee para un usuario, se espera TRUE en el CSV.
+ *                            Si no se provee, se espera FALSE.
  * @returns CsvValidationResult con ok=true solo si todas las verificaciones pasan.
  */
 export function validateCsv(
   csvPath: string,
   authorizedUsers: readonly ValidatedUser[],
+  emailVerifications?: ReadonlyMap<string, EmailVerificationAttestation>,
 ): CsvValidationResult {
   const errors: string[] = [];
 
@@ -161,9 +174,22 @@ export function validateCsv(
       );
     }
 
-    // email_verified debe ser FALSE
-    if (emailVerified !== 'FALSE') {
-      errors.push(`Fila ${rowNum}: email_verified es "${emailVerified}"; se espera "FALSE".`);
+    // email_verified: TRUE si hay atestación válida para este usuario, FALSE si no
+    // Regresión AUTH-MIG-06A: el pool DEV tiene email en AutoVerifiedAttributes.
+    // Un valor FALSE cuando se requiere TRUE causa rechazo de AWS (CloudWatch line 2).
+    if (authorizedUser) {
+      const hasAttestation = emailVerifications?.has(authorizedUser.mongoId) ?? false;
+      const expectedEmailVerified = hasAttestation ? 'TRUE' : 'FALSE';
+      if (emailVerified !== expectedEmailVerified) {
+        errors.push(
+          `Fila ${rowNum}: email_verified es "${emailVerified}"; se espera "${expectedEmailVerified}" ` +
+            `(${hasAttestation ? 'atestación presente' : 'sin atestación — el pool requiere TRUE'}).`,
+        );
+      }
+    } else if (emailVerified !== 'TRUE' && emailVerified !== 'FALSE') {
+      errors.push(
+        `Fila ${rowNum}: email_verified es "${emailVerified}"; debe ser "TRUE" o "FALSE".`,
+      );
     }
 
     // cognito:mfa_enabled debe ser FALSE

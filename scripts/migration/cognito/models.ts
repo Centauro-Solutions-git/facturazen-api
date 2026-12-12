@@ -138,6 +138,36 @@ export interface ExportManifest {
   readonly approvedMongoIds: readonly string[];
 }
 
+// ─── Atestación de verificación de email ──────────────────────────────────
+
+/**
+ * Atestación operativa explícita de que un email fue verificado por su titular.
+ *
+ * Permite marcar email_verified=TRUE en el CSV de importación Cognito.
+ * Sin esta atestación, el exportador no puede generar email_verified=TRUE.
+ *
+ * Controles de integridad:
+ *   - mongoId y normalizedEmail deben coincidir con la entrada del plan.
+ *   - planDigest debe coincidir con el del plan aprobado en uso.
+ *   - attestedBy es declarativo (trazabilidad operativa, no credencial).
+ *
+ * Vinculación: una atestación es válida únicamente para el mongoId,
+ * normalizedEmail y planDigest exactos que declara. No puede reutilizarse
+ * con otra identidad, email o plan.
+ */
+export interface EmailVerificationAttestation {
+  /** mongoId del usuario en MongoDB. */
+  readonly mongoId: string;
+  /** Email normalizado (lowercase) del usuario, tal como aparece en el plan. */
+  readonly normalizedEmail: string;
+  /** planDigest del plan aprobado al que está vinculada esta atestación. */
+  readonly planDigest: string;
+  /** Identificador declarativo del operador que atestigua la verificación. */
+  readonly attestedBy: string;
+  /** Fecha y hora de la atestación (ISO 8601). */
+  readonly attestedAt: string;
+}
+
 // ─── Archivo de plan aprobado (fuente de autorización) ────────────────────
 
 /**

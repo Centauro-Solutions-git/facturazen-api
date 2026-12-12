@@ -21,13 +21,15 @@
     "migration:discover": "tsx scripts/migration/cognito/discover-users.ts",
     "migration:plan": "tsx scripts/migration/cognito/run-migration.ts --plan",
     "migration:export": "tsx scripts/migration/cognito/run-migration.ts --export",
-    "migration:reconcile": "tsx scripts/migration/cognito/run-migration.ts --reconcile"
+    "migration:reconcile": "tsx scripts/migration/cognito/run-migration.ts --reconcile",
+    "migration:status": "tsx scripts/migration/cognito/check-import-status.ts"
   },
   "dependencies": {
     "decimal.js": "10.6.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@aws-sdk/client-cognito-identity-provider": "^3.1189.0",
     "@eslint/js": "10.0.1",
     "@types/node": "26.6.6",
     "@vitest/coverage-v8": "5.1.1",

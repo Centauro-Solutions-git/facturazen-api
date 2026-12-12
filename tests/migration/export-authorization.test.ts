@@ -26,7 +26,11 @@ import {
   loadAndVerifyPlan,
   verifyBatchExact,
 } from '../../scripts/migration/cognito/export-authorization.js';
-import type { FullPlanEntry, ValidatedUser } from '../../scripts/migration/cognito/models.js';
+import type {
+  EmailVerificationAttestation,
+  FullPlanEntry,
+  ValidatedUser,
+} from '../../scripts/migration/cognito/models.js';
 import { buildFullPlan } from '../../scripts/migration/cognito/migration-plan.js';
 
 // ─── Fixtures sintéticos ─────────────────────────────────────────────────────
@@ -409,9 +413,22 @@ describe('authorizeAndExport', () => {
     const approvalPath = join(testDir, 'approval.json');
     createApproval(approvalPath, plan.planDigest, new Set([ID_1]), 'operador-test');
 
+    const emailVerifications = new Map([
+      [
+        user.mongoId,
+        {
+          mongoId: user.mongoId,
+          normalizedEmail: user.normalizedEmail,
+          planDigest: plan.planDigest,
+          attestedBy: 'operador-test',
+          attestedAt: new Date().toISOString(),
+        } satisfies EmailVerificationAttestation,
+      ],
+    ]);
     const result = await authorizeAndExport(planPath, approvalPath, [user], {
       outputDir,
       projectRoot: fakeRoot,
+      emailVerifications,
     });
     expect(result.ok).toBe(true);
     if (result.ok) {
