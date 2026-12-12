@@ -404,6 +404,42 @@ describe('loadAndVerifyAttestations — permisos POSIX', () => {
     expect(result.reason).toContain('permisos');
   });
 
+  it('rechaza archivo con permisos 0o620 (escritura por grupo)', async () => {
+    const { entries, planDigest } = makePlanEntries([USER1]);
+    const file = makeAttestationFile(planDigest, []);
+    const path = join(testDir, 'perms-620.json');
+    await writeFile(path, JSON.stringify(file), { encoding: 'utf-8', mode: 0o600 });
+    await chmod(path, 0o620);
+    const result = loadAndVerifyAttestations(path, planDigest, entries);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toContain('permisos');
+  });
+
+  it('rechaza archivo con permisos 0o610 (ejecucion por grupo)', async () => {
+    const { entries, planDigest } = makePlanEntries([USER1]);
+    const file = makeAttestationFile(planDigest, []);
+    const path = join(testDir, 'perms-610.json');
+    await writeFile(path, JSON.stringify(file), { encoding: 'utf-8', mode: 0o600 });
+    await chmod(path, 0o610);
+    const result = loadAndVerifyAttestations(path, planDigest, entries);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toContain('permisos');
+  });
+
+  it('rechaza archivo con permisos 0o601 (ejecucion por otros)', async () => {
+    const { entries, planDigest } = makePlanEntries([USER1]);
+    const file = makeAttestationFile(planDigest, []);
+    const path = join(testDir, 'perms-601.json');
+    await writeFile(path, JSON.stringify(file), { encoding: 'utf-8', mode: 0o600 });
+    await chmod(path, 0o601);
+    const result = loadAndVerifyAttestations(path, planDigest, entries);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toContain('permisos');
+  });
+
   it('acepta archivo con permisos exactos 0o600', async () => {
     const { entries, planDigest } = makePlanEntries([USER1]);
     const file = makeAttestationFile(planDigest, []);

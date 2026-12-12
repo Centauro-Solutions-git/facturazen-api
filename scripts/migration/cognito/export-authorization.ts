@@ -459,11 +459,11 @@ export function loadAndVerifyAttestations(
   }
 
   // Verificar permisos restrictivos en sistemas POSIX
-  // Rechazar si grupo u otros tienen permiso de lectura (mode & 0o044 !== 0)
+  // Rechazar si grupo u otros tienen cualquier permiso (lectura, escritura o ejecución)
   try {
     const stat = statSync(attestationsPath);
     const mode = stat.mode & 0o777;
-    if ((mode & 0o044) !== 0) {
+    if ((mode & 0o077) !== 0) {
       return {
         ok: false,
         reason:
