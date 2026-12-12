@@ -168,6 +168,40 @@ export interface EmailVerificationAttestation {
   readonly attestedAt: string;
 }
 
+// ─── Archivo de atestaciones de verificación de email ───────────────────────
+
+/**
+ * Archivo privado de atestaciones de verificación de email.
+ *
+ * Escrito por el operador (o herramienta de atestación) con permisos 0o600
+ * fuera del repositorio. Vincula cada atestación al planDigest del plan
+ * aprobado en uso.
+ *
+ * loadAndVerifyAttestations() lo carga y verifica antes de exportar:
+ *   - planDigest debe coincidir con el del plan aprobado.
+ *   - Cada atestación debe tener mongoId, normalizedEmail, attestedBy y
+ *     attestedAt no vacíos.
+ *   - Cada mongoId declarado debe existir en el plan con eligibility=ELIGIBLE.
+ *   - attestedBy y attestedAt son declarativos (trazabilidad operativa).
+ *
+ * La simple existencia del archivo no constituye prueba de verificación.
+ * El operador es responsable de que cada atestación refleje una verificación
+ * real del email por su titular antes de escribir este archivo.
+ */
+export interface AttestationFile {
+  /** planDigest del plan aprobado al que están vinculadas estas atestaciones. */
+  readonly planDigest: string;
+  /** Lista de atestaciones individuales. */
+  readonly attestations: readonly EmailVerificationAttestation[];
+  /**
+   * Identificador declarativo del operador que emite el archivo.
+   * Trazabilidad operativa — no es una credencial autenticada.
+   */
+  readonly issuedBy: string;
+  /** Fecha y hora de emisión del archivo (ISO 8601). */
+  readonly issuedAt: string;
+}
+
 // ─── Archivo de plan aprobado (fuente de autorización) ────────────────────
 
 /**

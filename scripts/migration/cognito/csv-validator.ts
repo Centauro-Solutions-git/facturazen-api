@@ -178,12 +178,22 @@ export function validateCsv(
     // Regresión AUTH-MIG-06A: el pool DEV tiene email en AutoVerifiedAttributes.
     // Un valor FALSE cuando se requiere TRUE causa rechazo de AWS (CloudWatch line 2).
     if (authorizedUser) {
-      const hasAttestation = emailVerifications?.has(authorizedUser.mongoId) ?? false;
-      const expectedEmailVerified = hasAttestation ? 'TRUE' : 'FALSE';
+      const attestation = emailVerifications?.get(authorizedUser.mongoId);
+      const hasValidAttestation =
+        attestation !== undefined &&
+        attestation.mongoId === authorizedUser.mongoId &&
+        attestation.normalizedEmail === authorizedUser.normalizedEmail &&
+        typeof attestation.planDigest === 'string' &&
+        attestation.planDigest.length > 0 &&
+        typeof attestation.attestedBy === 'string' &&
+        attestation.attestedBy.trim().length > 0 &&
+        typeof attestation.attestedAt === 'string' &&
+        attestation.attestedAt.trim().length > 0;
+      const expectedEmailVerified = hasValidAttestation ? 'TRUE' : 'FALSE';
       if (emailVerified !== expectedEmailVerified) {
         errors.push(
           `Fila ${rowNum}: email_verified es "${emailVerified}"; se espera "${expectedEmailVerified}" ` +
-            `(${hasAttestation ? 'atestación presente' : 'sin atestación — el pool requiere TRUE'}).`,
+            `(${hasValidAttestation ? 'atestación presente' : 'sin atestación — el pool requiere TRUE'}).`,
         );
       }
     } else if (emailVerified !== 'TRUE' && emailVerified !== 'FALSE') {

@@ -34,7 +34,13 @@
  * No contiene hashes de contraseñas en ningún output.
  */
 import { writeFileSync, readFileSync } from 'node:fs';
-import type { ApprovalFile, ApprovedPlanFile, FullPlanEntry, ValidatedUser } from './models.js';
+import type {
+  ApprovalFile,
+  ApprovedPlanFile,
+  EmailVerificationAttestation,
+  FullPlanEntry,
+  ValidatedUser,
+} from './models.js';
 import { computePlanDigest, verifyPlanConsistency } from './migration-plan.js';
 import type { ExportOptions, ExportResult } from './export-cognito-csv.js';
 import { exportCognitoCsv } from './export-cognito-csv.js';
@@ -386,6 +392,160 @@ export function verifyBatchExact(
   }
 
   return { ok: true };
+}
+
+// ─── Atestaciones de verificación de email ───────────────────────────────────
+
+export type LoadAttestationsResult =
+  | { readonly ok: true; readonly verifications: ReadonlyMap<string, EmailVerificationAttestation> }
+  | { readonly ok: false; readonly reason: string };
+
+/**
+ * Carga y verifica el archivo de atestaciones de verificación de email.
+ *
+ * Verifica:
+ *   - El archivo existe y es JSON válido.
+ *   - planDigest coincide con el del plan aprobado.
+ *   - issuedBy e issuedAt son strings no vacíos.
+ *   - Cada atestación tiene mongoId, normalizedEmail, attestedBy y attestedAt no vacíos.
+ *   - Cada mongoId declarado existe en el plan con eligibility=ELIGIBLE.
+ *   - El normalizedEmail de cada atestación coincide con el del plan.
+ *   - No hay mongoIds duplicados en el archivo.
+ *
+ * La simple existencia del archivo no constituye prueba de verificación.
+ * El operador es responsable de que cada atestación refleje una verificación
+ * real del email por su titular.
+ *
+ * @param attestationsPath Ruta al archivo JSON de atestaciones (0o600, fuera del repo).
+ * @param planDigest       planDigest del plan aprobado verificado.
+ * @param planEntries      Entradas del plan para validar mongoId y normalizedEmail.
+ */
+export function loadAndVerifyAttestations(
+  attestationsPath: string,
+  planDigest: string,
+  planEntries: readonly FullPlanEntry[],
+): LoadAttestationsResult {
+  let raw: string;
+  try {
+    raw = readFileSync(attestationsPath, 'utf-8');
+  } catch {
+    return {
+      ok: false,
+      reason: `No se pudo leer el archivo de atestaciones: ${attestationsPath}`,
+    };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw) as unknown;
+  } catch {
+    return { ok: false, reason: 'El archivo de atestaciones no es JSON válido.' };
+  }
+
+  if (typeof parsed !== 'object' || parsed === null) {
+    return { ok: false, reason: 'El archivo de atestaciones no tiene la estructura esperada.' };
+  }
+
+  const f = parsed as Record<string, unknown>;
+
+  if (typeof f['planDigest'] !== 'string' || !f['planDigest']) {
+    return { ok: false, reason: 'El archivo de atestaciones no contiene planDigest válido.' };
+  }
+  if (f['planDigest'] !== planDigest) {
+    return {
+      ok: false,
+      reason:
+        'El planDigest del archivo de atestaciones no coincide con el del plan aprobado. ' +
+        'Las atestaciones fueron emitidas para un plan diferente.',
+    };
+  }
+  if (typeof f['issuedBy'] !== 'string' || !f['issuedBy'].trim()) {
+    return { ok: false, reason: 'El archivo de atestaciones no contiene issuedBy válido.' };
+  }
+  if (typeof f['issuedAt'] !== 'string' || !f['issuedAt'].trim()) {
+    return { ok: false, reason: 'El archivo de atestaciones no contiene issuedAt válido.' };
+  }
+  if (!Array.isArray(f['attestations'])) {
+    return { ok: false, reason: 'El archivo de atestaciones no contiene el array attestations.' };
+  }
+
+  const eligibleByMongoId = new Map<string, FullPlanEntry>();
+  for (const entry of planEntries) {
+    if (entry.eligibility === 'ELIGIBLE') {
+      eligibleByMongoId.set(entry.mongoId, entry);
+    }
+  }
+
+  const verifications = new Map<string, EmailVerificationAttestation>();
+  const problems: string[] = [];
+
+  for (let i = 0; i < (f['attestations'] as unknown[]).length; i++) {
+    const a = (f['attestations'] as unknown[])[i];
+    if (typeof a !== 'object' || a === null) {
+      problems.push(`Atestación ${i}: no es un objeto.`);
+      continue;
+    }
+    const att = a as Record<string, unknown>;
+    if (typeof att['mongoId'] !== 'string' || !att['mongoId']) {
+      problems.push(`Atestación ${i}: mongoId ausente o vacío.`);
+      continue;
+    }
+    if (typeof att['normalizedEmail'] !== 'string' || !att['normalizedEmail']) {
+      problems.push(`Atestación ${i}: normalizedEmail ausente o vacío.`);
+      continue;
+    }
+    if (typeof att['planDigest'] !== 'string' || att['planDigest'] !== planDigest) {
+      problems.push(`Atestación ${i} (mongoId=${att['mongoId']}): planDigest no coincide.`);
+      continue;
+    }
+    if (typeof att['attestedBy'] !== 'string' || !att['attestedBy'].trim()) {
+      problems.push(`Atestación ${i} (mongoId=${att['mongoId']}): attestedBy ausente o vacío.`);
+      continue;
+    }
+    if (typeof att['attestedAt'] !== 'string' || !att['attestedAt'].trim()) {
+      problems.push(`Atestación ${i} (mongoId=${att['mongoId']}): attestedAt ausente o vacío.`);
+      continue;
+    }
+
+    const mongoId = att['mongoId'];
+    const normalizedEmail = att['normalizedEmail'];
+
+    if (verifications.has(mongoId)) {
+      problems.push(`mongoId duplicado en atestaciones: "${mongoId}".`);
+      continue;
+    }
+
+    const planEntry = eligibleByMongoId.get(mongoId);
+    if (!planEntry) {
+      problems.push(
+        `Atestación para mongoId "${mongoId}" no corresponde a un usuario ELIGIBLE del plan.`,
+      );
+      continue;
+    }
+    if (normalizedEmail !== planEntry.normalizedEmail) {
+      problems.push(
+        `Atestación para mongoId "${mongoId}": normalizedEmail no coincide con el del plan.`,
+      );
+      continue;
+    }
+
+    verifications.set(mongoId, {
+      mongoId,
+      normalizedEmail,
+      planDigest,
+      attestedBy: att['attestedBy'].trim(),
+      attestedAt: att['attestedAt'],
+    });
+  }
+
+  if (problems.length > 0) {
+    return {
+      ok: false,
+      reason: `El archivo de atestaciones contiene errores:\n${problems.map((p) => `  - ${p}`).join('\n')}`,
+    };
+  }
+
+  return { ok: true, verifications };
 }
 
 // ─── Resultado de authorizeAndExport ─────────────────────────────────────────

@@ -30,6 +30,7 @@
   },
   "devDependencies": {
     "@aws-sdk/client-cognito-identity-provider": "^3.1189.0",
+    "@aws-sdk/client-sts": "^3.1189.0",
     "@eslint/js": "10.0.1",
     "@types/node": "26.6.6",
     "@vitest/coverage-v8": "5.1.1",

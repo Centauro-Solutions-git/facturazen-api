@@ -564,3 +564,120 @@ describe('email_verified — regresión AUTH-MIG-06A (CloudWatch line 2)', () =>
     expect(result.errors).toHaveLength(0);
   });
 });
+
+// ─── Verificación de contenido de atestación (AUTH-MIG-06B bloqueante 2) ──────
+// El validador debe verificar el contenido de la atestación, no solo su
+// existencia en el Map. Una atestación con mongoId o normalizedEmail incorrectos
+// no debe considerarse válida.
+
+describe('email_verified — verificación de contenido de atestación (AUTH-MIG-06B)', () => {
+  it('rechaza email_verified=TRUE cuando la atestación tiene mongoId incorrecto', async () => {
+    const users = [makeReady(ID_1, 'a@example.com')];
+    const content =
+      CSV_HEADER + '\n' + buildRow(`fz-${ID_1}`, 'a@example.com', HASH_COST_10, 'TRUE');
+    const path = await writeCsv('wrong-mongoid-att.csv', content);
+    // Atestación con mongoId diferente al del usuario
+    const verifications = new Map([
+      [
+        ID_1,
+        {
+          mongoId: ID_2, // mongoId incorrecto
+          normalizedEmail: 'a@example.com',
+          planDigest: 'plan-digest-test',
+          attestedBy: 'ops',
+          attestedAt: '2024-01-15T10:00:00.000Z',
+        } satisfies EmailVerificationAttestation,
+      ],
+    ]);
+    const result = validateCsv(path, users, verifications);
+    expect(result.ok).toBe(false);
+    expect(result.errors.some((e) => e.includes('email_verified'))).toBe(true);
+  });
+
+  it('rechaza email_verified=TRUE cuando la atestación tiene normalizedEmail incorrecto', async () => {
+    const users = [makeReady(ID_1, 'a@example.com')];
+    const content =
+      CSV_HEADER + '\n' + buildRow(`fz-${ID_1}`, 'a@example.com', HASH_COST_10, 'TRUE');
+    const path = await writeCsv('wrong-email-att.csv', content);
+    const verifications = new Map([
+      [
+        ID_1,
+        {
+          mongoId: ID_1,
+          normalizedEmail: 'other@example.com', // email incorrecto
+          planDigest: 'plan-digest-test',
+          attestedBy: 'ops',
+          attestedAt: '2024-01-15T10:00:00.000Z',
+        } satisfies EmailVerificationAttestation,
+      ],
+    ]);
+    const result = validateCsv(path, users, verifications);
+    expect(result.ok).toBe(false);
+    expect(result.errors.some((e) => e.includes('email_verified'))).toBe(true);
+  });
+
+  it('rechaza email_verified=TRUE cuando la atestación tiene attestedBy vacío', async () => {
+    const users = [makeReady(ID_1, 'a@example.com')];
+    const content =
+      CSV_HEADER + '\n' + buildRow(`fz-${ID_1}`, 'a@example.com', HASH_COST_10, 'TRUE');
+    const path = await writeCsv('empty-attestedby.csv', content);
+    const verifications = new Map([
+      [
+        ID_1,
+        {
+          mongoId: ID_1,
+          normalizedEmail: 'a@example.com',
+          planDigest: 'plan-digest-test',
+          attestedBy: '   ', // vacío
+          attestedAt: '2024-01-15T10:00:00.000Z',
+        } satisfies EmailVerificationAttestation,
+      ],
+    ]);
+    const result = validateCsv(path, users, verifications);
+    expect(result.ok).toBe(false);
+    expect(result.errors.some((e) => e.includes('email_verified'))).toBe(true);
+  });
+
+  it('rechaza email_verified=TRUE cuando la atestación tiene planDigest vacío', async () => {
+    const users = [makeReady(ID_1, 'a@example.com')];
+    const content =
+      CSV_HEADER + '\n' + buildRow(`fz-${ID_1}`, 'a@example.com', HASH_COST_10, 'TRUE');
+    const path = await writeCsv('empty-plandigest.csv', content);
+    const verifications = new Map([
+      [
+        ID_1,
+        {
+          mongoId: ID_1,
+          normalizedEmail: 'a@example.com',
+          planDigest: '', // vacío
+          attestedBy: 'ops',
+          attestedAt: '2024-01-15T10:00:00.000Z',
+        } satisfies EmailVerificationAttestation,
+      ],
+    ]);
+    const result = validateCsv(path, users, verifications);
+    expect(result.ok).toBe(false);
+    expect(result.errors.some((e) => e.includes('email_verified'))).toBe(true);
+  });
+
+  it('acepta email_verified=TRUE cuando todos los campos de la atestación son correctos', async () => {
+    const users = [makeReady(ID_1, 'a@example.com')];
+    const content =
+      CSV_HEADER + '\n' + buildRow(`fz-${ID_1}`, 'a@example.com', HASH_COST_10, 'TRUE');
+    const path = await writeCsv('full-valid-att.csv', content);
+    const verifications = new Map([
+      [
+        ID_1,
+        {
+          mongoId: ID_1,
+          normalizedEmail: 'a@example.com',
+          planDigest: 'plan-digest-test',
+          attestedBy: 'ops',
+          attestedAt: '2024-01-15T10:00:00.000Z',
+        } satisfies EmailVerificationAttestation,
+      ],
+    ]);
+    const result = validateCsv(path, users, verifications);
+    expect(result.ok).toBe(true);
+  });
+});

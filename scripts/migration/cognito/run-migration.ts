@@ -27,6 +27,7 @@
  * Variables de entorno adicionales para --export:
  *   PLAN_PATH          Ruta al archivo JSON del plan (0o600, fuera del repo)
  *   APPROVAL_PATH      Ruta al archivo de aprobación operativa (0o600)
+ *   ATTESTATIONS_PATH  Ruta al archivo de atestaciones de email (0o600)
  *   COGNITO_USER_POOL_ID  ID del User Pool DEV (us-west-2_pIZfZtFpx)
  *   COGNITO_REGION     Región AWS (us-west-2)
  *
@@ -57,6 +58,7 @@ import { validateOutputPath } from './utils.js';
 import {
   loadPlanStructure,
   loadAndVerifyApproval,
+  loadAndVerifyAttestations,
   verifyBatchExact,
   authorizeAndExport,
 } from './export-authorization.js';
@@ -256,6 +258,7 @@ async function runExport(mongoUri: string, mongoDb: string, outputDir: string): 
   // ── Verificar configuración obligatoria ──────────────────────────────────
   const planPath = process.env['PLAN_PATH'];
   const approvalPath = process.env['APPROVAL_PATH'];
+  const attestationsPath = process.env['ATTESTATIONS_PATH'];
 
   if (!planPath || !planPath.trim()) {
     console.error('[ERROR] Variable de entorno PLAN_PATH no configurada.');
@@ -265,6 +268,14 @@ async function runExport(mongoUri: string, mongoDb: string, outputDir: string): 
   if (!approvalPath || !approvalPath.trim()) {
     console.error('[ERROR] Variable de entorno APPROVAL_PATH no configurada.');
     console.error('        Cree el archivo de aprobación con createApproval() antes de exportar.');
+    process.exit(1);
+  }
+  if (!attestationsPath || !attestationsPath.trim()) {
+    console.error('[ERROR] Variable de entorno ATTESTATIONS_PATH no configurada.');
+    console.error('        Cree el archivo de atestaciones de email antes de exportar.');
+    console.error(
+      '        Ver docs/normativa/email-verification-attestation.md para el procedimiento.',
+    );
     process.exit(1);
   }
 
@@ -310,6 +321,29 @@ async function runExport(mongoUri: string, mongoDb: string, outputDir: string): 
   const batchPrecheck = verifyBatchExact(approvedSet, planStructure.plan.entries);
   if (!batchPrecheck.ok) {
     console.error(`[ERROR] Lote aprobado inválido: ${batchPrecheck.reason}`);
+    process.exit(1);
+  }
+
+  // Verificar atestaciones de email vinculadas al plan y al lote aprobado.
+  const attestationsResult = loadAndVerifyAttestations(
+    attestationsPath.trim(),
+    planStructure.plan.planDigest,
+    planStructure.plan.entries,
+  );
+  if (!attestationsResult.ok) {
+    console.error(`[ERROR] Atestaciones inválidas: ${attestationsResult.reason}`);
+    process.exit(1);
+  }
+
+  // Verificar que cada usuario aprobado tiene atestación.
+  const missingAttestations = [...approvedSet].filter(
+    (id) => !attestationsResult.verifications.has(id),
+  );
+  if (missingAttestations.length > 0) {
+    console.error(
+      `[ERROR] Atestaciones de email ausentes para ${missingAttestations.length} usuario(s) aprobado(s).`,
+    );
+    console.error('        Cada usuario aprobado debe tener una atestación en ATTESTATIONS_PATH.');
     process.exit(1);
   }
 
@@ -360,6 +394,7 @@ async function runExport(mongoUri: string, mongoDb: string, outputDir: string): 
     {
       outputDir: safeOutputDir,
       projectRoot: PROJECT_ROOT,
+      emailVerifications: attestationsResult.verifications,
     },
     approvedSet,
   );

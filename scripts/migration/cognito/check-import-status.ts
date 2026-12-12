@@ -3,12 +3,20 @@
  *
  * Uso:
  *   npm run migration:status -- --batch-dir <directorio-del-lote>
+ *   npm run migration:status -- --job-id <jobId>
  *
- * Lee el export-manifest.json del lote para obtener el JobId y consulta
- * DescribeUserImportJob en AWS Cognito. Solo operaciones de lectura.
+ * --batch-dir lee el export-manifest.json del lote para obtener el JobId.
+ * --job-id permite consultar un job existente sin necesitar el manifest
+ *   (útil para jobs históricos como import-LRSr5CESBq cuyo manifest no
+ *   tiene campo jobId).
  *
- * Nunca invoca CreateUserImportJob, StartUserImportJob ni ninguna API de
- * escritura. No expone la URL prefirmada almacenada en los artefactos.
+ * Ambos modos verifican la cuenta AWS mediante STS antes de consultar
+ * Cognito, y validan que la respuesta corresponde al UserPool y JobId
+ * solicitados.
+ *
+ * Solo operaciones de lectura. Nunca invoca CreateUserImportJob,
+ * StartUserImportJob ni ninguna API de escritura.
+ * No expone la URL prefirmada almacenada en los artefactos.
  *
  * Variables de entorno requeridas:
  *   COGNITO_USER_POOL_ID  ID del User Pool DEV (us-west-2_pIZfZtFpx)
@@ -30,6 +38,7 @@ import {
   CognitoIdentityProviderClient,
   DescribeUserImportJobCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
+import { STSClient, GetCallerIdentityCommand } from '@aws-sdk/client-sts';
 import { parseCognitoConfig, verifyCognitoDevTarget } from './cognito-config.js';
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -45,6 +54,12 @@ export interface ImportJobStatusResult {
   readonly failedUsers: number;
   readonly skippedUsers: number;
   readonly completionMessage: string | null;
+}
+
+export interface AwsAccountInfo {
+  readonly accountId: string;
+  readonly userId: string;
+  readonly arn: string;
 }
 
 // ─── Estructura mínima del export-manifest ────────────────────────────────────
@@ -79,16 +94,39 @@ export function loadExportManifest(batchDir: string): ExportManifestMinimal {
   if (typeof p['planId'] !== 'string' || typeof p['planDigest'] !== 'string') {
     throw new Error('export-manifest.json no contiene planId o planDigest válidos.');
   }
-  const planId = p['planId'];
-  const planDigest = p['planDigest'];
-  if (typeof planId !== 'string' || typeof planDigest !== 'string') {
-    throw new Error('export-manifest.json: planId o planDigest inválidos.');
-  }
   return {
     jobId: typeof p['jobId'] === 'string' ? p['jobId'] : undefined,
-    planId,
-    planDigest,
+    planId: p['planId'],
+    planDigest: p['planDigest'],
     exportedCount: typeof p['exportedCount'] === 'number' ? p['exportedCount'] : 0,
+  };
+}
+
+// ─── Verificación de cuenta AWS ───────────────────────────────────────────────
+
+/**
+ * Verifica la identidad de la cuenta AWS activa mediante STS GetCallerIdentity.
+ * Solo lectura. No expone credenciales en el resultado.
+ *
+ * @param region  Región AWS.
+ * @param client  Cliente STS inyectable para tests.
+ */
+export async function verifyAwsAccount(
+  region: string,
+  client?: STSClient,
+): Promise<AwsAccountInfo> {
+  const stsClient = client ?? new STSClient({ region });
+  const response = await stsClient.send(new GetCallerIdentityCommand({}));
+
+  if (!response.Account || !response.UserId || !response.Arn) {
+    throw new Error('STS GetCallerIdentity no retornó Account, UserId o Arn.');
+  }
+
+  return {
+    accountId: response.Account,
+    userId: response.UserId,
+    // ARN se incluye para trazabilidad operativa pero no se imprime en logs generales
+    arn: response.Arn,
   };
 }
 
@@ -97,6 +135,7 @@ export function loadExportManifest(batchDir: string): ExportManifestMinimal {
 /**
  * Consulta el estado de un Import Job en Cognito.
  * Solo invoca DescribeUserImportJob — ninguna API de escritura.
+ * Valida que la respuesta corresponde al UserPool y JobId solicitados.
  *
  * @param jobId      ID del Import Job (ej. "import-LRSr5CESBq").
  * @param userPoolId ID del User Pool.
@@ -121,6 +160,18 @@ export async function describeImportJob(
 
   if (!job) {
     throw new Error(`DescribeUserImportJob no retornó datos para el job: ${jobId}`);
+  }
+
+  // Validar que la respuesta corresponde al UserPool y JobId solicitados
+  if (job.UserPoolId !== undefined && job.UserPoolId !== userPoolId) {
+    throw new Error(
+      `La respuesta de AWS corresponde al UserPool "${job.UserPoolId}", no al solicitado "${userPoolId}".`,
+    );
+  }
+  if (job.JobId !== undefined && job.JobId !== jobId) {
+    throw new Error(
+      `La respuesta de AWS corresponde al JobId "${job.JobId}", no al solicitado "${jobId}".`,
+    );
   }
 
   const rawStatus = job.Status ?? 'Unknown';
@@ -149,7 +200,6 @@ function resolveStatus(
 ): ImportJobStatus {
   switch (rawStatus) {
     case 'Succeeded':
-      // Job completado — verificar si hay filas fallidas u omitidas
       if (failedUsers > 0 || skippedUsers > 0) return 'NEEDS_REVIEW';
       return 'SUCCEEDED';
     case 'InProgress':
@@ -169,12 +219,6 @@ function resolveStatus(
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
-  const batchDirIdx = args.indexOf('--batch-dir');
-  if (batchDirIdx === -1 || !args[batchDirIdx + 1]) {
-    console.error('[ERROR] Uso: npm run migration:status -- --batch-dir <directorio-del-lote>');
-    process.exit(1);
-  }
-  const batchDir = args[batchDirIdx + 1] as string;
 
   // Verificar configuración Cognito DEV
   const cognitoResult = parseCognitoConfig(process.env);
@@ -190,28 +234,58 @@ async function main(): Promise<void> {
 
   const { userPoolId, region } = cognitoResult.config;
 
-  // Cargar manifest del lote
-  let manifest: ExportManifestMinimal;
+  // Resolver jobId desde --job-id o --batch-dir
+  let jobId: string;
+  let planInfo: string | null = null;
+
+  const jobIdIdx = args.indexOf('--job-id');
+  const batchDirIdx = args.indexOf('--batch-dir');
+
+  if (jobIdIdx !== -1 && args[jobIdIdx + 1]) {
+    jobId = args[jobIdIdx + 1] as string;
+  } else if (batchDirIdx !== -1 && args[batchDirIdx + 1]) {
+    const batchDir = args[batchDirIdx + 1] as string;
+    let manifest: ExportManifestMinimal;
+    try {
+      manifest = loadExportManifest(batchDir);
+    } catch (err) {
+      console.error(`[ERROR] ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    }
+    if (!manifest.jobId) {
+      console.error('[ERROR] export-manifest.json no contiene jobId.');
+      console.error('        Use --job-id <jobId> para consultar un job sin manifest actualizado.');
+      process.exit(1);
+    }
+    jobId = manifest.jobId;
+    planInfo = `${manifest.planId} (exportedCount=${manifest.exportedCount})`;
+  } else {
+    console.error('[ERROR] Uso: npm run migration:status -- --job-id <jobId>');
+    console.error('             npm run migration:status -- --batch-dir <directorio-del-lote>');
+    process.exit(1);
+  }
+
+  // Verificar cuenta AWS antes de consultar Cognito
+  console.log('[INFO] Verificando cuenta AWS...');
+  let accountInfo: AwsAccountInfo;
   try {
-    manifest = loadExportManifest(batchDir);
+    accountInfo = await verifyAwsAccount(region);
   } catch (err) {
-    console.error(`[ERROR] ${err instanceof Error ? err.message : String(err)}`);
+    console.error(
+      `[ERROR] No se pudo verificar la cuenta AWS: ${err instanceof Error ? err.message : String(err)}`,
+    );
     process.exit(1);
   }
+  // Mostrar solo accountId — no ARN ni userId en logs generales
+  console.log(`[OK] Cuenta AWS verificada: ${accountInfo.accountId} (${region})`);
 
-  if (!manifest.jobId) {
-    console.error('[ERROR] export-manifest.json no contiene jobId.');
-    console.error('        El Import Job debe registrarse en el manifest después de crearlo.');
-    process.exit(1);
-  }
-
-  console.log(`[INFO] Consultando Import Job: ${manifest.jobId}`);
-  console.log(`[INFO] User Pool: ${userPoolId} (${region})`);
-  console.log(`[INFO] Plan ID: ${manifest.planId}`);
+  console.log(`[INFO] Consultando Import Job: ${jobId}`);
+  console.log(`[INFO] User Pool: ${userPoolId}`);
+  if (planInfo) console.log(`[INFO] Plan: ${planInfo}`);
 
   let result: ImportJobStatusResult;
   try {
-    result = await describeImportJob(manifest.jobId, userPoolId, region);
+    result = await describeImportJob(jobId, userPoolId, region);
   } catch (err) {
     console.error(
       `[ERROR] No se pudo consultar el Import Job: ${err instanceof Error ? err.message : String(err)}`,

@@ -42,16 +42,22 @@ function makeMockClient(jobData: {
   FailedUsers?: number;
   SkippedUsers?: number;
   CompletionMessage?: string;
+  JobId?: string;
 }): { client: CognitoIdentityProviderClient; sendMock: ReturnType<typeof vi.fn> } {
-  const sendMock = vi.fn().mockResolvedValue({
-    UserImportJob: {
-      JobId: 'import-LRSr5CESBq',
-      Status: jobData.Status,
-      ImportedUsers: jobData.ImportedUsers ?? 0,
-      FailedUsers: jobData.FailedUsers ?? 0,
-      SkippedUsers: jobData.SkippedUsers ?? 0,
-      CompletionMessage: jobData.CompletionMessage ?? null,
-    },
+  const sendMock = vi.fn().mockImplementation((cmd: unknown) => {
+    // Extraer el JobId del comando para devolverlo en la respuesta
+    const input = (cmd as { input?: { JobId?: string } }).input;
+    const jobId = input?.JobId ?? jobData.JobId ?? 'import-LRSr5CESBq';
+    return Promise.resolve({
+      UserImportJob: {
+        JobId: jobId,
+        Status: jobData.Status,
+        ImportedUsers: jobData.ImportedUsers ?? 0,
+        FailedUsers: jobData.FailedUsers ?? 0,
+        SkippedUsers: jobData.SkippedUsers ?? 0,
+        CompletionMessage: jobData.CompletionMessage ?? null,
+      },
+    });
   });
   return {
     client: { send: sendMock } as unknown as CognitoIdentityProviderClient,
@@ -274,5 +280,156 @@ describe('describeImportJob — no expone URL prefirmada', () => {
     // El resultado no debe exponer la URL prefirmada
     expect(JSON.stringify(result)).not.toContain('PreSignedUrl');
     expect(JSON.stringify(result)).not.toContain('X-Amz-Signature');
+  });
+});
+
+// ─── AUTH-MIG-06B bloqueante 3: --job-id, STS y validación de respuesta ───────
+
+import { verifyAwsAccount } from '../../scripts/migration/cognito/check-import-status.js';
+import type { STSClient } from '@aws-sdk/client-sts';
+
+describe('loadExportManifest — --job-id sin manifest (import-LRSr5CESBq)', () => {
+  it('carga manifest sin jobId y no lanza (jobId queda undefined)', async () => {
+    const batchDir = join(testDir, 'batch-test');
+    await writeManifest(batchDir, {
+      planId: 'plan-279cce33',
+      planDigest: 'eabc00b0' + 'a'.repeat(56),
+      exportedCount: 1,
+      // sin jobId — simula el manifest histórico del piloto
+    });
+    const manifest = loadExportManifest(batchDir);
+    expect(manifest.jobId).toBeUndefined();
+    expect(manifest.planId).toBe('plan-279cce33');
+  });
+});
+
+describe('describeImportJob — --job-id directo sin manifest', () => {
+  it('consulta import-LRSr5CESBq directamente por jobId sin necesitar manifest', async () => {
+    // Simula el job histórico con JobId y UserPoolId en la respuesta
+    const sendMock = vi.fn().mockResolvedValue({
+      UserImportJob: {
+        JobId: 'import-LRSr5CESBq',
+        UserPoolId: 'us-west-2_pIZfZtFpx',
+        Status: 'Succeeded',
+        ImportedUsers: 0,
+        FailedUsers: 1,
+        SkippedUsers: 0,
+        CompletionMessage:
+          'The User Attributes does not set any of the auto verified attributes to verified.',
+      },
+    });
+    const directClient = { send: sendMock } as unknown as CognitoIdentityProviderClient;
+    const result = await describeImportJob(
+      'import-LRSr5CESBq',
+      'us-west-2_pIZfZtFpx',
+      'us-west-2',
+      directClient,
+    );
+    expect(result.status).toBe('NEEDS_REVIEW');
+    expect(result.jobId).toBe('import-LRSr5CESBq');
+    expect(result.failedUsers).toBe(1);
+  });
+});
+
+describe('describeImportJob — validación de respuesta AWS', () => {
+  it('lanza si la respuesta tiene UserPoolId diferente al solicitado', async () => {
+    const client = {
+      send: vi.fn().mockResolvedValue({
+        UserImportJob: {
+          JobId: 'import-test',
+          UserPoolId: 'us-west-2_OTRO',
+          Status: 'Succeeded',
+          ImportedUsers: 1,
+          FailedUsers: 0,
+          SkippedUsers: 0,
+        },
+      }),
+    } as unknown as CognitoIdentityProviderClient;
+    await expect(
+      describeImportJob('import-test', 'us-west-2_pIZfZtFpx', 'us-west-2', client),
+    ).rejects.toThrow('UserPool');
+  });
+
+  it('lanza si la respuesta tiene JobId diferente al solicitado', async () => {
+    const client = {
+      send: vi.fn().mockResolvedValue({
+        UserImportJob: {
+          JobId: 'import-OTRO',
+          UserPoolId: 'us-west-2_pIZfZtFpx',
+          Status: 'Succeeded',
+          ImportedUsers: 1,
+          FailedUsers: 0,
+          SkippedUsers: 0,
+        },
+      }),
+    } as unknown as CognitoIdentityProviderClient;
+    await expect(
+      describeImportJob('import-test', 'us-west-2_pIZfZtFpx', 'us-west-2', client),
+    ).rejects.toThrow('JobId');
+  });
+
+  it('acepta respuesta sin UserPoolId ni JobId (campos opcionales en SDK)', async () => {
+    const client = {
+      send: vi.fn().mockResolvedValue({
+        UserImportJob: {
+          Status: 'Succeeded',
+          ImportedUsers: 1,
+          FailedUsers: 0,
+          SkippedUsers: 0,
+        },
+      }),
+    } as unknown as CognitoIdentityProviderClient;
+    const result = await describeImportJob(
+      'import-test',
+      'us-west-2_pIZfZtFpx',
+      'us-west-2',
+      client,
+    );
+    expect(result.status).toBe('SUCCEEDED');
+  });
+});
+
+describe('verifyAwsAccount — verificación STS', () => {
+  it('retorna accountId, userId y arn cuando STS responde correctamente', async () => {
+    const stsClient = {
+      send: vi.fn().mockResolvedValue({
+        Account: '123456789012',
+        UserId: 'AIDAEXAMPLE',
+        Arn: 'arn:aws:iam::123456789012:user/ops',
+      }),
+    } as unknown as STSClient;
+    const result = await verifyAwsAccount('us-west-2', stsClient);
+    expect(result.accountId).toBe('123456789012');
+    expect(result.userId).toBe('AIDAEXAMPLE');
+    expect(result.arn).toBe('arn:aws:iam::123456789012:user/ops');
+  });
+
+  it('lanza si STS no retorna Account', async () => {
+    const stsClient = {
+      send: vi.fn().mockResolvedValue({ UserId: 'AIDAEXAMPLE', Arn: 'arn:aws:...' }),
+    } as unknown as STSClient;
+    await expect(verifyAwsAccount('us-west-2', stsClient)).rejects.toThrow('Account');
+  });
+
+  it('lanza si STS retorna error de red', async () => {
+    const stsClient = {
+      send: vi.fn().mockRejectedValue(new Error('Network error')),
+    } as unknown as STSClient;
+    await expect(verifyAwsAccount('us-west-2', stsClient)).rejects.toThrow('Network error');
+  });
+
+  it('el resultado no expone credenciales ni tokens', async () => {
+    const stsClient = {
+      send: vi.fn().mockResolvedValue({
+        Account: '123456789012',
+        UserId: 'AIDAEXAMPLE',
+        Arn: 'arn:aws:iam::123456789012:user/ops',
+      }),
+    } as unknown as STSClient;
+    const result = await verifyAwsAccount('us-west-2', stsClient);
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain('AccessKey');
+    expect(serialized).not.toContain('SecretKey');
+    expect(serialized).not.toContain('SessionToken');
   });
 });
