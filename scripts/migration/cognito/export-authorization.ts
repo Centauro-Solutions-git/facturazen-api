@@ -33,7 +33,7 @@
  * No accede a MongoDB ni a Cognito directamente.
  * No contiene hashes de contraseñas en ningún output.
  */
-import { writeFileSync, readFileSync } from 'node:fs';
+import { writeFileSync, readFileSync, statSync, lstatSync } from 'node:fs';
 import type {
   ApprovalFile,
   ApprovedPlanFile,
@@ -404,6 +404,8 @@ export type LoadAttestationsResult =
  * Carga y verifica el archivo de atestaciones de verificación de email.
  *
  * Verifica:
+ *   - El archivo no es un enlace simbólico (podría eludir restricciones).
+ *   - El archivo tiene permisos 0o600 (solo propietario puede leer/escribir).
  *   - El archivo existe y es JSON válido.
  *   - planDigest coincide con el del plan aprobado.
  *   - issuedBy e issuedAt son strings no vacíos.
@@ -412,9 +414,22 @@ export type LoadAttestationsResult =
  *   - El normalizedEmail de cada atestación coincide con el del plan.
  *   - No hay mongoIds duplicados en el archivo.
  *
- * La simple existencia del archivo no constituye prueba de verificación.
+ * Política operativa para declarar email_verified=TRUE:
+ *   Una atestación es válida únicamente cuando:
+ *   1. FUENTE DE EVIDENCIA: el operador verificó directamente con el titular
+ *      que el email le pertenece (ej. respuesta a correo de confirmación,
+ *      verificación telefónica documentada, o registro de soporte).
+ *   2. AUTORIZACIÓN: el responsable del proceso de migración aprobó
+ *      explícitamente la atestación antes de escribir el archivo.
+ *   3. TRAZABILIDAD: attestedBy identifica al operador responsable;
+ *      attestedAt registra el momento de la atestación.
+ *   4. CIRCUNSTANCIAS DE RECHAZO: no atestar si el email no fue verificado
+ *      directamente, si el usuario no respondeó la confirmación, si hay
+ *      duda sobre la titularidad, o si el email cambió desde la verificación.
+ *
+ * La simple existencia de un JSON no constituye prueba de verificación.
  * El operador es responsable de que cada atestación refleje una verificación
- * real del email por su titular.
+ * real del email por su titular antes de escribir este archivo.
  *
  * @param attestationsPath Ruta al archivo JSON de atestaciones (0o600, fuera del repo).
  * @param planDigest       planDigest del plan aprobado verificado.
@@ -425,6 +440,45 @@ export function loadAndVerifyAttestations(
   planDigest: string,
   planEntries: readonly FullPlanEntry[],
 ): LoadAttestationsResult {
+  // Rechazar enlaces simbólicos — pueden eludir restricciones de permisos
+  try {
+    const lstat = lstatSync(attestationsPath);
+    if (lstat.isSymbolicLink()) {
+      return {
+        ok: false,
+        reason:
+          'El archivo de atestaciones es un enlace simbólico. ' +
+          'Proporcione la ruta directa al archivo (0o600).',
+      };
+    }
+  } catch {
+    return {
+      ok: false,
+      reason: `No se pudo leer el archivo de atestaciones: ${attestationsPath}`,
+    };
+  }
+
+  // Verificar permisos restrictivos en sistemas POSIX
+  // Rechazar si grupo u otros tienen permiso de lectura (mode & 0o044 !== 0)
+  try {
+    const stat = statSync(attestationsPath);
+    const mode = stat.mode & 0o777;
+    if ((mode & 0o044) !== 0) {
+      return {
+        ok: false,
+        reason:
+          `El archivo de atestaciones tiene permisos inseguros (${mode.toString(8).padStart(4, '0')}). ` +
+          'Se requieren permisos 0o600 (solo propietario). ' +
+          'Ejecute: chmod 600 <ruta-atestaciones>',
+      };
+    }
+  } catch {
+    return {
+      ok: false,
+      reason: `No se pudo verificar los permisos del archivo de atestaciones: ${attestationsPath}`,
+    };
+  }
+
   let raw: string;
   try {
     raw = readFileSync(attestationsPath, 'utf-8');

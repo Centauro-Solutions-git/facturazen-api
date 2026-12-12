@@ -237,7 +237,7 @@ describe('loadAndVerifyAttestations — campos obligatorios', () => {
   it('retorna ok=false cuando el archivo no es JSON válido', async () => {
     const { entries, planDigest } = makePlanEntries([USER1]);
     const path = join(testDir, 'bad.json');
-    await writeFile(path, 'no-es-json', 'utf-8');
+    await writeFile(path, 'no-es-json', { encoding: 'utf-8', mode: 0o600 });
     const result = loadAndVerifyAttestations(path, planDigest, entries);
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -362,5 +362,81 @@ describe('loadAndVerifyAttestations — integración con authorizeAndExport', ()
     expect(exportResult.ok).toBe(false);
     if (exportResult.ok) return;
     expect(exportResult.reason).toContain('atestacion');
+  });
+});
+
+// ─── FIX AUTH-MIG-06B hallazgo 3: permisos POSIX y symlinks ──────────────────
+
+import { chmod, symlink } from 'node:fs/promises';
+
+describe('loadAndVerifyAttestations — permisos POSIX', () => {
+  it('rechaza archivo con permisos 0o644 (legible por grupo)', async () => {
+    const { entries, planDigest } = makePlanEntries([USER1]);
+    const file = makeAttestationFile(planDigest, []);
+    const path = join(testDir, 'perms-644.json');
+    await writeFile(path, JSON.stringify(file), { encoding: 'utf-8', mode: 0o644 });
+    const result = loadAndVerifyAttestations(path, planDigest, entries);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toContain('permisos');
+    expect(result.reason).toContain('0o600');
+  });
+
+  it('rechaza archivo con permisos 0o640 (legible por grupo)', async () => {
+    const { entries, planDigest } = makePlanEntries([USER1]);
+    const file = makeAttestationFile(planDigest, []);
+    const path = join(testDir, 'perms-640.json');
+    await writeFile(path, JSON.stringify(file), { encoding: 'utf-8', mode: 0o640 });
+    const result = loadAndVerifyAttestations(path, planDigest, entries);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toContain('permisos');
+  });
+
+  it('rechaza archivo con permisos 0o604 (legible por otros)', async () => {
+    const { entries, planDigest } = makePlanEntries([USER1]);
+    const file = makeAttestationFile(planDigest, []);
+    const path = join(testDir, 'perms-604.json');
+    await writeFile(path, JSON.stringify(file), { encoding: 'utf-8', mode: 0o604 });
+    const result = loadAndVerifyAttestations(path, planDigest, entries);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toContain('permisos');
+  });
+
+  it('acepta archivo con permisos exactos 0o600', async () => {
+    const { entries, planDigest } = makePlanEntries([USER1]);
+    const file = makeAttestationFile(planDigest, []);
+    const path = join(testDir, 'perms-600.json');
+    await writeFile(path, JSON.stringify(file), { encoding: 'utf-8', mode: 0o600 });
+    // Forzar 0o600 explícitamente por si umask interfiere
+    await chmod(path, 0o600);
+    const result = loadAndVerifyAttestations(path, planDigest, entries);
+    expect(result.ok).toBe(true);
+  });
+
+  it('acepta archivo con permisos 0o400 (solo lectura propietario)', async () => {
+    const { entries, planDigest } = makePlanEntries([USER1]);
+    const file = makeAttestationFile(planDigest, []);
+    const path = join(testDir, 'perms-400.json');
+    await writeFile(path, JSON.stringify(file), { encoding: 'utf-8', mode: 0o400 });
+    const result = loadAndVerifyAttestations(path, planDigest, entries);
+    expect(result.ok).toBe(true);
+  });
+});
+
+describe('loadAndVerifyAttestations — rechazo de symlinks', () => {
+  it('rechaza un enlace simbólico aunque apunte a un archivo válido con 0o600', async () => {
+    const { entries, planDigest } = makePlanEntries([USER1]);
+    const file = makeAttestationFile(planDigest, []);
+    const realPath = join(testDir, 'real-attest.json');
+    await writeFile(realPath, JSON.stringify(file), { encoding: 'utf-8', mode: 0o600 });
+    await chmod(realPath, 0o600);
+    const linkPath = join(testDir, 'link-attest.json');
+    await symlink(realPath, linkPath);
+    const result = loadAndVerifyAttestations(linkPath, planDigest, entries);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.reason).toContain('simb');
   });
 });

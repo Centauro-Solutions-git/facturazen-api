@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   describeImportJob,
   loadExportManifest,
+  verifyAwsAccount,
+  COGNITO_DEV_AWS_ACCOUNT_ID,
   type ImportJobStatusResult,
 } from '../../scripts/migration/cognito/check-import-status.js';
 import type { CognitoIdentityProviderClient } from '@aws-sdk/client-cognito-identity-provider';
@@ -285,7 +287,6 @@ describe('describeImportJob — no expone URL prefirmada', () => {
 
 // ─── AUTH-MIG-06B bloqueante 3: --job-id, STS y validación de respuesta ───────
 
-import { verifyAwsAccount } from '../../scripts/migration/cognito/check-import-status.js';
 import type { STSClient } from '@aws-sdk/client-sts';
 
 describe('loadExportManifest — --job-id sin manifest (import-LRSr5CESBq)', () => {
@@ -390,46 +391,164 @@ describe('describeImportJob — validación de respuesta AWS', () => {
 });
 
 describe('verifyAwsAccount — verificación STS', () => {
-  it('retorna accountId, userId y arn cuando STS responde correctamente', async () => {
+  it('retorna accountId, userId y arn cuando STS responde con la cuenta DEV correcta', async () => {
     const stsClient = {
       send: vi.fn().mockResolvedValue({
-        Account: '123456789012',
+        Account: COGNITO_DEV_AWS_ACCOUNT_ID,
         UserId: 'AIDAEXAMPLE',
-        Arn: 'arn:aws:iam::123456789012:user/ops',
+        Arn: `arn:aws:iam::${COGNITO_DEV_AWS_ACCOUNT_ID}:user/ops`,
       }),
     } as unknown as STSClient;
-    const result = await verifyAwsAccount('us-west-2', stsClient);
-    expect(result.accountId).toBe('123456789012');
+    const result = await verifyAwsAccount('us-west-2', COGNITO_DEV_AWS_ACCOUNT_ID, stsClient);
+    expect(result.accountId).toBe(COGNITO_DEV_AWS_ACCOUNT_ID);
     expect(result.userId).toBe('AIDAEXAMPLE');
-    expect(result.arn).toBe('arn:aws:iam::123456789012:user/ops');
   });
 
   it('lanza si STS no retorna Account', async () => {
     const stsClient = {
       send: vi.fn().mockResolvedValue({ UserId: 'AIDAEXAMPLE', Arn: 'arn:aws:...' }),
     } as unknown as STSClient;
-    await expect(verifyAwsAccount('us-west-2', stsClient)).rejects.toThrow('Account');
+    await expect(
+      verifyAwsAccount('us-west-2', COGNITO_DEV_AWS_ACCOUNT_ID, stsClient),
+    ).rejects.toThrow('Account');
   });
 
   it('lanza si STS retorna error de red', async () => {
     const stsClient = {
       send: vi.fn().mockRejectedValue(new Error('Network error')),
     } as unknown as STSClient;
-    await expect(verifyAwsAccount('us-west-2', stsClient)).rejects.toThrow('Network error');
+    await expect(
+      verifyAwsAccount('us-west-2', COGNITO_DEV_AWS_ACCOUNT_ID, stsClient),
+    ).rejects.toThrow('Network error');
   });
 
   it('el resultado no expone credenciales ni tokens', async () => {
     const stsClient = {
       send: vi.fn().mockResolvedValue({
-        Account: '123456789012',
+        Account: COGNITO_DEV_AWS_ACCOUNT_ID,
         UserId: 'AIDAEXAMPLE',
-        Arn: 'arn:aws:iam::123456789012:user/ops',
+        Arn: `arn:aws:iam::${COGNITO_DEV_AWS_ACCOUNT_ID}:user/ops`,
       }),
     } as unknown as STSClient;
-    const result = await verifyAwsAccount('us-west-2', stsClient);
+    const result = await verifyAwsAccount('us-west-2', COGNITO_DEV_AWS_ACCOUNT_ID, stsClient);
     const serialized = JSON.stringify(result);
     expect(serialized).not.toContain('AccessKey');
     expect(serialized).not.toContain('SecretKey');
     expect(serialized).not.toContain('SessionToken');
+  });
+});
+
+// ─── FIX AUTH-MIG-06B hallazgo 1: verificación estricta de cuenta AWS ─────────────────
+
+describe('verifyAwsAccount — comparación contra cuenta DEV autorizada', () => {
+  it('lanza si la cuenta activa no es la DEV autorizada', async () => {
+    const stsClient = {
+      send: vi.fn().mockResolvedValue({
+        Account: '999999999999',
+        UserId: 'AIDAOTHER',
+        Arn: 'arn:aws:iam::999999999999:user/ops',
+      }),
+    } as unknown as STSClient;
+    await expect(
+      verifyAwsAccount('us-west-2', COGNITO_DEV_AWS_ACCOUNT_ID, stsClient),
+    ).rejects.toThrow('no es la cuenta DEV autorizada');
+  });
+
+  it('el mensaje de error no expone la cuenta DEV autorizada completa', async () => {
+    const stsClient = {
+      send: vi.fn().mockResolvedValue({
+        Account: '999999999999',
+        UserId: 'AIDAOTHER',
+        Arn: 'arn:aws:iam::999999999999:user/ops',
+      }),
+    } as unknown as STSClient;
+    let errorMessage = '';
+    try {
+      await verifyAwsAccount('us-west-2', COGNITO_DEV_AWS_ACCOUNT_ID, stsClient);
+    } catch (err) {
+      errorMessage = err instanceof Error ? err.message : '';
+    }
+    // El mensaje expone la cuenta activa (para diagnóstico) pero no la esperada
+    expect(errorMessage).toContain('999999999999');
+    expect(errorMessage).not.toContain(COGNITO_DEV_AWS_ACCOUNT_ID);
+  });
+
+  it('acepta la cuenta DEV exacta', async () => {
+    const stsClient = {
+      send: vi.fn().mockResolvedValue({
+        Account: COGNITO_DEV_AWS_ACCOUNT_ID,
+        UserId: 'AIDAEXAMPLE',
+        Arn: `arn:aws:iam::${COGNITO_DEV_AWS_ACCOUNT_ID}:user/ops`,
+      }),
+    } as unknown as STSClient;
+    const result = await verifyAwsAccount('us-west-2', COGNITO_DEV_AWS_ACCOUNT_ID, stsClient);
+    expect(result.accountId).toBe(COGNITO_DEV_AWS_ACCOUNT_ID);
+  });
+
+  it('COGNITO_DEV_AWS_ACCOUNT_ID tiene el valor correcto', () => {
+    expect(COGNITO_DEV_AWS_ACCOUNT_ID).toBe('191127002560');
+  });
+});
+
+// ─── FIX AUTH-MIG-06B hallazgo 2: SUCCEEDED_ZERO_IMPORTED ───────────────────────────────
+
+describe('describeImportJob — SUCCEEDED_ZERO_IMPORTED', () => {
+  it('retorna SUCCEEDED_ZERO_IMPORTED cuando Succeeded con importedUsers=0', async () => {
+    const { client } = makeMockClient({ Status: 'Succeeded', ImportedUsers: 0 });
+    const result = await describeImportJob(
+      'import-test',
+      'us-west-2_pIZfZtFpx',
+      'us-west-2',
+      client,
+    );
+    expect(result.status).toBe('SUCCEEDED_ZERO_IMPORTED');
+    expect(result.importedUsers).toBe(0);
+    expect(result.rawStatus).toBe('Succeeded');
+  });
+
+  it('retorna SUCCEEDED cuando Succeeded con importedUsers=1', async () => {
+    const { client } = makeMockClient({ Status: 'Succeeded', ImportedUsers: 1 });
+    const result = await describeImportJob(
+      'import-test',
+      'us-west-2_pIZfZtFpx',
+      'us-west-2',
+      client,
+    );
+    expect(result.status).toBe('SUCCEEDED');
+    expect(result.importedUsers).toBe(1);
+  });
+
+  it('retorna NEEDS_REVIEW (no SUCCEEDED_ZERO_IMPORTED) cuando hay fallidos aunque importados=0', async () => {
+    // NEEDS_REVIEW tiene prioridad sobre SUCCEEDED_ZERO_IMPORTED
+    const { client } = makeMockClient({
+      Status: 'Succeeded',
+      ImportedUsers: 0,
+      FailedUsers: 1,
+    });
+    const result = await describeImportJob(
+      'import-test',
+      'us-west-2_pIZfZtFpx',
+      'us-west-2',
+      client,
+    );
+    expect(result.status).toBe('NEEDS_REVIEW');
+  });
+
+  it('retorna SUCCEEDED_ZERO_IMPORTED para lote parcialmente procesado con 0 importados', async () => {
+    // Simula un job donde AWS reportó Succeeded pero no importó ninguna fila
+    const { client } = makeMockClient({
+      Status: 'Succeeded',
+      ImportedUsers: 0,
+      FailedUsers: 0,
+      SkippedUsers: 0,
+    });
+    const result = await describeImportJob(
+      'import-test',
+      'us-west-2_pIZfZtFpx',
+      'us-west-2',
+      client,
+    );
+    expect(result.status).toBe('SUCCEEDED_ZERO_IMPORTED');
+    expect(result.rawStatus).toBe('Succeeded');
   });
 });

@@ -41,10 +41,25 @@ import {
 import { STSClient, GetCallerIdentityCommand } from '@aws-sdk/client-sts';
 import { parseCognitoConfig, verifyCognitoDevTarget } from './cognito-config.js';
 
+// ─── Cuenta AWS DEV autorizada ────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Único Account ID de AWS autorizado para operaciones de migración DEV.
+ * Exportado para que las pruebas puedan verificar el valor exacto.
+ */
+export const COGNITO_DEV_AWS_ACCOUNT_ID = '191127002560';
+
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
 export type ImportJobStatus =
-  'SUCCEEDED' | 'NEEDS_REVIEW' | 'IN_PROGRESS' | 'PENDING' | 'FAILED' | 'STOPPED' | 'UNKNOWN';
+  | 'SUCCEEDED'
+  | 'SUCCEEDED_ZERO_IMPORTED'
+  | 'NEEDS_REVIEW'
+  | 'IN_PROGRESS'
+  | 'PENDING'
+  | 'FAILED'
+  | 'STOPPED'
+  | 'UNKNOWN';
 
 export interface ImportJobStatusResult {
   readonly jobId: string;
@@ -105,14 +120,19 @@ export function loadExportManifest(batchDir: string): ExportManifestMinimal {
 // ─── Verificación de cuenta AWS ───────────────────────────────────────────────
 
 /**
- * Verifica la identidad de la cuenta AWS activa mediante STS GetCallerIdentity.
- * Solo lectura. No expone credenciales en el resultado.
+ * Verifica la identidad de la cuenta AWS activa mediante STS GetCallerIdentity
+ * y compara contra la cuenta DEV autorizada.
  *
- * @param region  Región AWS.
- * @param client  Cliente STS inyectable para tests.
+ * Aborta si la cuenta no coincide con expectedAccountId, antes de cualquier
+ * consulta Cognito. Solo lectura. No expone credenciales en el resultado.
+ *
+ * @param region             Región AWS.
+ * @param expectedAccountId  Cuenta esperada (predeterminado: COGNITO_DEV_AWS_ACCOUNT_ID).
+ * @param client             Cliente STS inyectable para tests.
  */
 export async function verifyAwsAccount(
   region: string,
+  expectedAccountId: string = COGNITO_DEV_AWS_ACCOUNT_ID,
   client?: STSClient,
 ): Promise<AwsAccountInfo> {
   const stsClient = client ?? new STSClient({ region });
@@ -120,6 +140,13 @@ export async function verifyAwsAccount(
 
   if (!response.Account || !response.UserId || !response.Arn) {
     throw new Error('STS GetCallerIdentity no retornó Account, UserId o Arn.');
+  }
+
+  if (response.Account !== expectedAccountId) {
+    throw new Error(
+      `La cuenta AWS activa (${response.Account}) no es la cuenta DEV autorizada. ` +
+        'Verifique las credenciales antes de continuar.',
+    );
   }
 
   return {
@@ -180,7 +207,7 @@ export async function describeImportJob(
   const skippedUsers = job.SkippedUsers ?? 0;
   const completionMessage = job.CompletionMessage ?? null;
 
-  const status = resolveStatus(rawStatus, failedUsers, skippedUsers);
+  const status = resolveStatus(rawStatus, importedUsers, failedUsers, skippedUsers);
 
   return {
     jobId,
@@ -195,12 +222,15 @@ export async function describeImportJob(
 
 function resolveStatus(
   rawStatus: string,
+  importedUsers: number,
   failedUsers: number,
   skippedUsers: number,
 ): ImportJobStatus {
   switch (rawStatus) {
     case 'Succeeded':
       if (failedUsers > 0 || skippedUsers > 0) return 'NEEDS_REVIEW';
+      // Succeeded con cero importados no constituye evidencia de importación exitosa
+      if (importedUsers === 0) return 'SUCCEEDED_ZERO_IMPORTED';
       return 'SUCCEEDED';
     case 'InProgress':
       return 'IN_PROGRESS';
@@ -277,7 +307,7 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   // Mostrar solo accountId — no ARN ni userId en logs generales
-  console.log(`[OK] Cuenta AWS verificada: ${accountInfo.accountId} (${region})`);
+  console.log(`[OK] Cuenta AWS DEV verificada: ${accountInfo.accountId} (${region})`);
 
   console.log(`[INFO] Consultando Import Job: ${jobId}`);
   console.log(`[INFO] User Pool: ${userPoolId}`);
@@ -313,6 +343,11 @@ async function main(): Promise<void> {
     console.log('');
     console.log('[OK] Import Job completado sin errores.');
     console.log('     Proceder con la reconciliación (AUTH-MIG-04 03-C pendiente).');
+  } else if (result.status === 'SUCCEEDED_ZERO_IMPORTED') {
+    console.log('');
+    console.log('[ALERTA] AWS reporta Succeeded pero importedUsers=0.');
+    console.log('         No existe evidencia de que se importaron identidades.');
+    console.log('         Revisar CloudWatch y reconciliar antes de declarar éxito.');
   } else if (result.status === 'FAILED' || result.status === 'STOPPED') {
     console.log('');
     console.log(`[ERROR] El Import Job terminó con estado ${result.status}.`);
